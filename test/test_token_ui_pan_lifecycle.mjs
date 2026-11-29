@@ -225,7 +225,7 @@ test('Token UI Live Pan Lifecycle - Spacebar CAD Pan Mode', async () => {
 
     // Press Spacebar
     mockWindow.dispatchEvent(new MockEvent('keydown', { code: 'Space', key: ' ' }));
-    assert.equal(canvasInteraction.style.cursor, 'grab', 'Cursor changes to grab when Space is held');
+    assert.match(canvasInteraction.style.cursor, /(?:^|, )grab$/, 'Cursor changes to grab when Space is held');
 
     // Left click drag while Space is held
     canvasInteraction.dispatchEvent(
@@ -237,7 +237,7 @@ test('Token UI Live Pan Lifecycle - Spacebar CAD Pan Mode', async () => {
     );
 
     assert.equal(ctx.isPanning, true, 'Space + Left click mousedown should initiate panning');
-    assert.equal(canvasInteraction.style.cursor, 'grabbing', 'Cursor changes to grabbing during Space drag');
+    assert.match(canvasInteraction.style.cursor, /(?:^|, )grabbing$/, 'Cursor changes to grabbing during Space drag');
 
     mockWindow.dispatchEvent(
         new MockEvent('mousemove', {

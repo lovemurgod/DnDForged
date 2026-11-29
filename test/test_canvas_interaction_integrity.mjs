@@ -72,6 +72,8 @@ test('Canvas Interaction & Submodule Integrity', async (t) => {
             'decodeURIComponent',
             'encodeURI',
             'decodeURI',
+            'btoa',
+            'unescape',
             'undefined',
             'NaN',
             'Infinity',

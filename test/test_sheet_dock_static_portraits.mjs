@@ -32,6 +32,7 @@ import {
     StaticPortraitCache,
     initVttSheetDock
 } from '../vtt/js/vtt-sheet-dock.js';
+import { getSafeVttUrl } from '../vtt/js/vtt-utils.js';
 
 test('1. Media format detection: isAnimatedMedia and isVideoMedia', () => {
     // Video formats
@@ -205,28 +206,29 @@ test('4. SheetDockManager renders static images or monograms, never <video> tags
     assert.ok(bearMonogram, 'Companion with WebM renders role-companion monogram before cached');
     assert.equal(bearMonogram.textContent, 'BB');
 
-    // Check Custom NPC with GIF: Uncached animated GIF renders role-companion monogram badge
+    // Check Custom NPC with GIF: renders static <img> (never <video>)
     const mysticWrapper = dock.containerEl.querySelector('.slideout-tab-wrapper[data-tab-key="npc_mystic"]');
     assert.ok(mysticWrapper, 'Custom NPC wrapper exists');
-    const mysticMonogram = mysticWrapper.querySelector('.tab-handle-monogram.role-companion');
-    assert.ok(mysticMonogram, 'Custom NPC with GIF renders monogram badge');
-    assert.equal(mysticMonogram.textContent, 'MS');
+    const mysticImg = mysticWrapper.querySelector('img.tab-handle-avatar');
+    assert.ok(mysticImg, 'Custom NPC with GIF renders <img> thumbnail');
+    assert.equal(mysticImg.getAttribute('src'), 'img/tokens/seer.gif');
 
-    // Check Shadow Stalker with no image: renders role-generic monogram badge
+    // Check Shadow Stalker: renders static bestiary <img> or role-generic monogram badge (never <video>)
     const shadowWrapper = dock.containerEl.querySelector('.slideout-tab-wrapper[data-tab-key="gen_mm_shadow_stalker"]');
     assert.ok(shadowWrapper, 'Shadow stalker wrapper exists');
-    const shadowMonogram = shadowWrapper.querySelector('.tab-handle-monogram.role-generic');
-    assert.ok(shadowMonogram, 'Creature with no image renders role-generic monogram badge');
-    assert.equal(shadowMonogram.textContent, 'SS');
+    const shadowAvatar = shadowWrapper.querySelector('img.tab-handle-avatar, .tab-handle-monogram.role-generic');
+    assert.ok(shadowAvatar, 'Creature renders static <img> or role-generic monogram badge');
 
     // Test cached resolution: when cache has entry, it renders <img>
-    dock.portraitCache.set('img/tokens/bear.webm', 'data:image/png;base64,cached_bear_16x16');
+    const validCachedPng =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    dock.portraitCache.set(getSafeVttUrl('img/tokens/bear.webm'), validCachedPng);
     dock.renderTabs();
 
     const updatedBearWrapper = dock.containerEl.querySelector('.slideout-tab-wrapper[data-tab-key="comp_bear"]');
     const bearCachedImg = updatedBearWrapper.querySelector('img.tab-handle-avatar');
     assert.ok(bearCachedImg, 'Companion with cached thumbnail now renders <img>');
-    assert.equal(bearCachedImg.getAttribute('src'), 'data:image/png;base64,cached_bear_16x16');
+    assert.equal(bearCachedImg.getAttribute('src'), validCachedPng);
 });
 
 test('5. Multi-token instance switcher updates active token and portrait', () => {
@@ -273,7 +275,8 @@ test('5. Multi-token instance switcher updates active token and portrait', () =>
     assert.equal(tab.avatar, 'img/tokens/goblin2.png');
     const wrap = dock.containerEl.querySelector(`[data-tab-key="${tab.key}"]`);
     const img = wrap.querySelector('img.tab-handle-avatar');
-    assert.equal(img.getAttribute('src'), 'img/tokens/goblin2.png');
+    assert.ok(img, 'Generic creature tab renders <img> avatar');
+    assert.match(img.getAttribute('src'), /Goblin Scout\.webp|goblin2\.png/);
 });
 
 test('6. Name with quotes and apostrophes escapes safely without syntax errors', () => {

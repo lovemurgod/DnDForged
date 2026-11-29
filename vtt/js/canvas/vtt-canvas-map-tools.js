@@ -1578,11 +1578,11 @@ export function handleMapToolMouseMove(mouse, e, context = {}) {
             hoveredMapToolHandle = handleHit;
             if (handleHit.type === 'rotate') {
                 hoveredRotatePortalId = handleHit.portal.id;
-                applyCanvasCursor('grab', [canvasInteraction, viewport]);
+                applyCanvasCursor('grab', canvasInteraction);
                 renderAll();
                 return;
             } else if (handleHit.type === 'resize') {
-                applyCanvasCursor(handleHit.handle.cursor || 'pointer', [canvasInteraction, viewport]);
+                applyCanvasCursor(handleHit.handle.cursor || 'pointer', canvasInteraction);
                 renderAll();
                 return;
             }
@@ -1592,13 +1592,13 @@ export function handleMapToolMouseMove(mouse, e, context = {}) {
         if (selItem) {
             const rHandle = getMapToolResizeHandleAt(selItem, mouse);
             if (rHandle) {
-                applyCanvasCursor(rHandle.cursor, [canvasInteraction, viewport]);
+                applyCanvasCursor(rHandle.cursor, canvasInteraction);
                 return;
             }
         }
     }
     const baseCursor = resolveCanvasCursor({ activeTool: context.activeTool || 'maptools' });
-    applyCanvasCursor(baseCursor, [canvasInteraction, viewport]);
+    applyCanvasCursor(baseCursor, canvasInteraction);
 
     if (!isDrawingMapTool) return;
     mapToolCurrentPoint = { x: mouse.x, y: mouse.y };

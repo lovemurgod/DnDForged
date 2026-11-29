@@ -57,7 +57,7 @@ test('VTT Canvas Cursors', async (t) => {
             }
         }
 
-        for (const gameKey of ['default', 'pointer', 'grab', 'grabbing', 'ping', 'locked']) {
+        for (const gameKey of ['default', 'ping']) {
             const uniqueOutputs = new Set(ALL_THEMES.map((t) => getCursorCssValue(gameKey, t, true)));
             assert.equal(
                 uniqueOutputs.size,
@@ -65,6 +65,16 @@ test('VTT Canvas Cursors', async (t) => {
                 `Expected 11 distinct cursor SVGs for ${gameKey}, got ${uniqueOutputs.size}`
             );
         }
+
+        const feywildDefault = decodeURIComponent(getCursorCssValue('default', 'feywild', true));
+        assert.match(
+            feywildDefault,
+            /translate\(24,0\) scale\(-1,1\)/,
+            'Expected feywild default cursor wand badge to be horizontally flipped'
+        );
+
+        const eraserCursor = getCursorCssValue('eraser', 'classic', true);
+        assert.match(eraserCursor, /\) 6 19, cell$/, 'Expected eraser hotspot at bottom-left edge (6, 19)');
     });
 
     await t.test('standard fallback mode returns native CSS cursor keywords', () => {

@@ -3,10 +3,9 @@
  * Theme-matched hybrid cursor registry and priority-based cursor resolver
  * for the ForgeDVTT battlemap canvas.
  *
- * Game-style cursors (default, pointer, grab, grabbing, ping, locked) use
- * distinct custom-drawn silhouettes per theme (11 themes).
- * Precision cursors (measure, wall, shape, paint, eraser, text, rotate,
- * directional resize) use clean aiming geometry tinted to the active theme.
+ * Uses official Lucide Icons SVG geometry (MIT License, https://lucide.dev)
+ * rendered with a dual-layer contrast halo + theme-tinted stroke so cursors
+ * stay crisp over both dark dungeons and bright maps.
  */
 
 const STANDARD_FALLBACKS = {
@@ -31,7 +30,7 @@ const STANDARD_FALLBACKS = {
 };
 
 const HOTSPOTS = {
-    default: [3, 2],
+    default: [4, 4],
     pointer: [8, 2],
     locked: [12, 12],
     grab: [12, 12],
@@ -42,7 +41,7 @@ const HOTSPOTS = {
     wall: [12, 12],
     paint: [12, 12],
     crosshair: [12, 12],
-    eraser: [12, 12],
+    eraser: [6, 19],
     text: [12, 12],
     rotate: [12, 12],
     'nwse-resize': [12, 12],
@@ -52,8 +51,59 @@ const HOTSPOTS = {
 };
 
 /**
- * 11 theme palettes + custom game-style pointer/ping silhouettes.
- * `fill` = inner body, `accent` = theme highlight, `trim` = bright edge, `outline` = dark contrast stroke.
+ * Official Lucide Icons SVG inner elements (24x24 viewBox, MIT License).
+ */
+export const LUCIDE_ICONS = {
+    'mouse-pointer-2':
+        '<path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z" />',
+    pointer:
+        '<path d="M22 14a8 8 0 0 1-8 8" /><path d="M18 11v-1a2 2 0 0 0-2-2a2 2 0 0 0-2 2" /><path d="M14 10V9a2 2 0 0 0-2-2a2 2 0 0 0-2 2v1" /><path d="M10 9.5V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v10" /><path d="M18 11a2 2 0 1 1 4 0v3a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />',
+    hand: '<path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2" /><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2" /><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8" /><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />',
+    grab: '<path d="M18 11.5V9a2 2 0 0 0-2-2a2 2 0 0 0-2 2v1.4" /><path d="M14 10V8a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2" /><path d="M10 9.9V9a2 2 0 0 0-2-2a2 2 0 0 0-2 2v5" /><path d="M6 14a2 2 0 0 0-2-2a2 2 0 0 0-2 2" /><path d="M18 11a2 2 0 1 1 4 0v3a8 8 0 0 1-8 8h-4a8 8 0 0 1-8-8 2 2 0 1 1 4 0" />',
+    lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />',
+    crosshair:
+        '<circle cx="12" cy="12" r="10" /><line x1="22" x2="18" y1="12" y2="12" /><line x1="6" x2="2" y1="12" y2="12" /><line x1="12" x2="12" y1="6" y2="2" /><line x1="12" x2="12" y1="22" y2="18" />',
+    eraser: '<path d="M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21" /><path d="m5.082 11.09 8.828 8.828" />',
+    'text-cursor':
+        '<path d="M17 22h-1a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4h1" /><path d="M7 22h1a4 4 0 0 0 4-4" /><path d="M7 2h1a4 4 0 0 1 4 4" />',
+    'rotate-cw': '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" />',
+    'move-diagonal-2': '<path d="M19 13v6h-6" /><path d="M5 11V5h6" /><path d="m5 5 14 14" />',
+    'move-diagonal': '<path d="M11 19H5v-6" /><path d="M13 5h6v6" /><path d="M19 5 5 19" />',
+    'move-vertical': '<path d="M12 2v20" /><path d="m8 18 4 4 4-4" /><path d="m8 6 4-4 4 4" />',
+    'move-horizontal': '<path d="m18 8 4 4-4 4" /><path d="M2 12h20" /><path d="m6 8-4 4 4 4" />',
+    hammer: '<path d="m15 12-9.373 9.373a1 1 0 0 1-3.001-3L12 9" /><path d="m18 15 4-4" /><path d="m21.5 11.5-1.914-1.914A2 2 0 0 1 19 8.172v-.344a2 2 0 0 0-.586-1.414l-1.657-1.657A6 6 0 0 0 12.516 3H9l1.243 1.243A6 6 0 0 1 12 8.485V10l2 2h1.172a2 2 0 0 1 1.414.586L18.5 14.5" />',
+    leaf: '<path d="M11 20a10 10 0 0010-10 25.9 25.9 0 00-1.04-7.281 1 1 0 00-1.755-.325C15.833 5.5 13 5.5 9.8 6.1A7 7 0 0011 20" /><path d="M2 21a5 5 0 012.911-4.544C7.613 15.212 8.351 15.24 11 13" />',
+    skull: '<path d="m12.5 17-.5-1-.5 1h1z" /><path d="M15 22a1 1 0 0 0 1-1v-1a2 2 0 0 0 1.56-3.25 8 8 0 1 0-11.12 0A2 2 0 0 0 8 20v1a1 1 0 0 0 1 1z" /><circle cx="15" cy="12" r="1" /><circle cx="9" cy="12" r="1" />',
+    sparkles:
+        '<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z" /><path d="M20 2v4" /><path d="M22 4h-4" /><circle cx="4" cy="20" r="2" />',
+    flame: '<path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4" />',
+    zap: '<path d="M15.914 4a1.5 1.5 0 00-2.474-1.561l-9 9A1.5 1.5 0 005.5 14h4.002a.5.5 0 01.471.666L8.086 20a1.5 1.5 0 002.475 1.56l9-9A1.5 1.5 0 0018.5 10h-3.997a.5.5 0 01-.472-.667z" />',
+    feather:
+        '<path d="M14.086 18.412A2 2 0 0112.67 19H5v-7.672a2 2 0 01.586-1.414L11.75 3.75a6 6 0 118.49 8.49z" /><path d="M16 8 2 22" /><path d="M17.488 15H9" />',
+    waves: '<path d="M2 12q2.5 2 5 0t5 0 5 0 5 0" /><path d="M2 19q2.5 2 5 0t5 0 5 0 5 0" /><path d="M2 5q2.5 2 5 0t5 0 5 0 5 0" />',
+    wand: '<path d="M15 4V2" /><path d="M15 16v-2" /><path d="M8 9h2" /><path d="M20 9h2" /><path d="M17.8 11.8 19 13" /><path d="M15 9h.01" /><path d="M17.8 6.2 19 5" /><path d="m3 21 9-9" /><path d="M12.2 6.2 11 5" />',
+    snowflake:
+        '<path d="m10 20-1.25-2.5L6 18" /><path d="M10 4 8.75 6.5 6 6" /><path d="m14 20 1.25-2.5L18 18" /><path d="m14 4 1.25 2.5L18 6" /><path d="m17 21-3-6h-4" /><path d="m17 3-3 6 1.5 3" /><path d="M2 12h6.5L10 9" /><path d="m20 10-1.5 2 1.5 2" /><path d="M22 12h-6.5L14 15" /><path d="m4 10 1.5 2L4 14" /><path d="m7 21 3-6-1.5-3" /><path d="m7 3 3 6h4" />',
+    sun: '<circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />',
+    compass:
+        '<circle cx="12" cy="12" r="10" /><path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z" />',
+    sprout: '<path d="M14 9.536V7a4 4 0 0 1 4-4h1.5a.5.5 0 0 1 .5.5V5a4 4 0 0 1-4 4 4 4 0 0 0-4 4c0 2 1 3 1 5a5 5 0 0 1-1 3" /><path d="M4 9a5 5 0 0 1 8 4 5 5 0 0 1-8-4" /><path d="M5 21h14" />',
+    moon: '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" />',
+    orbit: '<path d="M20.341 6.484A10 10 0 0 1 10.266 21.85" /><path d="M3.659 17.516A10 10 0 0 1 13.74 2.152" /><circle cx="12" cy="12" r="3" /><circle cx="19" cy="5" r="2" /><circle cx="5" cy="19" r="2" />',
+    'flame-kindling':
+        '<path d="M12 2c1 3 2.5 3.5 3.5 4.5A5 5 0 0 1 17 10a5 5 0 1 1-10 0c0-.3 0-.6.1-.9a2 2 0 1 0 3.3-2C8 4.5 11 2 12 2Z" /><path d="m5 22 14-4" /><path d="m5 18 14 4" />',
+    cpu: '<path d="M12 20v2" /><path d="M12 2v2" /><path d="M17 20v2" /><path d="M17 2v2" /><path d="M2 12h2" /><path d="M2 17h2" /><path d="M2 7h2" /><path d="M20 12h2" /><path d="M20 17h2" /><path d="M20 7h2" /><path d="M7 20v2" /><path d="M7 2v2" /><rect x="4" y="4" width="16" height="16" rx="2" /><rect x="8" y="8" width="8" height="8" rx="1" />',
+    stamp: '<path d="M14 13V8.5C14 7 15 7 15 5a3 3 0 0 0-6 0c0 2 1 2 1 3.5V13" /><path d="M20 15.5a2.5 2.5 0 0 0-2.5-2.5h-11A2.5 2.5 0 0 0 4 15.5V17a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1z" /><path d="M5 22h14" />',
+    anchor: '<path d="M12 6v16" /><path d="m19 13 2-1a9 9 0 0 1-18 0l2 1" /><path d="M9 11h6" /><circle cx="12" cy="4" r="2" />',
+    'flower-2':
+        '<path d="M12 5a3 3 0 1 1 3 3m-3-3a3 3 0 1 0-3 3m3-3v1M9 8a3 3 0 1 0 3 3M9 8h1m5 0a3 3 0 1 1-3 3m3-3h-1m-2 3v-1" /><circle cx="12" cy="8" r="2" /><path d="M12 10v12" /><path d="M12 22c4.2 0 7-1.667 7-5-4.2 0-7 1.667-7 5Z" /><path d="M12 22c-4.2 0-7-1.667-7-5 4.2 0 7 1.667 7 5Z" />',
+    gem: '<path d="M10.5 3 8 9l4 13 4-13-2.5-6" /><path d="M17 3a2 2 0 0 1 1.6.8l3 4a2 2 0 0 1 .013 2.382l-7.99 10.986a2 2 0 0 1-3.247 0l-7.99-10.986A2 2 0 0 1 2.4 7.8l2.998-3.997A2 2 0 0 1 7 3z" /><path d="M2 9h20" />',
+    'sun-medium':
+        '<circle cx="12" cy="12" r="4" /><path d="M12 3v1" /><path d="M12 20v1" /><path d="M3 12h1" /><path d="M20 12h1" /><path d="m18.364 5.636-.707.707" /><path d="m6.343 17.657-.707.707" /><path d="m5.636 5.636.707.707" /><path d="m17.657 17.657.707.707" />'
+};
+
+/**
+ * 11 theme palettes + Lucide badge/ping pairings.
  */
 export const THEME_CURSOR_PROFILES = {
     classic: {
@@ -61,163 +111,105 @@ export const THEME_CURSOR_PROFILES = {
         accent: '#d4af37',
         trim: '#fff3cd',
         outline: '#07090d',
-        pointerPath: 'M3 2L18 11L11.5 13L15.5 20.5L13 22L9 14.5L4.5 18.5Z',
-        pointerAccent: 'M5 4.8L13.5 10.2L9.5 11.4L5 6.8Z',
-        hoverExtra: '<polygon points="14,13 16,15 14,17 12,15" fill="{trim}" opacity="0.9"/>',
-        grabExtra:
-            '<path d="M8.5 16.5H15.5M10 14L12 12.5L14 14" fill="none" stroke="{trim}" stroke-width="1.2" stroke-linecap="round"/>',
-        lockedExtra: '<polygon points="12,9 18,12 18,20 6,20 6,12" fill="{fill}" stroke="#e53935" stroke-width="1.4"/>',
-        pingExtra:
-            '<polygon points="12,3 14,9 20,12 14,15 12,21 10,15 4,12 10,9" fill="none" stroke="{accent}" stroke-width="1.6"/>'
+        badgeIcon: 'hammer',
+        pingIcon: 'compass'
     },
     jungle: {
         fill: '#122316',
         accent: '#00e676',
         trim: '#a7f3d0',
         outline: '#050d07',
-        pointerPath: 'M3 2C10 4 15 8 19 12L11.5 13.5L14 21L11 22L8.5 14.5L4 17.5C4.5 12 3.5 7 3 2Z',
-        pointerAccent: 'M5.2 4.8C9.5 6.5 12.5 9 14.5 11.2L9.8 12.1Z',
-        hoverExtra:
-            '<path d="M12 17C13.8 15 16 14 17.5 14.5" fill="none" stroke="{trim}" stroke-width="1.3" stroke-linecap="round"/>',
-        grabExtra:
-            '<path d="M8 15.5C10.5 14 13.5 14 16 15.5" fill="none" stroke="{trim}" stroke-width="1.3" stroke-linecap="round"/>',
-        lockedExtra:
-            '<rect x="6" y="10" width="12" height="10" rx="4" fill="{fill}" stroke="#e53935" stroke-width="1.4"/><path d="M7 13L17 17" stroke="{accent}" stroke-width="1" opacity="0.7"/>',
-        pingExtra:
-            '<circle cx="12" cy="12" r="7" fill="none" stroke="{accent}" stroke-width="1.6" stroke-dasharray="3 2"/>'
+        badgeIcon: 'leaf',
+        pingIcon: 'sprout'
     },
     gothic: {
         fill: '#181320',
         accent: '#e53935',
         trim: '#f3e8ff',
         outline: '#07050a',
-        pointerPath: 'M3 2L17.5 10.5L12.5 12.5L16.5 20.5L13.5 21.8L9.5 14L6.5 19L5.5 14.5L3 2Z',
-        pointerAccent: 'M4.8 4.4L13.2 9.8L10.4 11L6.4 8Z',
-        hoverExtra: '<path d="M14 12L16 15L14 18L12 15Z" fill="{accent}" opacity="0.85"/>',
-        grabExtra:
-            '<path d="M9 17L12 13L15 17" fill="none" stroke="{trim}" stroke-width="1.2" stroke-linejoin="round"/>',
-        lockedExtra: '<path d="M6 12L12 9L18 12V20H6Z" fill="{fill}" stroke="#e53935" stroke-width="1.4"/>',
-        pingExtra:
-            '<path d="M12 3L15 9L21 12L15 15L12 21L9 15L3 12L9 9Z" fill="none" stroke="{accent}" stroke-width="1.5"/>'
+        badgeIcon: 'skull',
+        pingIcon: 'moon'
     },
     celestial: {
         fill: '#0f1730',
         accent: '#00e5ff',
         trim: '#ffd700',
         outline: '#040712',
-        pointerPath: 'M3 2L19 10.5L12 12.5L15 21L12.2 21.8L9.2 14L4 17.5Z',
-        pointerAccent: 'M5.5 4.8L14.5 9.8L10.2 11.2Z',
-        hoverExtra: '<path d="M14 12.5V16.5M12 14.5H16" stroke="{trim}" stroke-width="1.3" stroke-linecap="round"/>',
-        grabExtra: '<circle cx="12" cy="15" r="2.1" fill="none" stroke="{trim}" stroke-width="1.2"/>',
-        lockedExtra: '<circle cx="12" cy="15" r="5.5" fill="{fill}" stroke="#e53935" stroke-width="1.4"/>',
-        pingExtra:
-            '<circle cx="12" cy="12" r="6.5" fill="none" stroke="{accent}" stroke-width="1.5"/><path d="M12 2V5M12 19V22M2 12H5M19 12H22" stroke="{trim}" stroke-width="1.6" stroke-linecap="round"/>'
+        badgeIcon: 'sparkles',
+        pingIcon: 'orbit'
     },
     hellscape: {
         fill: '#22110c',
         accent: '#ff5722',
         trim: '#ffc107',
         outline: '#0a0402',
-        pointerPath: 'M3 2L18.5 10L12 12.5L16 21L12.5 22L8.8 14.2L4.2 18L5.5 11.5Z',
-        pointerAccent: 'M5.2 4.6L14 9.6L10.2 11.2Z',
-        hoverExtra: '<polygon points="14,12 16.5,16.5 11.5,16.5" fill="{trim}" opacity="0.85"/>',
-        grabExtra:
-            '<path d="M8.5 16L10.5 13.5L12 16L13.5 13.5L15.5 16" fill="none" stroke="{trim}" stroke-width="1.2" stroke-linecap="round"/>',
-        lockedExtra:
-            '<polygon points="12,9.5 18.5,14 16,20 8,20 5.5,14" fill="{fill}" stroke="#e53935" stroke-width="1.4"/>',
-        pingExtra: '<polygon points="12,3 19,12 12,21 5,12" fill="none" stroke="{accent}" stroke-width="1.7"/>'
+        badgeIcon: 'flame',
+        pingIcon: 'flame-kindling'
     },
     cyberpunk: {
         fill: '#160f30',
         accent: '#ff007f',
         trim: '#00f0ff',
         outline: '#070412',
-        pointerPath: 'M3 2L19 9.5L13 12.5L16.5 19.5L13.5 21.5L9.5 14L4.5 17.5Z',
-        pointerAccent: 'M5.5 4.6L14.5 9.2L11 11.2Z',
-        hoverExtra: '<rect x="12.2" y="13.2" width="3.6" height="3.6" fill="none" stroke="{trim}" stroke-width="1.2"/>',
-        grabExtra:
-            '<path d="M8.5 15H11L12.5 13.5H15.5" fill="none" stroke="{trim}" stroke-width="1.3" stroke-linecap="round"/>',
-        lockedExtra:
-            '<polygon points="8,10 16,10 18.5,15 16,20 8,20 5.5,15" fill="{fill}" stroke="#e53935" stroke-width="1.4"/>',
-        pingExtra:
-            '<polygon points="12,3 19.5,7.5 19.5,16.5 12,21 4.5,16.5 4.5,7.5" fill="none" stroke="{trim}" stroke-width="1.5"/>'
+        badgeIcon: 'zap',
+        pingIcon: 'cpu'
     },
     parchment: {
         fill: '#2c231a',
         accent: '#d4af37',
         trim: '#f5ebd6',
         outline: '#120d08',
-        pointerPath: 'M3 2C8 4 14 7.5 18 11.5L11.5 13L14.5 20.5L12 21.8L8.8 14.5L4.5 18Z',
-        pointerAccent: 'M5 4.5L13 9.8L9.8 11.2Z',
-        hoverExtra: '<circle cx="14" cy="15" r="1.7" fill="{trim}" opacity="0.85"/>',
-        grabExtra:
-            '<path d="M9 16.5C11 17.5 13 17.5 15 16.5" fill="none" stroke="{trim}" stroke-width="1.3" stroke-linecap="round"/>',
-        lockedExtra:
-            '<path d="M6 10H18V16C18 18.5 15 20.5 12 20.5C9 20.5 6 18.5 6 16Z" fill="{fill}" stroke="#e53935" stroke-width="1.4"/>',
-        pingExtra:
-            '<circle cx="12" cy="12" r="7" fill="none" stroke="{accent}" stroke-width="1.6"/><circle cx="12" cy="12" r="3.2" fill="none" stroke="{trim}" stroke-width="1.2"/>'
+        badgeIcon: 'feather',
+        pingIcon: 'stamp'
     },
     abyssal: {
         fill: '#081d2a',
         accent: '#00b4d8',
         trim: '#72efdd',
         outline: '#020a10',
-        pointerPath: 'M3 2L18.5 10.5L11.8 13L15 21L12.2 21.8L9 14.2L4.2 18Z',
-        pointerAccent: 'M5.2 4.8L14 9.8L10 11.4Z',
-        hoverExtra:
-            '<path d="M11.5 15.5Q14 13.5 16.5 15.5" fill="none" stroke="{trim}" stroke-width="1.3" stroke-linecap="round"/>',
-        grabExtra:
-            '<path d="M8.5 15.5Q10.5 13.8 12 15.5T15.5 15.5" fill="none" stroke="{trim}" stroke-width="1.2" stroke-linecap="round"/>',
-        lockedExtra:
-            '<rect x="6" y="10" width="12" height="10" rx="5" fill="{fill}" stroke="#e53935" stroke-width="1.4"/>',
-        pingExtra:
-            '<circle cx="12" cy="12" r="7.5" fill="none" stroke="{accent}" stroke-width="1.5"/><circle cx="12" cy="12" r="4" fill="none" stroke="{trim}" stroke-width="1.4"/>'
+        badgeIcon: 'waves',
+        pingIcon: 'anchor'
     },
     feywild: {
         fill: '#221235',
         accent: '#f06292',
         trim: '#80deea',
         outline: '#0d0617',
-        pointerPath: 'M3 2C9.5 4.5 15 8 18.5 11.5L11.5 13.2L14.8 20.8L12 22L8.8 14.5L4 17.8Z',
-        pointerAccent: 'M5.2 4.8L13.8 10L10 11.5Z',
-        hoverExtra: '<circle cx="13" cy="14" r="1" fill="{trim}"/><circle cx="15.5" cy="16" r="1.2" fill="{accent}"/>',
-        grabExtra:
-            '<path d="M9 14.5C10.5 16 13.5 16 15 14.5" fill="none" stroke="{trim}" stroke-width="1.3" stroke-linecap="round"/>',
-        lockedExtra:
-            '<rect x="6.5" y="10" width="11" height="10" rx="3.5" fill="{fill}" stroke="#e53935" stroke-width="1.4"/><circle cx="8.5" cy="12" r="0.9" fill="{trim}"/>',
-        pingExtra:
-            '<circle cx="12" cy="12" r="6.8" fill="none" stroke="{accent}" stroke-width="1.5" stroke-dasharray="2 2"/>'
+        badgeIcon: 'wand',
+        badgeFlipX: true,
+        pingIcon: 'flower-2'
     },
     frostpeak: {
         fill: '#10222f',
         accent: '#48cae4',
         trim: '#e0f7fa',
         outline: '#050d14',
-        pointerPath: 'M3 2L18.5 10.2L12 12.6L15.2 21L12.4 22L9 14.4L4.2 18Z',
-        pointerAccent: 'M5.4 4.8L14.2 9.8L10.2 11.4Z',
-        hoverExtra:
-            '<path d="M12.5 13L15.5 16M15.5 13L12.5 16" stroke="{trim}" stroke-width="1.2" stroke-linecap="round"/>',
-        grabExtra: '<polygon points="12,13 14.5,15.5 12,18 9.5,15.5" fill="none" stroke="{trim}" stroke-width="1.2"/>',
-        lockedExtra:
-            '<polygon points="9,10 15,10 18,13 18,17 15,20 9,20 6,17 6,13" fill="{fill}" stroke="#e53935" stroke-width="1.4"/>',
-        pingExtra:
-            '<polygon points="12,3 17,7 19,12 17,17 12,21 7,17 5,12 7,7" fill="none" stroke="{accent}" stroke-width="1.5"/>'
+        badgeIcon: 'snowflake',
+        pingIcon: 'gem'
     },
     solaris: {
         fill: '#2b1f0a',
         accent: '#ffb703',
         trim: '#fff3cd',
         outline: '#120c03',
-        pointerPath: 'M3 2L19 10.5L12 12.8L15.5 21L12.5 22L9 14.4L4.2 18Z',
-        pointerAccent: 'M5.4 4.8L14.2 10L10.2 11.5Z',
-        hoverExtra:
-            '<circle cx="14" cy="15" r="1.4" fill="{trim}"/><path d="M14 12V13M14 17V18M11 15H12M16 15H17" stroke="{accent}" stroke-width="1.1"/>',
-        grabExtra: '<circle cx="12" cy="15" r="1.6" fill="{trim}"/>',
-        lockedExtra:
-            '<rect x="6" y="10" width="12" height="10" rx="2" fill="{fill}" stroke="#e53935" stroke-width="1.4"/><path d="M7.5 12L16.5 18" stroke="{trim}" stroke-width="0.9" opacity="0.6"/>',
-        pingExtra:
-            '<circle cx="12" cy="12" r="5.5" fill="none" stroke="{accent}" stroke-width="1.6"/><path d="M12 2V5M12 19V22M2 12H5M19 12H22M4.9 4.9L7 7M17 17L19.1 19.1M19.1 4.9L17 7M7 17L4.9 19.1" stroke="{trim}" stroke-width="1.4" stroke-linecap="round"/>'
+        badgeIcon: 'sun',
+        pingIcon: 'sun-medium'
     }
+};
+
+const PRECISION_ICON_MAP = {
+    eraser: 'eraser',
+    text: 'text-cursor',
+    rotate: 'rotate-cw',
+    'nwse-resize': 'move-diagonal-2',
+    'nesw-resize': 'move-diagonal',
+    'ns-resize': 'move-vertical',
+    'ew-resize': 'move-horizontal',
+    measure: 'crosshair',
+    shape: 'crosshair',
+    wall: 'crosshair',
+    paint: 'crosshair',
+    crosshair: 'crosshair'
 };
 
 const cursorCache = new Map();
@@ -230,114 +222,91 @@ function encodeSvgCursor(svgBody, key) {
     return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${hx} ${hy}, ${fallback}`;
 }
 
-function interpolateTokens(tpl, profile) {
-    return (tpl || '')
-        .replace(/\{fill\}/g, profile.fill)
-        .replace(/\{accent\}/g, profile.accent)
-        .replace(/\{trim\}/g, profile.trim)
-        .replace(/\{outline\}/g, profile.outline);
+function renderLucideDualLayer(iconSvg, { fill, stroke, outline, strokeWidth = 2, haloWidth = 4.2, fillOpacity = 0.28 }) {
+    return (
+        `<g fill="${fill}" fill-opacity="${fillOpacity}" stroke="${outline}" stroke-width="${haloWidth}" stroke-linecap="round" stroke-linejoin="round">${iconSvg}</g>` +
+        `<g fill="none" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round">${iconSvg}</g>`
+    );
 }
 
 function buildThemeSvgBody(profile, key) {
-    const { fill, accent, trim, outline, pointerPath, pointerAccent } = profile;
+    const { fill, accent, trim, outline, badgeIcon, badgeFlipX, pingIcon } = profile;
 
     switch (key) {
-        case 'default':
-            return (
-                `<path d="${pointerPath}" fill="${fill}" stroke="${outline}" stroke-width="2.4" stroke-linejoin="round"/>` +
-                `<path d="${pointerPath}" fill="${fill}" stroke="${accent}" stroke-width="1.2" stroke-linejoin="round"/>` +
-                `<path d="${pointerAccent}" fill="${trim}" opacity="0.9"/>`
-            );
+        case 'default': {
+            const pointerLayer = renderLucideDualLayer(LUCIDE_ICONS['mouse-pointer-2'], {
+                fill,
+                stroke: accent,
+                outline,
+                strokeWidth: 1.9,
+                haloWidth: 4.2,
+                fillOpacity: 0.88
+            });
+            const badgeInner = renderLucideDualLayer(LUCIDE_ICONS[badgeIcon], {
+                fill,
+                stroke: trim,
+                outline,
+                strokeWidth: 2.4,
+                haloWidth: 5,
+                fillOpacity: 0.65
+            });
+            const badgeContent = badgeFlipX
+                ? `<g transform="translate(24,0) scale(-1,1)">${badgeInner}</g>`
+                : badgeInner;
+            return `${pointerLayer}<g transform="translate(13,13) scale(0.42)">${badgeContent}</g>`;
+        }
 
         case 'pointer':
-            return (
-                `<path d="M8 2V11.5L5.2 9.5C4.3 8.9 3.1 9.4 3 10.5C2.9 11.1 3.2 11.7 3.7 12.1L9.5 18.5C10.2 19.3 11.2 19.8 12.3 19.8H16.5C18.4 19.8 20 18.2 20 16.3V10.5C20 9.6 19.3 8.9 18.4 8.9C18 8.9 17.6 9.1 17.3 9.3C17 8.5 16.2 8 15.3 8C14.8 8 14.3 8.2 14 8.5C13.7 7.8 13 7.3 12.1 7.3C11.6 7.3 11.2 7.5 10.8 7.8V2C10.8 1.2 10.2 0.6 9.4 0.6C8.6 0.6 8 1.2 8 2Z" fill="${fill}" stroke="${outline}" stroke-width="2.1" stroke-linejoin="round"/>` +
-                `<path d="M8 2V11.5L5.2 9.5C4.3 8.9 3.1 9.4 3 10.5C2.9 11.1 3.2 11.7 3.7 12.1L9.5 18.5C10.2 19.3 11.2 19.8 12.3 19.8H16.5C18.4 19.8 20 18.2 20 16.3V10.5C20 9.6 19.3 8.9 18.4 8.9C18 8.9 17.6 9.1 17.3 9.3C17 8.5 16.2 8 15.3 8C14.8 8 14.3 8.2 14 8.5C13.7 7.8 13 7.3 12.1 7.3C11.6 7.3 11.2 7.5 10.8 7.8V2C10.8 1.2 10.2 0.6 9.4 0.6C8.6 0.6 8 1.2 8 2Z" fill="${fill}" stroke="${accent}" stroke-width="1.1" stroke-linejoin="round"/>` +
-                `<circle cx="9.4" cy="3" r="1" fill="${trim}"/>` +
-                interpolateTokens(profile.hoverExtra, profile)
-            );
-
-        case 'locked':
-            return (
-                `<path d="M8.5 10V7.5C8.5 5.6 10.1 4 12 4C13.9 4 15.5 5.6 15.5 7.5V10" fill="none" stroke="${outline}" stroke-width="3.2" stroke-linecap="round"/>` +
-                `<path d="M8.5 10V7.5C8.5 5.6 10.1 4 12 4C13.9 4 15.5 5.6 15.5 7.5V10" fill="none" stroke="${trim}" stroke-width="1.6" stroke-linecap="round"/>` +
-                interpolateTokens(profile.lockedExtra, profile) +
-                `<circle cx="12" cy="14.5" r="1.4" fill="${trim}"/>` +
-                `<path d="M12 15.5V17.5" stroke="${trim}" stroke-width="1.4" stroke-linecap="round"/>`
-            );
+            return renderLucideDualLayer(LUCIDE_ICONS.pointer, {
+                fill,
+                stroke: accent,
+                outline,
+                fillOpacity: 0.78
+            });
 
         case 'grab':
-            return (
-                `<path d="M6.5 11.5V6.5C6.5 5.7 7.1 5 7.9 5C8.7 5 9.3 5.7 9.3 6.5V10.5M9.3 10.5V4.8C9.3 4 9.9 3.3 10.7 3.3C11.5 3.3 12.1 4 12.1 4.8V10.5M12.1 10.5V5.2C12.1 4.4 12.7 3.7 13.5 3.7C14.3 3.7 14.9 4.4 14.9 5.2V10.8M14.9 10.8V7.2C14.9 6.4 15.5 5.8 16.3 5.8C17.1 5.8 17.7 6.4 17.7 7.2V14.2C17.7 17.5 15.1 20 11.8 20H10.5C8.1 20 6 18.2 5.4 15.8L4.2 12.2C3.9 11.4 4.4 10.5 5.2 10.3C5.8 10.2 6.3 10.5 6.5 11.5Z" fill="${fill}" stroke="${outline}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>` +
-                `<path d="M6.5 11.5V6.5C6.5 5.7 7.1 5 7.9 5C8.7 5 9.3 5.7 9.3 6.5V10.5M9.3 10.5V4.8C9.3 4 9.9 3.3 10.7 3.3C11.5 3.3 12.1 4 12.1 4.8V10.5M12.1 10.5V5.2C12.1 4.4 12.7 3.7 13.5 3.7C14.3 3.7 14.9 4.4 14.9 5.2V10.8M14.9 10.8V7.2C14.9 6.4 15.5 5.8 16.3 5.8C17.1 5.8 17.7 6.4 17.7 7.2V14.2C17.7 17.5 15.1 20 11.8 20H10.5C8.1 20 6 18.2 5.4 15.8L4.2 12.2C3.9 11.4 4.4 10.5 5.2 10.3C5.8 10.2 6.3 10.5 6.5 11.5Z" fill="${fill}" stroke="${accent}" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"/>` +
-                interpolateTokens(profile.grabExtra, profile)
-            );
+            return renderLucideDualLayer(LUCIDE_ICONS.hand, {
+                fill,
+                stroke: accent,
+                outline,
+                fillOpacity: 0.78
+            });
 
         case 'grabbing':
-            return (
-                `<path d="M6.5 12.5V9.5C6.5 8.5 7.3 7.8 8.2 7.8C8.8 7.8 9.3 8.1 9.6 8.6C9.9 8 10.5 7.6 11.2 7.6C11.9 7.6 12.5 8 12.8 8.6C13.1 8.1 13.7 7.8 14.3 7.8C15.1 7.8 15.7 8.3 15.9 9C16.2 8.8 16.5 8.7 16.9 8.7C17.8 8.7 18.5 9.4 18.5 10.3V14.5C18.5 17.6 16 20 12.8 20H10.6C8.3 20 6.3 18.4 5.7 16.1L5 13.5C4.8 12.7 5.5 11.9 6.5 12.5Z" fill="${fill}" stroke="${outline}" stroke-width="2.2" stroke-linejoin="round"/>` +
-                `<path d="M6.5 12.5V9.5C6.5 8.5 7.3 7.8 8.2 7.8C8.8 7.8 9.3 8.1 9.6 8.6C9.9 8 10.5 7.6 11.2 7.6C11.9 7.6 12.5 8 12.8 8.6C13.1 8.1 13.7 7.8 14.3 7.8C15.1 7.8 15.7 8.3 15.9 9C16.2 8.8 16.5 8.7 16.9 8.7C17.8 8.7 18.5 9.4 18.5 10.3V14.5C18.5 17.6 16 20 12.8 20H10.6C8.3 20 6.3 18.4 5.7 16.1L5 13.5C4.8 12.7 5.5 11.9 6.5 12.5Z" fill="${fill}" stroke="${accent}" stroke-width="1.2" stroke-linejoin="round"/>` +
-                interpolateTokens(profile.grabExtra, profile)
-            );
+            return renderLucideDualLayer(LUCIDE_ICONS.grab, {
+                fill,
+                stroke: accent,
+                outline,
+                fillOpacity: 0.85
+            });
+
+        case 'locked':
+            return renderLucideDualLayer(LUCIDE_ICONS.lock, {
+                fill,
+                stroke: '#e53935',
+                outline,
+                fillOpacity: 0.85
+            });
 
         case 'ping':
-            return (
-                `<circle cx="12" cy="12" r="8.5" fill="none" stroke="${outline}" stroke-width="2.6"/>` +
-                interpolateTokens(profile.pingExtra, profile) +
-                `<circle cx="12" cy="12" r="2.2" fill="${trim}" stroke="${outline}" stroke-width="1"/>`
-            );
+            return renderLucideDualLayer(LUCIDE_ICONS[pingIcon], {
+                fill,
+                stroke: accent,
+                outline,
+                fillOpacity: 0.3
+            });
 
-        case 'eraser':
-            return (
-                `<rect x="6" y="6" width="12" height="12" rx="1.5" fill="${fill}" fill-opacity="0.35" stroke="${outline}" stroke-width="2.6"/>` +
-                `<rect x="6" y="6" width="12" height="12" rx="1.5" fill="none" stroke="${accent}" stroke-width="1.3"/>` +
-                `<circle cx="12" cy="12" r="1.3" fill="${trim}"/>`
-            );
-
-        case 'text':
-            return (
-                `<path d="M8 4H16M8 20H16M12 4V20" fill="none" stroke="${outline}" stroke-width="3.2" stroke-linecap="round"/>` +
-                `<path d="M8 4H16M8 20H16M12 4V20" fill="none" stroke="${accent}" stroke-width="1.5" stroke-linecap="round"/>`
-            );
-
-        case 'rotate':
-            return (
-                `<path d="M6.5 10A6.5 6.5 0 1 1 8.2 17.2" fill="none" stroke="${outline}" stroke-width="3" stroke-linecap="round"/>` +
-                `<path d="M6.5 10A6.5 6.5 0 1 1 8.2 17.2" fill="none" stroke="${accent}" stroke-width="1.6" stroke-linecap="round"/>` +
-                `<polygon points="4,6.5 9.2,7.8 5.5,11.6" fill="${trim}" stroke="${outline}" stroke-width="1"/>`
-            );
-
-        case 'nwse-resize':
-            return (
-                `<path d="M5 5L19 19M5 5H10.5M5 5V10.5M19 19H13.5M19 19V13.5" fill="none" stroke="${outline}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>` +
-                `<path d="M5 5L19 19M5 5H10.5M5 5V10.5M19 19H13.5M19 19V13.5" fill="none" stroke="${accent}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`
-            );
-
-        case 'nesw-resize':
-            return (
-                `<path d="M19 5L5 19M19 5H13.5M19 5V10.5M5 19H10.5M5 19V13.5" fill="none" stroke="${outline}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>` +
-                `<path d="M19 5L5 19M19 5H13.5M19 5V10.5M5 19H10.5M5 19V13.5" fill="none" stroke="${accent}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`
-            );
-
-        case 'ns-resize':
-            return (
-                `<path d="M12 3V21M12 3L8.5 6.5M12 3L15.5 6.5M12 21L8.5 17.5M12 21L15.5 17.5" fill="none" stroke="${outline}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>` +
-                `<path d="M12 3V21M12 3L8.5 6.5M12 3L15.5 6.5M12 21L8.5 17.5M12 21L15.5 17.5" fill="none" stroke="${accent}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`
-            );
-
-        case 'ew-resize':
-            return (
-                `<path d="M3 12H21M3 12L6.5 8.5M3 12L6.5 15.5M21 12L17.5 8.5M21 12L17.5 15.5" fill="none" stroke="${outline}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>` +
-                `<path d="M3 12H21M3 12L6.5 8.5M3 12L6.5 15.5M21 12L17.5 8.5M21 12L17.5 15.5" fill="none" stroke="${accent}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`
-            );
-
-        // Precision crosshairs (measure, shape, wall, paint, crosshair)
-        default:
-            return (
-                `<path d="M12 2V8.5M12 15.5V22M2 12H8.5M15.5 12H22" fill="none" stroke="${outline}" stroke-width="3" stroke-linecap="round"/>` +
-                `<path d="M12 2V8.5M12 15.5V22M2 12H8.5M15.5 12H22" fill="none" stroke="${accent}" stroke-width="1.4" stroke-linecap="round"/>` +
-                `<circle cx="12" cy="12" r="1.4" fill="${trim}" stroke="${outline}" stroke-width="0.9"/>`
-            );
+        default: {
+            const iconName = PRECISION_ICON_MAP[key] || 'crosshair';
+            return renderLucideDualLayer(LUCIDE_ICONS[iconName], {
+                fill,
+                stroke: accent,
+                outline,
+                strokeWidth: 1.9,
+                haloWidth: 4.1,
+                fillOpacity: key === 'eraser' ? 0.5 : 0.2
+            });
+        }
     }
 }
 
@@ -445,11 +414,4 @@ export function applyCanvasCursor(cursorKey, elements = [], options = {}) {
         }
     }
     return cssValue;
-}
-
-export function syncGlobalThemedCursors(themeId = getActiveCursorTheme(), themed = areThemedCursorsEnabled()) {
-    if (typeof document === 'undefined' || !document.documentElement) return;
-    const rootStyle = document.documentElement.style;
-    rootStyle.setProperty('--vtt-cursor-default', getCursorCssValue('default', themeId, themed));
-    rootStyle.setProperty('--vtt-cursor-pointer', getCursorCssValue('pointer', themeId, themed));
 }

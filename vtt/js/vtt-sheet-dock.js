@@ -12,7 +12,7 @@
  * - Clean native sheet rendering with zero layout modification
  */
 
-import { getSafeVttUrl } from './vtt-utils.js';
+import { getSafeVttUrl, resolveMonsterTokenUrl } from './vtt-utils.js';
 
 function resolveCharDockAvatar(c) {
     if (!c) return null;
@@ -411,7 +411,12 @@ export class SheetDockManager {
                 tabAvatar = resolveCharDockAvatar(c) || tabAvatar;
             } else if (monsterData) {
                 tabName = monsterData.name || tabName;
-                tabAvatar = monsterData.tokenUrl || monsterData.img || tabAvatar;
+                tabAvatar =
+                    monsterData.tokenImg ||
+                    monsterData.tokenUrl ||
+                    monsterData.img ||
+                    resolveMonsterTokenUrl(monsterData) ||
+                    tabAvatar;
             }
         }
         // 3. Generic Bestiary Monster -> ONE shared tab per creature definition
@@ -422,7 +427,12 @@ export class SheetDockManager {
                 (monsterData?.source && monsterData?.name ? `${monsterData.source}_${monsterData.name}` : tabName);
             tabKey = `gen_${defId.toLowerCase().replace(/[^a-z0-9_-]/g, '_')}`;
             tabName = monsterData?.name || tabName;
-            tabAvatar = monsterData?.tokenUrl || monsterData?.img || tabAvatar;
+            tabAvatar =
+                monsterData?.tokenImg ||
+                monsterData?.tokenUrl ||
+                monsterData?.img ||
+                (monsterData ? resolveMonsterTokenUrl(monsterData) : null) ||
+                tabAvatar;
         }
 
         const effectiveIsGeneric = Boolean(
@@ -445,11 +455,20 @@ export class SheetDockManager {
         }
         if (
             !tabStaticAvatar &&
-            monsterData?.img &&
-            !isVideoMedia(monsterData.img) &&
-            monsterData.img !== 'img/logo.png'
+            monsterData &&
+            !isVideoMedia(
+                monsterData.tokenImg ||
+                    monsterData.tokenUrl ||
+                    monsterData.img ||
+                    resolveMonsterTokenUrl(monsterData) ||
+                    ''
+            )
         ) {
-            tabStaticAvatar = monsterData.img;
+            const mAvatar =
+                monsterData.tokenImg || monsterData.tokenUrl || monsterData.img || resolveMonsterTokenUrl(monsterData);
+            if (mAvatar && mAvatar !== 'img/logo.png') {
+                tabStaticAvatar = mAvatar;
+            }
         }
 
         let tab = this.tabs.get(tabKey);
@@ -826,16 +845,21 @@ export class SheetDockManager {
                         targetStaticUrl = rawAvatar;
                     } else {
                         // Video media: extract static frame
-                        const cached = this.portraitCache ? this.portraitCache.get(rawAvatar) : null;
+                        const safeVideoUrl = getSafeVttUrl(rawAvatar);
+                        const cached = this.portraitCache ? this.portraitCache.get(safeVideoUrl) : null;
                         if (cached) {
                             targetStaticUrl = cached;
-                        } else if (this.portraitCache) {
+                        } else if (
+                            this.portraitCache &&
+                            safeVideoUrl &&
+                            !safeVideoUrl.startsWith('data:image/svg+xml')
+                        ) {
                             const activeNode = tab.activeTokenId
                                 ? typeof document !== 'undefined'
                                     ? document.getElementById('asset_node_' + tab.activeTokenId)
                                     : null
                                 : null;
-                            this.portraitCache.resolve(rawAvatar, activeNode, (dataUrl) => {
+                            this.portraitCache.resolve(safeVideoUrl, activeNode, (dataUrl) => {
                                 this.updateHandleAvatar(tab.key, dataUrl, tab.name, roleClass);
                             });
                         }

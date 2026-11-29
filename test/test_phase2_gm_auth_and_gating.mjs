@@ -112,7 +112,7 @@ test('Phase 2: Control Center Layout & Electron Online Security Gates', async (t
     const mainJs = fs.readFileSync(path.join(rootDir, 'electron', 'main.js'), 'utf8');
 
     await t.test(
-        'places gm-credentials-card inside #view-hosting while keeping #view-gm and #view-sources separate',
+        'places gm-credentials-card inside #view-gm while keeping #view-hosting and #view-sources separate',
         () => {
             const hostingStart = html.indexOf('id="view-hosting"');
             const gmStart = html.indexOf('id="view-gm"');
@@ -121,8 +121,8 @@ test('Phase 2: Control Center Layout & Electron Online Security Gates', async (t
 
             assert.ok(hostingStart !== -1 && gmStart !== -1 && sourcesStart !== -1);
             assert.ok(
-                credCardIdx > hostingStart && credCardIdx < gmStart,
-                'gm-credentials-card must reside in #view-hosting'
+                credCardIdx > gmStart && credCardIdx < sourcesStart,
+                'gm-credentials-card must reside in #view-gm'
             );
             assert.ok(html.indexOf('gm-campaigns-card') > gmStart && html.indexOf('gm-campaigns-card') < sourcesStart);
         }

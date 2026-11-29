@@ -83,6 +83,7 @@ test('[Priority 1] Static persistence reports transaction completion, flush, and
     const prevShowToast = globalThis.showToast;
     const prevStaticFlag = globalThis.__FORGEDVTT_STATIC_WEB__;
     const prevFetch = globalThis.fetch;
+    const prevBroadcastChannel = globalThis.BroadcastChannel;
 
     const toasts = [];
     const events = [];
@@ -91,6 +92,10 @@ test('[Priority 1] Static persistence reports transaction completion, flush, and
     globalThis.window = globalThis;
     globalThis.__FORGEDVTT_STATIC_WEB__ = true;
     globalThis.indexedDB = mockEnv.indexedDB;
+    globalThis.BroadcastChannel = class MockBroadcastChannel {
+        postMessage() {}
+        close() {}
+    };
     globalThis.showToast = (msg, type) => toasts.push({ msg, type });
     globalThis.dispatchEvent = (ev) => events.push(ev);
     globalThis.CustomEvent = class CustomEvent {
@@ -123,6 +128,7 @@ test('[Priority 1] Static persistence reports transaction completion, flush, and
 
         await assert.rejects(async () => {
             const failP = globalThis.__persistStaticCampaign({ id: 'camp_fail', name: 'Fail' });
+            failP.catch(() => {});
             await globalThis.__flushStaticCampaign();
             await failP;
         }, /quota/i);
@@ -136,6 +142,7 @@ test('[Priority 1] Static persistence reports transaction completion, flush, and
         globalThis.showToast = prevShowToast;
         globalThis.__FORGEDVTT_STATIC_WEB__ = prevStaticFlag;
         globalThis.fetch = prevFetch;
+        globalThis.BroadcastChannel = prevBroadcastChannel;
     }
 });
 

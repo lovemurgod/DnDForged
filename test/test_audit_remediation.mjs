@@ -171,6 +171,37 @@ test('Static shim BroadcastChannel aligns on { type: "campaigns-updated" }', asy
             posted.push(msg);
         }
     }
+    const storeData = new Map();
+    const mockIndexedDB = {
+        open() {
+            const req = { onupgradeneeded: null, onsuccess: null, onerror: null };
+            queueMicrotask(() => {
+                const db = {
+                    objectStoreNames: { contains: () => true },
+                    transaction() {
+                        const tx = { oncomplete: null, onerror: null };
+                        const store = {
+                            put(val, key) {
+                                storeData.set(key, val);
+                                queueMicrotask(() => tx.oncomplete?.());
+                                return {};
+                            },
+                            get(key) {
+                                const g = { result: storeData.get(key), onsuccess: null };
+                                queueMicrotask(() => g.onsuccess?.());
+                                return g;
+                            }
+                        };
+                        tx.objectStore = () => store;
+                        return tx;
+                    }
+                };
+                req.result = db;
+                req.onsuccess?.();
+            });
+            return req;
+        }
+    };
     const mockWindow = {
         __FORGEDVTT_STATIC_WEB__: true,
         location: { origin: 'https://example.test' },
@@ -179,6 +210,7 @@ test('Static shim BroadcastChannel aligns on { type: "campaigns-updated" }', asy
     const shimCode = fs.readFileSync(path.join(process.cwd(), 'vtt', 'js', 'network', 'vtt-static-shim.js'), 'utf8');
     vm.runInNewContext(shimCode, {
         window: mockWindow,
+        indexedDB: mockIndexedDB,
         BroadcastChannel: FakeBroadcastChannel,
         localStorage: { getItem: () => null },
         URL,
