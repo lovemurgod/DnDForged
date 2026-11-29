@@ -70,13 +70,9 @@ export function getSafeVttUrl(url) {
         if (resolved) return resolved;
     }
     if (cleaned.startsWith('img/bestiary/tokens/') || cleaned.startsWith('/img/bestiary/tokens/')) {
-        let outUrl = cleaned;
-        if (isStaticWeb && outUrl.toLowerCase().endsWith('.webp')) {
-            outUrl = outUrl.slice(0, -5) + '.svg';
-        }
-        const sep = outUrl.includes('?') ? '&' : '?';
+        const sep = cleaned.includes('?') ? '&' : '?';
         const version = (typeof window !== 'undefined' && window?.VTT?.buildVersion) || '1';
-        return outUrl + sep + 'v=' + encodeURIComponent(version);
+        return cleaned + sep + 'v=' + encodeURIComponent(version);
     }
     return cleaned;
 }
@@ -164,9 +160,9 @@ export function resolveMonsterTokenUrl(monster) {
     if (monster.tokenImg) return monster.tokenImg;
     if (monster.tokenUrl) return monster.tokenUrl;
     if (monster.imgUrl) return monster.imgUrl;
-    const isStaticWeb = typeof window !== 'undefined' && Boolean(window.__FORGEDVTT_STATIC_WEB__);
-    const ext = isStaticWeb || (typeof window !== 'undefined' && window.VTT?.srdTokensOnly) ? 'svg' : 'webp';
+    const srdOnly = typeof window !== 'undefined' && Boolean(window.VTT?.srdTokensOnly);
     const src = monster.source || 'MM';
+    const ext = srdOnly && src !== 'MM' ? 'svg' : 'webp';
     const cleanName =
         typeof Parser !== 'undefined' && Parser?.nameToTokenName
             ? Parser.nameToTokenName(monster.name)

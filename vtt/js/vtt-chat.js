@@ -199,6 +199,12 @@ export function initVttChat(vtt, chatHistory) {
 
     // Render initial state
     renderInitiativeList();
+    if (!window.__vttChatAssetsReadyBound) {
+        window.__vttChatAssetsReadyBound = true;
+        window.addEventListener('forgedvtt:assets-ready', () => {
+            renderInitiativeList();
+        });
+    }
 
     // Setup Context Menu for Fast Dice
     setupFastDiceContextMenu();
@@ -460,6 +466,12 @@ export function initVttChat(vtt, chatHistory) {
                     }
                 }
                 renderInitiativeList();
+                if (!window.__vttChatAssetsReadyBound) {
+                    window.__vttChatAssetsReadyBound = true;
+                    window.addEventListener('forgedvtt:assets-ready', () => {
+                        renderInitiativeList();
+                    });
+                }
             }
         });
     }
@@ -2509,6 +2521,12 @@ export function initVttChat(vtt, chatHistory) {
 
         broadcastInitiative();
         renderInitiativeList();
+        if (!window.__vttChatAssetsReadyBound) {
+            window.__vttChatAssetsReadyBound = true;
+            window.addEventListener('forgedvtt:assets-ready', () => {
+                renderInitiativeList();
+            });
+        }
     }
 
     function updateCombatantTokenArt(tokenId, newUrl, characterId = null) {
@@ -2535,6 +2553,12 @@ export function initVttChat(vtt, chatHistory) {
         if (updated) {
             broadcastInitiative();
             renderInitiativeList();
+            if (!window.__vttChatAssetsReadyBound) {
+                window.__vttChatAssetsReadyBound = true;
+                window.addEventListener('forgedvtt:assets-ready', () => {
+                    renderInitiativeList();
+                });
+            }
         }
     }
 
@@ -2563,6 +2587,12 @@ export function initVttChat(vtt, chatHistory) {
             initiative: vtt.campaignState.initiative
         });
         renderInitiativeList();
+        if (!window.__vttChatAssetsReadyBound) {
+            window.__vttChatAssetsReadyBound = true;
+            window.addEventListener('forgedvtt:assets-ready', () => {
+                renderInitiativeList();
+            });
+        }
     }
 
     function updateCombatantLayer(tokenId, newLayer) {
@@ -3346,6 +3376,12 @@ export function initVttChat(vtt, chatHistory) {
                 newHistory.forEach((msg) => appendMessageToDom(msg, true));
             }
             renderInitiativeList();
+            if (!window.__vttChatAssetsReadyBound) {
+                window.__vttChatAssetsReadyBound = true;
+                window.addEventListener('forgedvtt:assets-ready', () => {
+                    renderInitiativeList();
+                });
+            }
         },
         toggleInitiative: (visible) => {
             initiativeVisible = visible !== undefined ? visible : !initiativeVisible;

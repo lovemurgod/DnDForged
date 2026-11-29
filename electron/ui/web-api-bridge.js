@@ -458,8 +458,13 @@
         },
         gmExportCampaign: async (id) => {
             if (isStatic()) {
+                if (typeof window.__flushStaticCampaign === 'function') {
+                    await window.__flushStaticCampaign(id);
+                }
                 const camp = drv().campaigns[id];
-                if (!camp) return { success: false, error: 'Campaign not found' };
+                if (!camp || typeof camp !== 'object' || Array.isArray(camp)) {
+                    return { success: false, error: 'Campaign not found or invalid' };
+                }
                 const safe = (camp.name || id).replace(/[^a-zA-Z0-9_-]/g, '_');
                 const fileName = `${safe}.json`;
                 triggerDownload(fileName, JSON.stringify({ format: 'forgedvtt-campaign-v1', campaign: camp }, null, 2));
@@ -479,7 +484,11 @@
             if (fileInput && typeof fileInput.text === 'function') {
                 fileObj = fileInput;
             } else if (fileInput && typeof fileInput === 'object' && typeof fileInput.content === 'string') {
-                parsed = JSON.parse(fileInput.content);
+                try {
+                    parsed = JSON.parse(fileInput.content);
+                } catch (_) {
+                    return { success: false, error: 'Invalid campaign JSON' };
+                }
             } else {
                 if (isStatic() && typeof drv().ensureFolderConnectionForImport === 'function') {
                     folderState = await drv().ensureFolderConnectionForImport();
@@ -501,10 +510,21 @@
                     fd.append('file', fileObj);
                     return await apiFetch('/api/campaigns/import', { method: 'POST', body: fd });
                 }
-                parsed = await readJsonFile(fileObj);
+                try {
+                    parsed = await readJsonFile(fileObj);
+                } catch (_) {
+                    return { success: false, error: 'Invalid campaign JSON' };
+                }
             }
             const campaign = parsed?.campaign || parsed;
-            if (!campaign || typeof campaign !== 'object') {
+            if (
+                !campaign ||
+                typeof campaign !== 'object' ||
+                Array.isArray(campaign) ||
+                (campaign.maps !== undefined &&
+                    (!campaign.maps || typeof campaign.maps !== 'object' || Array.isArray(campaign.maps))) ||
+                (campaign.id === undefined && campaign.name === undefined && campaign.maps === undefined)
+            ) {
                 return { success: false, error: 'Invalid campaign JSON' };
             }
             if (isStatic()) {

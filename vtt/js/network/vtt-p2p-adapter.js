@@ -152,6 +152,12 @@
             this.id = 'p2p_' + Math.random().toString(36).substring(2, 10);
             this.connected = false;
             this.isConnecting = false;
+            this._intentionalDisconnect = false;
+            this._hasConnectedOnce = false;
+            this._roomCode = null;
+            this._reconnectAttempts = 0;
+            this._maxReconnectAttempts = 5;
+            this._syncSeq = 0;
             this._peer = null;
             this._reconnectTimer = null;
             this._expressPersistTimer = null;
@@ -225,7 +231,7 @@
             const target = campObj || global.VTT?.campaignState;
             if (!this.isHost || !target) return;
             if (typeof global.__persistStaticCampaign === 'function') {
-                global.__persistStaticCampaign(target);
+                Promise.resolve(global.__persistStaticCampaign(target)).catch(() => {});
                 return;
             }
             if (typeof fetch !== 'function' || !target.id) return;
@@ -438,6 +444,7 @@
         }
 
         disconnect() {
+            this._intentionalDisconnect = true;
             this.connected = false;
             this.isConnecting = false;
             if (this._reconnectTimer) {
@@ -455,9 +462,20 @@
                 if (rpc?.timeoutId) clearTimeout(rpc.timeoutId);
             }
             this._rpcTransfers.clear();
+            if (typeof URL?.revokeObjectURL === 'function') {
+                for (const objUrl of this._remoteAssetBlobCache.values()) {
+                    if (typeof objUrl === 'string' && objUrl.startsWith('blob:')) {
+                        try {
+                            URL.revokeObjectURL(objUrl);
+                        } catch (_) {}
+                    }
+                }
+            }
+            this._remoteAssetBlobCache.clear();
 
             if (this.isHost) {
                 for (const [, peer] of this.peers.entries()) {
+                    peer._cleanedUp = true;
                     try {
                         peer.pc?.close();
                         peer.conn?.close();
@@ -697,7 +715,12 @@
                     }
                     const existing = this._rpcTransfers.get(id);
                     if (existing?.timeoutId) clearTimeout(existing.timeoutId);
-                    const timeoutId = setTimeout(() => this._rpcTransfers.delete(id), 30000);
+                    const timeoutId = setTimeout(() => {
+                        if (this._rpcTransfers.has(id)) {
+                            this._rpcTransfers.delete(id);
+                            this._dispatch('p2p:transfer-error', { type: 'rpc', id, reason: 'timeout' });
+                        }
+                    }, 30000);
                     const maxBytes = Number.isFinite(totalBytes)
                         ? Math.min(MAX_RPC_BYTES, Math.ceil(totalBytes * 1.1) + 1024)
                         : MAX_RPC_BYTES;
@@ -751,6 +774,17 @@
                             this._rpcTransfers.delete(id);
                             this._handleIncomingData(fullText, senderPeer);
                         }
+                    }
+                    break;
+                }
+
+                case 'rpc-abort': {
+                    const { id } = payload;
+                    const transfer = id ? this._rpcTransfers.get(id) : null;
+                    if (transfer) {
+                        if (transfer.timeoutId) clearTimeout(transfer.timeoutId);
+                        this._rpcTransfers.delete(id);
+                        this._dispatch('p2p:transfer-error', { type: 'rpc', id, reason: 'aborted' });
                     }
                     break;
                 }
@@ -828,8 +862,11 @@
                         senderPeer.role = playerRole;
                         this._syncPeersToBackendBridge();
 
+                        const onlinePlayers = this._getOnlinePlayersList();
                         // Authoritative sanitization: GM secrets and private whispers never sent to players
                         const sanitizedState = this._sanitizeCampaignStateForPlayer(campState, playerName);
+                        sanitizedState.onlinePlayers = onlinePlayers;
+                        sanitizedState._syncSeq = ++this._syncSeq;
                         const filteredHistory = (global.VTT?.chatHistory || [])
                             .filter((m) => {
                                 if (!m || m.hidden) return false;
@@ -856,6 +893,7 @@
                             ]
                         });
                         this._sendToPeer(senderPeer, joinedPacket);
+                        this._broadcastPresence();
 
                         const joinNotice = JSON.stringify({
                             type: 'event',
@@ -996,12 +1034,13 @@
                         !transfer.chunks[index] &&
                         typeof data === 'string'
                     ) {
-                        transfer.receivedBytes += data.length;
-                        if (transfer.receivedBytes > MAX_ASSET_BYTES * 1.4) {
+                        const nextBytes = transfer.receivedBytes + data.length;
+                        if (data.length > MAX_RPC_CHUNK_BYTES || nextBytes > MAX_ASSET_BYTES * 1.4) {
                             clearTimeout(transfer.timeoutId);
                             this._assetTransfers.delete(id);
                             return;
                         }
+                        transfer.receivedBytes = nextBytes;
                         transfer.chunks[index] = data;
                         transfer.receivedCount++;
 
@@ -1288,7 +1327,77 @@
             }
         }
 
-        async _sendToPeer(peer, message, preferAssets = false) {
+        _getOnlinePlayersList() {
+            return Array.from(this.peers.values())
+                .filter((p) => p && p.joined && p.role !== 'GM' && p.username)
+                .map((p) => p.username);
+        }
+
+        _broadcastPresence() {
+            if (!this.isHost) return;
+            const onlinePlayers = this._getOnlinePlayersList();
+            if (global.VTT?.campaignState) {
+                global.VTT.campaignState.onlinePlayers = onlinePlayers;
+            }
+            this._dispatch('players:presence', { onlinePlayers });
+            const pkt = JSON.stringify({
+                type: 'event',
+                event: 'players:presence',
+                args: [{ onlinePlayers }],
+                sender: this.username,
+                role: this.role,
+                timestamp: Date.now()
+            });
+            this._broadcastToPeers(pkt);
+        }
+
+        _cleanupHostPeer(peerId, peerRecord) {
+            if (!peerRecord || peerRecord._cleanedUp) return;
+            peerRecord._cleanedUp = true;
+            if (this.peers.get(peerId) === peerRecord) {
+                this.peers.delete(peerId);
+            }
+            this._cleanupPeerTransfers(peerId);
+            global.VttP2PHostEngine?.prunePeer?.(peerId);
+            this._syncPeersToBackendBridge();
+            if (peerRecord.joined) {
+                this._broadcastPresence();
+            }
+            this._dispatch('peer:disconnected', {
+                peerId,
+                username: peerRecord.username || null,
+                wasJoined: Boolean(peerRecord.joined)
+            });
+        }
+
+        _sendToPeer(peer, message, preferAssets = false) {
+            if (!peer) return Promise.resolve();
+            const chainKey = preferAssets ? '_assetSendChain' : '_sendChain';
+            const current = peer[chainKey];
+            const str = typeof message === 'string' ? message : JSON.stringify(message);
+            if (!current && str.length <= CHUNK_SIZE) {
+                try {
+                    if (this._isPeerWritable(peer, preferAssets)) {
+                        this._sendRawPacket(peer, str, preferAssets);
+                    }
+                } catch (err) {
+                    console.warn(`[P2P Adapter] Failed to send message to peer ${peer.id}:`, err);
+                }
+                return Promise.resolve();
+            }
+            const task = current
+                ? current.catch(() => {}).then(() => this._sendToPeerImmediate(peer, str, preferAssets))
+                : this._sendToPeerImmediate(peer, str, preferAssets);
+            const tracked = Promise.resolve(task).finally(() => {
+                if (peer[chainKey] === tracked) {
+                    peer[chainKey] = null;
+                }
+            });
+            peer[chainKey] = tracked;
+            return tracked;
+        }
+
+        async _sendToPeerImmediate(peer, message, preferAssets = false) {
             try {
                 if (!this._isPeerWritable(peer, preferAssets)) return;
                 const str = typeof message === 'string' ? message : JSON.stringify(message);
@@ -1298,6 +1407,8 @@
                 }
                 const rpcId = `rpc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
                 const totalChunks = Math.ceil(str.length / CHUNK_SIZE);
+                const canStart = await this._waitForBackpressure(peer, preferAssets);
+                if (!canStart) return;
                 this._sendRawPacket(
                     peer,
                     JSON.stringify({ type: 'rpc-start', id: rpcId, totalChunks, totalBytes: str.length }),
@@ -1305,7 +1416,14 @@
                 );
                 for (let i = 0; i < totalChunks; i++) {
                     const canWrite = await this._waitForBackpressure(peer, preferAssets);
-                    if (!canWrite) return;
+                    if (!canWrite) {
+                        if (this._isPeerWritable(peer, preferAssets)) {
+                            try {
+                                this._sendRawPacket(peer, JSON.stringify({ type: 'rpc-abort', id: rpcId }), preferAssets);
+                            } catch (_) {}
+                        }
+                        return;
+                    }
                     this._sendRawPacket(
                         peer,
                         JSON.stringify({
@@ -1410,17 +1528,11 @@
                 this._handleIncomingData(event.data, peerRecord);
             };
             eventsChannel.onclose = () => {
-                this._cleanupPeerTransfers(peerId);
-                this.peers.delete(peerId);
-                this._syncPeersToBackendBridge();
-                this._dispatch('peer:disconnected', { peerId });
+                this._cleanupHostPeer(peerId, peerRecord);
             };
             pc.onconnectionstatechange = () => {
                 if (['failed', 'closed'].includes(pc.connectionState)) {
-                    this._cleanupPeerTransfers(peerId);
-                    this.peers.delete(peerId);
-                    this._syncPeersToBackendBridge();
-                    this._dispatch('peer:disconnected', { peerId });
+                    this._cleanupHostPeer(peerId, peerRecord);
                 }
             };
 
@@ -1548,7 +1660,10 @@
          */
         async connectWithRoomCode(roomCode) {
             this.isConnecting = true;
+            this._intentionalDisconnect = false;
             const code = VttP2PAdapter.normalizeRoomCode(roomCode);
+            this._roomCode = code;
+            this._reconnectAttempts = 0;
 
             return new Promise((resolve, reject) => {
                 let settled = false;
@@ -1556,6 +1671,12 @@
                     this.isConnecting = false;
                     if (!settled) {
                         settled = true;
+                        if (this._peer && !this.isHost) {
+                            try {
+                                this._peer.destroy();
+                            } catch (_) {}
+                            this._peer = null;
+                        }
                         reject(new Error('P2P connection timed out (possible Symmetric NAT).'));
                     }
                 }, 10000);
@@ -1579,6 +1700,7 @@
                     if (this.isHost) {
                         peer.on('open', (id) => {
                             clearTimeout(timeout);
+                            if (this._intentionalDisconnect) return;
                             const wasReconnecting = settled;
                             settled = true;
                             this.connected = true;
@@ -1597,29 +1719,28 @@
                         });
                     } else {
                         peer.on('open', () => {
+                            if (settled || this._intentionalDisconnect) {
+                                try {
+                                    peer.destroy();
+                                } catch (_) {}
+                                return;
+                            }
                             const conn = peer.connect(`dndforged-${code}`, { reliable: true });
-                            conn.on('open', () => {
-                                clearTimeout(timeout);
-                                settled = true;
-                                this.connected = true;
-                                this.isConnecting = false;
-                                this.hostPeer = { conn, eventsChannel: conn };
-                                this._dispatch('connect');
-                                resolve({ success: true });
-                            });
-                            conn.on('data', (data) => this._handleIncomingData(data));
-                            conn.on('close', () => {
-                                this.connected = false;
-                                this._dispatch('disconnect', 'peer closed');
-                            });
-                            conn.on('error', (err) => {
-                                this.connected = false;
-                                this._dispatch('disconnect', err?.message || 'peer connection error');
+                            this._wireClientDataConnection(conn, {
+                                isReconnecting: false,
+                                timeout,
+                                isSettled: () => settled,
+                                markSettled: () => {
+                                    settled = true;
+                                },
+                                resolve,
+                                reject
                             });
                         });
                     }
 
                     peer.on('disconnected', () => {
+                        if (this._intentionalDisconnect) return;
                         this._dispatch('io:reconnect_attempt', 1);
                         if (!peer.destroyed) {
                             try {
@@ -1633,40 +1754,139 @@
                         this.isConnecting = false;
                         if (!settled) {
                             settled = true;
-                            reject(err);
-                        } else {
-                            this._dispatch('io:reconnect_attempt', 1);
+                            try {
+                                peer.destroy();
+                            } catch (_) {}
+                            if (this._peer === peer) this._peer = null;
+                            reject(err instanceof Error ? err : new Error(String(err || 'P2P signaling error')));
+                        } else if (!this._intentionalDisconnect) {
+                            this._dispatch('io:reconnect_attempt', this._reconnectAttempts + 1);
                         }
                     });
                 } else {
                     clearTimeout(timeout);
+                    this.isConnecting = false;
                     reject(new Error('Signaling broker library not loaded. Please use Manual Invite Code mode.'));
                 }
             });
         }
 
+        _wireClientDataConnection(
+            conn,
+            { isReconnecting = false, timeout = null, isSettled = () => true, markSettled = () => {}, resolve = null, reject = null } = {}
+        ) {
+            if (!conn) return;
+            conn.on('open', () => {
+                if (this._intentionalDisconnect || (!isReconnecting && isSettled())) {
+                    try {
+                        conn.close();
+                    } catch (_) {}
+                    return;
+                }
+                if (timeout) clearTimeout(timeout);
+                markSettled();
+                this.connected = true;
+                this.isConnecting = false;
+                this._hasConnectedOnce = true;
+                this._reconnectAttempts = 0;
+                this.hostPeer = { conn, eventsChannel: conn };
+                if (isReconnecting) {
+                    this._dispatch('io:reconnect');
+                }
+                this._dispatch('connect');
+                if (resolve) resolve({ success: true });
+            });
+            conn.on('data', (data) => this._handleIncomingData(data));
+            conn.on('close', () => {
+                if (this.hostPeer?.conn === conn) {
+                    this.hostPeer = null;
+                }
+                this.connected = false;
+                this._dispatch('disconnect', 'peer closed');
+                if (!this._intentionalDisconnect && this._hasConnectedOnce) {
+                    this._scheduleClientReconnect();
+                }
+            });
+            conn.on('error', (err) => {
+                const errObj = err instanceof Error ? err : new Error(String(err || 'peer connection error'));
+                if (!isReconnecting && !isSettled()) {
+                    if (timeout) clearTimeout(timeout);
+                    markSettled();
+                    this.isConnecting = false;
+                    try {
+                        this._peer?.destroy();
+                    } catch (_) {}
+                    this._peer = null;
+                    if (reject) reject(errObj);
+                    return;
+                }
+                if (this.hostPeer?.conn === conn) {
+                    this.hostPeer = null;
+                }
+                this.connected = false;
+                this._dispatch('disconnect', errObj.message);
+                if (!this._intentionalDisconnect && this._hasConnectedOnce) {
+                    this._scheduleClientReconnect();
+                }
+            });
+        }
+
+        _scheduleClientReconnect() {
+            if (this.isHost || this._intentionalDisconnect || this._reconnectTimer || this.connected) return;
+            if (!this._roomCode || !this._peer || this._peer.destroyed) return;
+            if (this._reconnectAttempts >= this._maxReconnectAttempts) {
+                this._dispatch('io:reconnect_failed');
+                this._dispatch('connect_error', new Error('P2P reconnection failed after maximum attempts.'));
+                return;
+            }
+            this._reconnectAttempts++;
+            const attempt = this._reconnectAttempts;
+            const delayMs = Math.min(10000, 1000 * Math.pow(2, attempt - 1));
+            this._dispatch('io:reconnect_attempt', attempt);
+            this._reconnectTimer = setTimeout(() => {
+                this._reconnectTimer = null;
+                if (this._intentionalDisconnect || this.connected || !this._peer || this._peer.destroyed) return;
+                try {
+                    if (this._peer.disconnected) {
+                        this._peer.reconnect();
+                    }
+                    const nextConn = this._peer.connect(`dndforged-${this._roomCode}`, { reliable: true });
+                    this._wireClientDataConnection(nextConn, { isReconnecting: true });
+                } catch (_) {
+                    this._scheduleClientReconnect();
+                }
+            }, delayMs);
+        }
+
         _wirePeerJsConnection(conn) {
             const peerId = conn.peer;
-            const peerRecord = { id: peerId, conn, eventsChannel: conn, status: 'connecting' };
+            const existing = this.peers.get(peerId);
+            if (existing) {
+                existing._cleanedUp = true;
+                this._cleanupPeerTransfers(peerId);
+                try {
+                    existing.conn?.close();
+                    existing.pc?.close();
+                } catch (_) {}
+            }
+            const peerRecord = { id: peerId, conn, eventsChannel: conn, status: 'connecting', _cleanedUp: false };
             this.peers.set(peerId, peerRecord);
 
             conn.on('open', () => {
+                if (this.peers.get(peerId) !== peerRecord || peerRecord._cleanedUp) return;
                 peerRecord.status = 'connected';
                 this._dispatch('peer:connected', { peerId });
             });
-            conn.on('data', (data) => this._handleIncomingData(data, peerRecord));
+            conn.on('data', (data) => {
+                if (this.peers.get(peerId) !== peerRecord || peerRecord._cleanedUp) return;
+                this._handleIncomingData(data, peerRecord);
+            });
             conn.on('close', () => {
-                this._cleanupPeerTransfers(peerId);
-                this.peers.delete(peerId);
-                this._syncPeersToBackendBridge();
-                this._dispatch('peer:disconnected', { peerId });
+                this._cleanupHostPeer(peerId, peerRecord);
             });
             conn.on('error', (err) => {
                 console.warn(`[P2P Adapter] Peer connection error (${peerId}):`, err);
-                this._cleanupPeerTransfers(peerId);
-                this.peers.delete(peerId);
-                this._syncPeersToBackendBridge();
-                this._dispatch('peer:disconnected', { peerId });
+                this._cleanupHostPeer(peerId, peerRecord);
             });
         }
 

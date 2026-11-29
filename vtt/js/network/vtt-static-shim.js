@@ -39,14 +39,18 @@
                 if (msg.type === 'campaigns-updated' && isStaticWebActive()) {
                     const campId = global.VTT?.campaignId;
                     if (!campId) return;
-                    const stored = await idbGet('campaigns');
-                    if (stored?.[campId] && global.VTT?.campaignState) {
-                        const localTs = Number(global.VTT.campaignState.updatedAt || 0);
-                        const incomingTs = Number(stored[campId].updatedAt || 0);
-                        if (incomingTs > localTs) {
-                            global.VTT.campaignState = stored[campId];
-                            global.VTT.canvasEngine?.syncCampaignState?.(stored[campId]);
+                    try {
+                        const stored = await idbGet('campaigns');
+                        if (stored?.[campId] && global.VTT?.campaignState) {
+                            const localTs = Number(global.VTT.campaignState.updatedAt || 0);
+                            const incomingTs = Number(stored[campId].updatedAt || 0);
+                            if (incomingTs > localTs) {
+                                global.VTT.campaignState = stored[campId];
+                                global.VTT.canvasEngine?.syncCampaignState?.(stored[campId]);
+                            }
                         }
+                    } catch (err) {
+                        console.warn('[Static Persistence] Failed to sync campaign update from BroadcastChannel:', err);
                     }
                 } else if (msg.type === 'sources-updated' && isStaticWebActive()) {
                     const campId = global.VTT?.campaignId;
@@ -68,51 +72,80 @@
 
     let _staticIdbPromise = null;
     function openStaticIdb() {
-        if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+        if (typeof indexedDB === 'undefined') {
+            return Promise.reject(new Error('IndexedDB is unavailable in this environment'));
+        }
         if (_staticIdbPromise) return _staticIdbPromise;
         _staticIdbPromise = new Promise((resolve, reject) => {
-            const req = indexedDB.open(STATIC_DB_NAME, STATIC_DB_VERSION);
-            req.onupgradeneeded = () => {
-                const db = req.result;
-                if (!db.objectStoreNames.contains(STATIC_STORE)) {
-                    db.createObjectStore(STATIC_STORE);
-                }
-                if (!db.objectStoreNames.contains(ASSET_STORE)) {
-                    db.createObjectStore(ASSET_STORE, { keyPath: 'id' });
-                }
-            };
-            req.onsuccess = () => {
-                const db = req.result;
-                db.onclose = () => {
-                    _staticIdbPromise = null;
+            try {
+                const req = indexedDB.open(STATIC_DB_NAME, STATIC_DB_VERSION);
+                req.onupgradeneeded = () => {
+                    const db = req.result;
+                    if (!db.objectStoreNames.contains(STATIC_STORE)) {
+                        db.createObjectStore(STATIC_STORE);
+                    }
+                    if (!db.objectStoreNames.contains(ASSET_STORE)) {
+                        db.createObjectStore(ASSET_STORE, { keyPath: 'id' });
+                    }
                 };
-                db.onversionchange = () => {
-                    db.close();
-                    _staticIdbPromise = null;
+                req.onsuccess = () => {
+                    const db = req.result;
+                    db.onclose = () => {
+                        _staticIdbPromise = null;
+                    };
+                    db.onversionchange = () => {
+                        db.close();
+                        _staticIdbPromise = null;
+                    };
+                    resolve(db);
                 };
-                resolve(db);
-            };
-            req.onerror = () => {
+                req.onerror = () => {
+                    _staticIdbPromise = null;
+                    const err = req.error;
+                    reject(err instanceof Error ? err : new Error(String(err || 'Failed to open IndexedDB')));
+                };
+                req.onblocked = () => {
+                    _staticIdbPromise = null;
+                    reject(new Error('IndexedDB open blocked by another connection'));
+                };
+            } catch (err) {
                 _staticIdbPromise = null;
-                reject(req.error);
-            };
+                reject(err instanceof Error ? err : new Error(String(err || 'Failed to open IndexedDB')));
+            }
         });
         return _staticIdbPromise;
     }
 
     async function idbGet(key, storeName = STATIC_STORE) {
-        try {
-            const db = await openStaticIdb();
-            if (!db || !db.objectStoreNames.contains(storeName)) return null;
-            return await new Promise((resolve) => {
+        const db = await openStaticIdb();
+        if (!db || !db.objectStoreNames.contains(storeName)) {
+            throw new Error(`IndexedDB store "${storeName}" is unavailable`);
+        }
+        return await new Promise((resolve, reject) => {
+            try {
                 const tx = db.transaction(storeName, 'readonly');
                 const req = tx.objectStore(storeName).get(key);
-                req.onsuccess = () => resolve(req.result ?? null);
-                req.onerror = () => resolve(null);
-            });
-        } catch (_) {
-            return null;
-        }
+                let settled = false;
+                const fail = (err) => {
+                    if (settled) return;
+                    settled = true;
+                    reject(err instanceof Error ? err : new Error(String(err || 'IndexedDB read failed')));
+                };
+                req.onsuccess = () => {
+                    if (settled) return;
+                    settled = true;
+                    resolve(req.result ?? null);
+                };
+                req.onerror = () => fail(req.error || tx.error || new Error('IndexedDB read request failed'));
+                tx.onerror = () => fail(tx.error || req.error || new Error('IndexedDB read transaction failed'));
+                tx.onabort = () => fail(tx.error || new Error('IndexedDB read transaction aborted'));
+            } catch (err) {
+                if (err?.name === 'InvalidStateError') {
+                    _staticIdbPromise = null;
+                }
+                reject(err instanceof Error ? err : new Error(String(err || 'IndexedDB read failed')));
+            }
+        });
     }
 
     async function idbSet(key, val, storeName = STATIC_STORE) {
@@ -140,6 +173,9 @@
                 tx.onerror = () => fail(tx.error || req.error || new Error('IndexedDB transaction failed'));
                 tx.onabort = () => fail(tx.error || new Error('IndexedDB transaction aborted'));
             } catch (err) {
+                if (err?.name === 'InvalidStateError') {
+                    _staticIdbPromise = null;
+                }
                 reject(err instanceof Error ? err : new Error(String(err || 'IndexedDB write failed')));
             }
         });
@@ -160,11 +196,131 @@
         }
     }
 
+    let cachedDirHandle = null;
+    let dirHandleChecked = false;
+    let assetsReadyTimer = null;
+
+    function notifyAssetsReady(url = '') {
+        if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
+        if (assetsReadyTimer) clearTimeout(assetsReadyTimer);
+        assetsReadyTimer = setTimeout(() => {
+            assetsReadyTimer = null;
+            try {
+                window.dispatchEvent(new CustomEvent('forgedvtt:assets-ready', { detail: { url } }));
+            } catch (_) {}
+        }, 60);
+    }
+
+    async function getReadableDirHandle() {
+        if (dirHandleChecked && cachedDirHandle) return cachedDirHandle;
+        dirHandleChecked = true;
+        try {
+            const handle = await idbGet('fs_dir_handle', STATIC_STORE);
+            if (!handle || typeof handle.getDirectoryHandle !== 'function') return null;
+            if (typeof handle.queryPermission === 'function') {
+                const perm = await handle.queryPermission({ mode: 'read' });
+                if (perm !== 'granted') return null;
+            }
+            cachedDirHandle = handle;
+            return cachedDirHandle;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function getDirHandleCandidatePaths(url) {
+        if (typeof url !== 'string') return [];
+        let clean = url.split('?')[0].trim();
+        try {
+            clean = decodeURIComponent(clean);
+        } catch (_) {}
+        if (!clean) return [];
+
+        const candidates = [];
+        const add = (parts) => {
+            const filtered = parts.filter(Boolean);
+            if (filtered.length) candidates.push(filtered);
+        };
+
+        if (clean.startsWith(ASSET_URL_PREFIX)) {
+            const id = clean.slice(ASSET_URL_PREFIX.length).trim();
+            if (id) add(['assets', id]);
+            return candidates;
+        }
+
+        const noLead = clean.replace(/^\/+/, '');
+        if (noLead.startsWith('play/img/bestiary/tokens/') || noLead.startsWith('play/img/adventure/')) {
+            add(['assets', ...noLead.slice('play/'.length).split('/')]);
+            return candidates;
+        }
+        if (noLead.startsWith('img/bestiary/tokens/') || noLead.startsWith('img/adventure/')) {
+            add(['assets', ...noLead.split('/')]);
+            return candidates;
+        }
+
+        const campUploadMatch = noLead.match(/^assets\/campaigns\/([^/]+)\/uploads\/(.+)$/);
+        if (campUploadMatch) {
+            const [, campId, rel] = campUploadMatch;
+            add(['campaigns', campId, 'uploads', ...rel.split('/')]);
+            add(['assets', 'campaigns', campId, 'uploads', ...rel.split('/')]);
+            return candidates;
+        }
+
+        if (noLead.startsWith('vtt-uploads/')) {
+            const rel = noLead.slice('vtt-uploads/'.length);
+            const parts = rel.split('/').filter(Boolean);
+            add(['uploads', ...parts]);
+            if (parts.length >= 2) {
+                add(['campaigns', parts[0], 'uploads', ...parts.slice(1)]);
+            }
+            return candidates;
+        }
+
+        if (noLead.startsWith('assets/')) {
+            add(noLead.split('/'));
+            return candidates;
+        }
+
+        return candidates;
+    }
+
+    async function readFileFromDirHandle(url) {
+        const root = await getReadableDirHandle();
+        if (!root) return null;
+        const candidates = getDirHandleCandidatePaths(url);
+        for (const parts of candidates) {
+            try {
+                let dir = root;
+                for (let i = 0; i < parts.length - 1; i++) {
+                    dir = await dir.getDirectoryHandle(parts[i], { create: false });
+                }
+                const fileHandle = await dir.getFileHandle(parts[parts.length - 1], { create: false });
+                const file = await fileHandle.getFile();
+                if (file) {
+                    return {
+                        blob: file,
+                        mimeType: file.type || 'application/octet-stream',
+                        urlPath: url.split('?')[0].trim()
+                    };
+                }
+            } catch (_) {
+                /* try next candidate */
+            }
+        }
+        return null;
+    }
+
+    global.__getDirHandleCandidatePaths = getDirHandleCandidatePaths;
+
     async function prewarmAssetUrls() {
         if (!isStaticWebActive()) return;
         try {
+            await getReadableDirHandle();
             const db = await openStaticIdb();
-            if (!db || !db.objectStoreNames.contains(ASSET_STORE)) return;
+            if (!db || !db.objectStoreNames.contains(ASSET_STORE)) {
+                notifyAssetsReady('');
+                return;
+            }
             const records = await new Promise((resolve) => {
                 const tx = db.transaction(ASSET_STORE, 'readonly');
                 const req = tx.objectStore(ASSET_STORE).getAll();
@@ -183,6 +339,7 @@
                     }
                 }
             }
+            notifyAssetsReady('');
         } catch (_) {
             /* ignore prewarm error */
         }
@@ -211,35 +368,68 @@
         return null;
     }
 
+    function isLocalImgAssetPath(cleanUrl) {
+        return (
+            cleanUrl.startsWith('img/bestiary/tokens/') ||
+            cleanUrl.startsWith('/img/bestiary/tokens/') ||
+            cleanUrl.startsWith('/play/img/bestiary/tokens/') ||
+            cleanUrl.startsWith('img/adventure/') ||
+            cleanUrl.startsWith('/img/adventure/') ||
+            cleanUrl.startsWith('/play/img/adventure/')
+        );
+    }
+
+    function cacheResolvedBlob(cacheKeys, rec) {
+        if (!rec?.blob || typeof URL?.createObjectURL !== 'function') return null;
+        const objUrl = URL.createObjectURL(rec.blob);
+        for (const key of cacheKeys) {
+            if (key) blobUrlCache.set(key, objUrl);
+        }
+        if (rec.urlPath) {
+            blobUrlCache.set(rec.urlPath, objUrl);
+            if (rec.urlPath.startsWith('/')) blobUrlCache.set(rec.urlPath.slice(1), objUrl);
+        }
+        return objUrl;
+    }
+
     global.__resolveStaticAssetUrl = function (url) {
+        if (typeof url !== 'string') return null;
+        const cleanUrl = url.split('?')[0].trim();
+        if (blobUrlCache.has(cleanUrl)) {
+            return blobUrlCache.get(cleanUrl);
+        }
+
         const assetId = getAssetIdFromUrl(url);
-        if (!assetId) return null;
-        if (blobUrlCache.has(assetId)) {
+        if (assetId && blobUrlCache.has(assetId)) {
             return blobUrlCache.get(assetId);
         }
-        if (typeof url === 'string' && blobUrlCache.has(url.split('?')[0].trim())) {
-            return blobUrlCache.get(url.split('?')[0].trim());
-        }
-        if (!pendingAssetLoads.has(assetId)) {
-            pendingAssetLoads.add(assetId);
-            idbGet(assetId, ASSET_STORE)
-                .then((rec) => {
-                    pendingAssetLoads.delete(assetId);
-                    if (rec?.blob && typeof URL?.createObjectURL === 'function') {
-                        const objUrl = URL.createObjectURL(rec.blob);
-                        blobUrlCache.set(assetId, objUrl);
-                        if (rec.urlPath) {
-                            blobUrlCache.set(rec.urlPath, objUrl);
-                            if (rec.urlPath.startsWith('/')) blobUrlCache.set(rec.urlPath.slice(1), objUrl);
-                        }
-                        global.VTT?.canvasEngine?.refreshAssetUrl?.(url);
+
+        const isImgOverride = !assetId && isLocalImgAssetPath(cleanUrl);
+        if (!assetId && !isImgOverride) return null;
+
+        const loadKey = assetId || `img:${cleanUrl}`;
+        if (!pendingAssetLoads.has(loadKey)) {
+            pendingAssetLoads.add(loadKey);
+            (async () => {
+                try {
+                    let rec = await readFileFromDirHandle(url);
+                    if (!rec && assetId) {
+                        rec = await idbGet(assetId, ASSET_STORE);
                     }
-                })
-                .catch(() => {
-                    pendingAssetLoads.delete(assetId);
-                });
+                    if (rec?.blob) {
+                        cacheResolvedBlob(
+                            [assetId, cleanUrl, cleanUrl.startsWith('/') ? cleanUrl.slice(1) : `/${cleanUrl}`],
+                            rec
+                        );
+                        global.VTT?.canvasEngine?.refreshAssetUrl?.(url);
+                        notifyAssetsReady(url);
+                    }
+                } finally {
+                    pendingAssetLoads.delete(loadKey);
+                }
+            })();
         }
-        return TRANSPARENT_PLACEHOLDER_SVG;
+        return isImgOverride ? null : TRANSPARENT_PLACEHOLDER_SVG;
     };
 
     function createDefaultAssetTree() {
@@ -319,10 +509,14 @@
             targetFolder.children = targetFolder.children.filter((c) => c && c.path !== itemPath);
             targetFolder.children.push(entry);
             await idbSet('assetTree', tree);
+            _lastAssetError = null;
+            _lastPersistError = computeLastPersistError();
             return entry;
         },
 
         async getBlob(urlOrId) {
+            const fromDir = await readFileFromDirHandle(urlOrId);
+            if (fromDir?.blob) return fromDir;
             const assetId = getAssetIdFromUrl(urlOrId) || String(urlOrId || '').trim();
             if (!assetId) return null;
             return await idbGet(assetId, ASSET_STORE);
@@ -347,6 +541,8 @@
             if (!record || !record.id || !record.blob) return false;
             try {
                 await idbSet(record.id, record, ASSET_STORE);
+                _lastAssetError = null;
+                _lastPersistError = computeLastPersistError();
                 if (!blobUrlCache.has(record.id) && typeof URL?.createObjectURL === 'function') {
                     blobUrlCache.set(record.id, URL.createObjectURL(record.blob));
                 }
@@ -359,13 +555,47 @@
         }
     };
 
-    let _persistTimer = null;
-    let _pendingCampaignObj = null;
-    let _pendingPersistWaiters = [];
-    let _persistInFlight = null;
+    const CAMPAIGNS_BACKUP_KEY = 'campaigns_backup';
+    const _pendingCampaigns = new Map();
+    const _lastPersistedSeq = new Map();
+    const _campaignErrors = new Map();
+    const _dirtyCampaigns = new Set();
+    let _campaignSeq = 0;
+    let _campaignWriteChain = Promise.resolve();
+    let _activeWriteCount = 0;
+    let _activeCampaignId = null;
+    let _lastAssetError = null;
     let _lastPersistError = null;
     let _lastSavedAt = null;
     let _lastPersistToastAt = 0;
+
+    function isValidCampaignRecord(camp) {
+        if (!camp || typeof camp !== 'object' || Array.isArray(camp)) return false;
+        if (typeof camp.id !== 'string' || !camp.id.trim()) return false;
+        if (camp.maps !== undefined && (!camp.maps || typeof camp.maps !== 'object' || Array.isArray(camp.maps))) {
+            return false;
+        }
+        return true;
+    }
+
+    function isValidCampaignCollection(coll) {
+        if (!coll || typeof coll !== 'object' || Array.isArray(coll)) return false;
+        for (const [key, val] of Object.entries(coll)) {
+            if (!key || !isValidCampaignRecord(val)) return false;
+        }
+        return true;
+    }
+
+    function cloneCampaignSnapshot(camp) {
+        if (typeof global.structuredClone === 'function') {
+            try {
+                return global.structuredClone(camp);
+            } catch (_) {
+                /* fall back to JSON clone for objects with non-cloneable properties */
+            }
+        }
+        return JSON.parse(JSON.stringify(camp));
+    }
 
     function formatPersistenceErrorMessage(err, kind = 'campaign') {
         const name = err?.name || '';
@@ -376,9 +606,30 @@
         return `Failed to save ${kind} to browser storage: ${raw}`;
     }
 
-    function notifyPersistenceFailure(err, kind = 'campaign') {
+    function emitPersistenceStatus(detail) {
+        if (typeof global.dispatchEvent === 'function' && typeof global.CustomEvent === 'function') {
+            global.dispatchEvent(new global.CustomEvent('forgedvtt:persistence-status', { detail }));
+        }
+    }
+
+    function computeLastPersistError() {
+        if (_activeCampaignId && _campaignErrors.has(_activeCampaignId)) {
+            return _campaignErrors.get(_activeCampaignId);
+        }
+        if (_campaignErrors.size > 0) {
+            return _campaignErrors.values().next().value;
+        }
+        return _lastAssetError || null;
+    }
+
+    function notifyPersistenceFailure(err, kind = 'campaign', campaignId = null) {
         const message = formatPersistenceErrorMessage(err, kind);
-        _lastPersistError = message;
+        if (campaignId) {
+            _campaignErrors.set(campaignId, message);
+        } else if (kind === 'asset') {
+            _lastAssetError = message;
+        }
+        _lastPersistError = computeLastPersistError() || message;
         const now = Date.now();
         if (now - _lastPersistToastAt >= 5000) {
             _lastPersistToastAt = now;
@@ -393,27 +644,75 @@
         if (typeof global.dispatchEvent === 'function' && typeof global.CustomEvent === 'function') {
             global.dispatchEvent(
                 new global.CustomEvent('forgedvtt:persistence-error', {
-                    detail: { kind, message, error: err }
+                    detail: { kind, campaignId, message, error: err }
                 })
             );
         }
+        emitPersistenceStatus({
+            state: 'error',
+            kind,
+            campaignId,
+            message,
+            lastSavedAt: _lastSavedAt,
+            hasUnsavedChanges: _dirtyCampaigns.size > 0 || _pendingCampaigns.size > 0
+        });
     }
 
-    async function executePendingCampaignPersist() {
-        const campaignObj = _pendingCampaignObj;
-        const waiters = _pendingPersistWaiters;
-        _pendingCampaignObj = null;
-        _pendingPersistWaiters = [];
-        if (!campaignObj || !campaignObj.id) {
-            for (const w of waiters) w.resolve({ ok: true, skipped: true });
-            return { ok: true, skipped: true };
+    async function readVerifiedCampaignsCollection({ allowBackupRecovery = true } = {}) {
+        const stored = await idbGet('campaigns');
+        if (stored === null) {
+            return { campaigns: {}, recoveredFromBackup: false };
         }
-        const run = (async () => {
+        if (isValidCampaignCollection(stored)) {
+            return { campaigns: stored, recoveredFromBackup: false };
+        }
+        if (allowBackupRecovery) {
+            const backup = await idbGet(CAMPAIGNS_BACKUP_KEY);
+            if (isValidCampaignCollection(backup)) {
+                return { campaigns: cloneCampaignSnapshot(backup), recoveredFromBackup: true };
+            }
+        }
+        throw new Error('Stored campaign data is corrupted and could not be validated.');
+    }
+
+    function enqueueCampaignWrite(fn) {
+        const next = _campaignWriteChain.then(fn, fn);
+        _campaignWriteChain = next.catch(() => {});
+        return next;
+    }
+
+    async function writeCampaignRecord(campaignObj, seq = null) {
+        if (!isValidCampaignRecord(campaignObj)) {
+            throw new Error('Cannot save invalid campaign data.');
+        }
+        return await enqueueCampaignWrite(async () => {
+            _activeWriteCount++;
             try {
-                const existing = (await idbGet('campaigns')) || {};
-                existing[campaignObj.id] = campaignObj;
-                await idbSet('campaigns', existing);
-                _lastPersistError = null;
+                if (seq !== null) {
+                    const lastSeq = _lastPersistedSeq.get(campaignObj.id) || 0;
+                    if (seq < lastSeq) {
+                        return { ok: true, skipped: true, stale: true, campaignId: campaignObj.id };
+                    }
+                }
+                const { campaigns: existing } = await readVerifiedCampaignsCollection({ allowBackupRecovery: true });
+                const nextCollection = { ...existing, [campaignObj.id]: campaignObj };
+                if (!isValidCampaignCollection(nextCollection)) {
+                    throw new Error('Refusing to write invalid campaign collection.');
+                }
+                await idbSet('campaigns', nextCollection);
+                try {
+                    await idbSet(CAMPAIGNS_BACKUP_KEY, nextCollection);
+                } catch (backupErr) {
+                    console.warn('[Static Persistence] Rolling backup update failed:', backupErr);
+                }
+                if (seq !== null) {
+                    _lastPersistedSeq.set(campaignObj.id, seq);
+                }
+                _campaignErrors.delete(campaignObj.id);
+                if (!_pendingCampaigns.has(campaignObj.id)) {
+                    _dirtyCampaigns.delete(campaignObj.id);
+                }
+                _lastPersistError = computeLastPersistError();
                 _lastSavedAt = campaignObj.updatedAt || Date.now();
                 staticSyncChannel?.postMessage({
                     type: 'campaigns-updated',
@@ -422,62 +721,171 @@
                     updatedAt: campaignObj.updatedAt
                 });
                 const res = { ok: true, campaignId: campaignObj.id, updatedAt: campaignObj.updatedAt };
-                for (const w of waiters) w.resolve(res);
+                if (_campaignErrors.size === 0 && _pendingCampaigns.size === 0 && _dirtyCampaigns.size === 0) {
+                    emitPersistenceStatus({
+                        state: 'saved',
+                        campaignId: campaignObj.id,
+                        lastSavedAt: _lastSavedAt,
+                        hasUnsavedChanges: false
+                    });
+                } else if (_campaignErrors.size > 0) {
+                    emitPersistenceStatus({
+                        state: 'error',
+                        campaignId: _activeCampaignId || campaignObj.id,
+                        message: _lastPersistError,
+                        lastSavedAt: _lastSavedAt,
+                        hasUnsavedChanges: true
+                    });
+                }
                 return res;
-            } catch (err) {
-                console.error('[Static Persistence] Failed to save campaign to IndexedDB:', err);
-                notifyPersistenceFailure(err, 'campaign');
-                for (const w of waiters) w.reject(err);
-                throw err;
             } finally {
-                if (_persistInFlight === run) _persistInFlight = null;
+                _activeWriteCount--;
             }
-        })();
-        _persistInFlight = run;
-        return await run;
+        });
+    }
+
+    async function flushPendingEntry(campaignId) {
+        const entry = _pendingCampaigns.get(campaignId);
+        if (!entry) return null;
+        if (entry.timer) {
+            clearTimeout(entry.timer);
+            entry.timer = null;
+        }
+        _pendingCampaigns.delete(campaignId);
+        try {
+            const res = await writeCampaignRecord(entry.snapshot, entry.seq);
+            for (const w of entry.waiters) w.resolve(res);
+            return res;
+        } catch (err) {
+            console.error('[Static Persistence] Failed to save campaign to IndexedDB:', err);
+            notifyPersistenceFailure(err, 'campaign', campaignId);
+            for (const w of entry.waiters) w.reject(err);
+            throw err;
+        }
     }
 
     global.__persistStaticCampaign = function (campaignObj) {
-        if (!campaignObj || !campaignObj.id) return Promise.resolve({ ok: true, skipped: true });
+        if (!campaignObj || typeof campaignObj !== 'object' || Array.isArray(campaignObj) || !campaignObj.id) {
+            return Promise.resolve({ ok: true, skipped: true });
+        }
         campaignObj.updatedAt = Date.now();
-        _pendingCampaignObj = campaignObj;
-        if (_persistTimer) clearTimeout(_persistTimer);
+        const campaignId = String(campaignObj.id);
+        const snapshot = cloneCampaignSnapshot(campaignObj);
+        const seq = ++_campaignSeq;
+        _activeCampaignId = campaignId;
+        _dirtyCampaigns.add(campaignId);
+
+        let entry = _pendingCampaigns.get(campaignId);
+        if (!entry) {
+            entry = { snapshot, seq, timer: null, waiters: [] };
+            _pendingCampaigns.set(campaignId, entry);
+        } else {
+            if (entry.timer) clearTimeout(entry.timer);
+            entry.snapshot = snapshot;
+            entry.seq = seq;
+        }
+
+        emitPersistenceStatus({
+            state: 'saving',
+            campaignId,
+            lastSavedAt: _lastSavedAt,
+            hasUnsavedChanges: true
+        });
+
         return new Promise((resolve, reject) => {
-            _pendingPersistWaiters.push({ resolve, reject });
-            _persistTimer = setTimeout(() => {
-                _persistTimer = null;
-                executePendingCampaignPersist().catch(() => {});
+            entry.waiters.push({ resolve, reject });
+            entry.timer = setTimeout(() => {
+                entry.timer = null;
+                flushPendingEntry(campaignId).catch(() => {});
             }, 200);
         });
     };
 
     /**
-     * Explicitly flushes any debounced campaign write and awaits in-flight IndexedDB
+     * Explicitly flushes any debounced campaign writes and awaits in-flight IndexedDB
      * transaction completion. Note: browsers do not guarantee async IndexedDB completion
      * inside synchronous pagehide/beforeunload handlers, so callers should invoke and
      * await this before explicit navigation or export actions.
      */
-    global.__flushStaticCampaign = async function () {
-        if (_persistTimer) {
-            clearTimeout(_persistTimer);
-            _persistTimer = null;
+    global.__flushStaticCampaign = async function (campaignId = null) {
+        let didFlush = false;
+        let lastResult = null;
+        let firstError = null;
+
+        while (true) {
+            const ids = campaignId
+                ? _pendingCampaigns.has(campaignId)
+                    ? [campaignId]
+                    : []
+                : Array.from(_pendingCampaigns.keys());
+
+            if (ids.length === 0) {
+                if (_activeWriteCount > 0) {
+                    await _campaignWriteChain;
+                    didFlush = true;
+                    continue;
+                }
+                break;
+            }
+
+            didFlush = true;
+            const results = await Promise.allSettled(ids.map((id) => flushPendingEntry(id)));
+            for (const r of results) {
+                if (r.status === 'fulfilled' && r.value) {
+                    lastResult = r.value;
+                } else if (r.status === 'rejected' && !firstError) {
+                    firstError = r.reason;
+                }
+            }
+            await _campaignWriteChain;
         }
-        if (_pendingCampaignObj) {
-            return await executePendingCampaignPersist();
-        }
-        if (_persistInFlight) {
-            return await _persistInFlight;
-        }
-        return { ok: true, flushed: false };
+
+        if (firstError) throw firstError;
+        return lastResult || { ok: true, flushed: didFlush };
     };
 
     global.__getStaticPersistenceStatus = function () {
+        const pending = _pendingCampaigns.size > 0 || _activeWriteCount > 0;
+        const lastError = computeLastPersistError() || _lastPersistError;
         return {
-            pending: Boolean(_persistTimer || _pendingCampaignObj || _persistInFlight),
-            lastError: _lastPersistError,
-            lastSavedAt: _lastSavedAt
+            pending,
+            lastError,
+            lastSavedAt: _lastSavedAt,
+            hasUnsavedChanges: pending || _dirtyCampaigns.size > 0 || _campaignErrors.size > 0
         };
     };
+
+    global.__recoverStaticCampaignsBackup = async function () {
+        return await enqueueCampaignWrite(async () => {
+            const backup = await idbGet(CAMPAIGNS_BACKUP_KEY);
+            if (!isValidCampaignCollection(backup) || Object.keys(backup).length === 0) {
+                throw new Error('No valid campaign backup is available to restore.');
+            }
+            await idbSet('campaigns', cloneCampaignSnapshot(backup));
+            _campaignErrors.clear();
+            _dirtyCampaigns.clear();
+            _lastPersistError = computeLastPersistError();
+            return { ok: true, count: Object.keys(backup).length };
+        });
+    };
+
+    if (typeof global.addEventListener === 'function') {
+        global.addEventListener('beforeunload', (event) => {
+            if (!isStaticWebActive()) return;
+            const status = global.__getStaticPersistenceStatus();
+            if (status.hasUnsavedChanges) {
+                global.__flushStaticCampaign?.().catch(() => {});
+                event.preventDefault();
+                event.returnValue = '';
+            }
+        });
+        global.addEventListener('pagehide', () => {
+            if (!isStaticWebActive()) return;
+            if (global.__getStaticPersistenceStatus().hasUnsavedChanges) {
+                global.__flushStaticCampaign?.().catch(() => {});
+            }
+        });
+    }
 
     function jsonResponse(obj, status = 200) {
         return new Response(JSON.stringify(obj), {
@@ -634,7 +1042,12 @@
     }
 
     async function getEnabledCustomEntries(category, disabledSet) {
-        const sourcesConfig = await idbGet('sourcesConfig');
+        let sourcesConfig = null;
+        try {
+            sourcesConfig = await idbGet('sourcesConfig');
+        } catch (_) {
+            return [];
+        }
         const customSources = Array.isArray(sourcesConfig?.customSources) ? sourcesConfig.customSources : [];
         const entries = [];
         for (const src of customSources) {
@@ -783,34 +1196,46 @@
 
         // Static /api/assets* manager backed by IndexedDB
         if (pathname === '/api/assets') {
-            return jsonResponse(await loadAssetTree());
+            try {
+                return jsonResponse(await loadAssetTree());
+            } catch (err) {
+                return jsonResponse({ error: formatPersistenceErrorMessage(err, 'asset tree') }, 500);
+            }
         }
         if (pathname === '/api/assets/folder' && method === 'POST') {
-            const body = parseJsonBody(init);
-            const folderPath = String(body.folderPath || '').trim();
-            if (!folderPath) return jsonResponse({ error: 'folderPath required' }, 400);
-            const tree = await loadAssetTree();
-            findOrCreateFolderNode(tree, folderPath, true);
-            await idbSet('assetTree', tree);
-            return jsonResponse({ success: true, path: folderPath });
+            try {
+                const body = parseJsonBody(init);
+                const folderPath = String(body.folderPath || '').trim();
+                if (!folderPath) return jsonResponse({ error: 'folderPath required' }, 400);
+                const tree = await loadAssetTree();
+                findOrCreateFolderNode(tree, folderPath, true);
+                await idbSet('assetTree', tree);
+                return jsonResponse({ success: true, path: folderPath });
+            } catch (err) {
+                return jsonResponse({ error: formatPersistenceErrorMessage(err, 'asset tree') }, 500);
+            }
         }
         if (pathname === '/api/assets/url' && method === 'POST') {
-            const body = parseJsonBody(init);
-            const url = String(body.url || '').trim();
-            if (!url) return jsonResponse({ error: 'URL required' }, 400);
-            const folderPath = String(body.folderPath || '').trim();
-            const name = String(body.name || 'External Asset').trim();
-            const tree = await loadAssetTree();
-            const folder = findOrCreateFolderNode(tree, folderPath, true);
-            const entry = {
-                name,
-                path: folderPath ? `${folderPath}/${name}` : name,
-                type: 'url',
-                url
-            };
-            folder.children.push(entry);
-            await idbSet('assetTree', tree);
-            return jsonResponse({ success: true, asset: entry });
+            try {
+                const body = parseJsonBody(init);
+                const url = String(body.url || '').trim();
+                if (!url) return jsonResponse({ error: 'URL required' }, 400);
+                const folderPath = String(body.folderPath || '').trim();
+                const name = String(body.name || 'External Asset').trim();
+                const tree = await loadAssetTree();
+                const folder = findOrCreateFolderNode(tree, folderPath, true);
+                const entry = {
+                    name,
+                    path: folderPath ? `${folderPath}/${name}` : name,
+                    type: 'url',
+                    url
+                };
+                folder.children.push(entry);
+                await idbSet('assetTree', tree);
+                return jsonResponse({ success: true, asset: entry });
+            } catch (err) {
+                return jsonResponse({ error: formatPersistenceErrorMessage(err, 'asset tree') }, 500);
+            }
         }
         if ((pathname === '/api/assets/upload' || pathname === '/api/upload') && method === 'POST') {
             try {
@@ -852,64 +1277,76 @@
             return jsonResponse({ success: false, error: 'No upload file provided' }, 400);
         }
         if (pathname === '/api/assets/move' && method === 'POST') {
-            const body = parseJsonBody(init);
-            const items = Array.isArray(body.items) ? body.items : [];
-            const targetFolder = String(body.targetFolder || '').trim();
-            const tree = await loadAssetTree();
-            const destNode = findOrCreateFolderNode(tree, targetFolder, true);
-            const movedItems = [];
-            const moveSet = new Set(items.map((it) => it?.path).filter(Boolean));
-            const extractMoved = (node) => {
-                if (!node || !Array.isArray(node.children)) return;
-                node.children = node.children.filter((c) => {
-                    if (c && moveSet.has(c.path)) {
-                        movedItems.push(c);
-                        return false;
-                    }
-                    if (c?.type === 'folder') extractMoved(c);
-                    return true;
-                });
-            };
-            extractMoved(tree);
-            for (const item of movedItems) {
-                item.path = targetFolder ? `${targetFolder}/${item.name}` : item.name;
-                destNode.children.push(item);
+            try {
+                const body = parseJsonBody(init);
+                const items = Array.isArray(body.items) ? body.items : [];
+                const targetFolder = String(body.targetFolder || '').trim();
+                const tree = await loadAssetTree();
+                const destNode = findOrCreateFolderNode(tree, targetFolder, true);
+                const movedItems = [];
+                const moveSet = new Set(items.map((it) => it?.path).filter(Boolean));
+                const extractMoved = (node) => {
+                    if (!node || !Array.isArray(node.children)) return;
+                    node.children = node.children.filter((c) => {
+                        if (c && moveSet.has(c.path)) {
+                            movedItems.push(c);
+                            return false;
+                        }
+                        if (c?.type === 'folder') extractMoved(c);
+                        return true;
+                    });
+                };
+                extractMoved(tree);
+                for (const item of movedItems) {
+                    item.path = targetFolder ? `${targetFolder}/${item.name}` : item.name;
+                    destNode.children.push(item);
+                }
+                await idbSet('assetTree', tree);
+                return jsonResponse({ success: true, moved: movedItems.length });
+            } catch (err) {
+                return jsonResponse({ error: formatPersistenceErrorMessage(err, 'asset tree') }, 500);
             }
-            await idbSet('assetTree', tree);
-            return jsonResponse({ success: true, moved: movedItems.length });
         }
         if (pathname === '/api/assets/edit' && method === 'POST') {
-            const body = parseJsonBody(init);
-            const tree = await loadAssetTree();
-            const renameNode = (node) => {
-                if (!node || !Array.isArray(node.children)) return false;
-                for (const c of node.children) {
-                    if (c && (c.path === body.path || (c.type === 'url' && c.name === body.oldName))) {
-                        if (body.newName) c.name = String(body.newName).trim();
-                        if (body.newUrl && c.type === 'url') c.url = String(body.newUrl).trim();
-                        return true;
+            try {
+                const body = parseJsonBody(init);
+                const tree = await loadAssetTree();
+                const renameNode = (node) => {
+                    if (!node || !Array.isArray(node.children)) return false;
+                    for (const c of node.children) {
+                        if (c && (c.path === body.path || (c.type === 'url' && c.name === body.oldName))) {
+                            if (body.newName) c.name = String(body.newName).trim();
+                            if (body.newUrl && c.type === 'url') c.url = String(body.newUrl).trim();
+                            return true;
+                        }
+                        if (c?.type === 'folder' && renameNode(c)) return true;
                     }
-                    if (c?.type === 'folder' && renameNode(c)) return true;
-                }
-                return false;
-            };
-            renameNode(tree);
-            await idbSet('assetTree', tree);
-            return jsonResponse({ success: true });
+                    return false;
+                };
+                renameNode(tree);
+                await idbSet('assetTree', tree);
+                return jsonResponse({ success: true });
+            } catch (err) {
+                return jsonResponse({ error: formatPersistenceErrorMessage(err, 'asset tree') }, 500);
+            }
         }
         if (pathname === '/api/assets/delete' && (method === 'POST' || method === 'DELETE')) {
-            const body = parseJsonBody(init);
-            const items = Array.isArray(body.items) ? body.items : body.path ? [body] : [];
-            const tree = await loadAssetTree();
-            const paths = new Set(items.map((it) => it?.path).filter(Boolean));
-            const removedIds = [];
-            removePathsFromTree(tree, paths, removedIds);
-            await idbSet('assetTree', tree);
-            for (const assetId of removedIds) {
-                blobUrlCache.delete(assetId);
-                await idbDelete(assetId, ASSET_STORE);
+            try {
+                const body = parseJsonBody(init);
+                const items = Array.isArray(body.items) ? body.items : body.path ? [body] : [];
+                const tree = await loadAssetTree();
+                const paths = new Set(items.map((it) => it?.path).filter(Boolean));
+                const removedIds = [];
+                removePathsFromTree(tree, paths, removedIds);
+                await idbSet('assetTree', tree);
+                for (const assetId of removedIds) {
+                    blobUrlCache.delete(assetId);
+                    await idbDelete(assetId, ASSET_STORE);
+                }
+                return jsonResponse({ success: true, deleted: paths.size });
+            } catch (err) {
+                return jsonResponse({ error: formatPersistenceErrorMessage(err, 'asset tree') }, 500);
             }
-            return jsonResponse({ success: true, deleted: paths.size });
         }
 
         if (pathname === '/api/player-token/url') {
@@ -971,15 +1408,17 @@
         }
 
         if (pathname === '/api/campaigns') {
-            const stored = await idbGet('campaigns');
-            const list =
-                stored && typeof stored === 'object'
-                    ? Object.values(stored).map((c) => ({ id: c.id, name: c.name || c.id }))
-                    : [{ id: 'default', name: 'Default Campaign' }];
-            return jsonResponse({
-                activeSubdomain: null,
-                campaigns: list.length ? list : [{ id: 'default', name: 'Default Campaign' }]
-            });
+            try {
+                const { campaigns: stored } = await readVerifiedCampaignsCollection({ allowBackupRecovery: true });
+                const list = Object.values(stored).map((c) => ({ id: c.id, name: c.name || c.id }));
+                return jsonResponse({
+                    activeSubdomain: null,
+                    campaigns: list.length ? list : [{ id: 'default', name: 'Default Campaign' }]
+                });
+            } catch (err) {
+                console.error('[Static Persistence] Failed to list campaigns from IndexedDB:', err);
+                return jsonResponse({ error: formatPersistenceErrorMessage(err, 'campaigns') }, 500);
+            }
         }
 
         if (pathname.startsWith('/api/campaigns/')) {
@@ -987,19 +1426,38 @@
             if (method === 'PUT' || method === 'POST') {
                 try {
                     const body = parseJsonBody(init);
-                    const stored = (await idbGet('campaigns')) || {};
-                    stored[campId] = { ...(stored[campId] || {}), ...body, id: campId, updatedAt: Date.now() };
-                    await idbSet('campaigns', stored);
-                    return jsonResponse({ success: true, campaign: stored[campId] });
+                    const updated = await enqueueCampaignWrite(async () => {
+                        const { campaigns: stored } = await readVerifiedCampaignsCollection({
+                            allowBackupRecovery: true
+                        });
+                        const nextCamp = { ...(stored[campId] || {}), ...body, id: campId, updatedAt: Date.now() };
+                        if (!isValidCampaignRecord(nextCamp)) {
+                            throw new Error('Invalid campaign payload');
+                        }
+                        const nextCollection = { ...stored, [campId]: nextCamp };
+                        await idbSet('campaigns', nextCollection);
+                        try {
+                            await idbSet(CAMPAIGNS_BACKUP_KEY, nextCollection);
+                        } catch (_) {
+                            /* best-effort rolling backup */
+                        }
+                        return nextCamp;
+                    });
+                    return jsonResponse({ success: true, campaign: updated });
                 } catch (err) {
                     console.error('[Static Persistence] Failed to persist campaign API write:', err);
-                    notifyPersistenceFailure(err, 'campaign');
+                    notifyPersistenceFailure(err, 'campaign', campId);
                     return jsonResponse({ error: formatPersistenceErrorMessage(err, 'campaign') }, 500);
                 }
             }
-            const stored = await idbGet('campaigns');
-            if (stored && stored[campId]) {
-                return jsonResponse(stored[campId]);
+            try {
+                const { campaigns: stored } = await readVerifiedCampaignsCollection({ allowBackupRecovery: true });
+                if (stored && stored[campId]) {
+                    return jsonResponse(stored[campId]);
+                }
+            } catch (err) {
+                console.error('[Static Persistence] Failed to read campaign from IndexedDB:', err);
+                return jsonResponse({ error: formatPersistenceErrorMessage(err, 'campaign') }, 500);
             }
             const defaultMapId = `map_${campId}_default`;
             return jsonResponse({
@@ -1096,14 +1554,23 @@
             return jsonResponse({ error: 'Entry not found' }, 404);
         }
 
-        // Serve desktop-folder /assets/* and /vtt-uploads/* blobs from IndexedDB if synced
-        if ((pathname.startsWith('/assets/') || pathname.startsWith('/vtt-uploads/')) && method === 'GET') {
-            const rec = await global.__staticAssetStore?.getBlob?.(pathname);
-            if (rec?.blob) {
-                return new Response(rec.blob, {
-                    status: 200,
-                    headers: { 'Content-Type': rec.mimeType || rec.blob.type || 'application/octet-stream' }
-                });
+        // Serve desktop-folder /assets/*, /vtt-uploads/*, and local img/bestiary|adventure/* from dirHandle or IndexedDB
+        if (
+            (pathname.startsWith('/assets/') ||
+                pathname.startsWith('/vtt-uploads/') ||
+                isLocalImgAssetPath(pathname)) &&
+            method === 'GET'
+        ) {
+            try {
+                const rec = await global.__staticAssetStore?.getBlob?.(pathname);
+                if (rec?.blob) {
+                    return new Response(rec.blob, {
+                        status: 200,
+                        headers: { 'Content-Type': rec.mimeType || rec.blob.type || 'application/octet-stream' }
+                    });
+                }
+            } catch (_) {
+                /* fall through to originalFetch */
             }
         }
 

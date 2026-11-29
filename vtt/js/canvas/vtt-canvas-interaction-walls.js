@@ -475,6 +475,7 @@ export function renderGmWallSegmentsPass(ctxInteraction, options = {}) {
         const color = document.getElementById('measure-color')?.value || '#00ffff';
         const anchor = document.getElementById('measure-square-anchor')?.value || 'center';
         const beamW = parseFloat(document.getElementById('measure-beam-width')?.value || 5);
+        const coneA = parseFloat(document.getElementById('measure-cone-angle')?.value || 53.13);
         const points =
             rawShape === 'line' && measureAnchorPoints.length > 0 ? [...measureAnchorPoints, localShapeEnd] : null;
         drawMeasurementTemplate(
@@ -492,7 +493,8 @@ export function renderGmWallSegmentsPass(ctxInteraction, options = {}) {
             grid,
             resolveRulerPortalBending,
             zoom,
-            { panX, panY }
+            { panX, panY },
+            coneA
         );
     }
     if (localIsMeasuring && localMeasureStart && localMeasureEnd) {
@@ -500,6 +502,7 @@ export function renderGmWallSegmentsPass(ctxInteraction, options = {}) {
         const color = document.getElementById('measure-color')?.value || '#00ffff';
         const anchor = document.getElementById('measure-square-anchor')?.value || 'center';
         const beamW = parseFloat(document.getElementById('measure-beam-width')?.value || 5);
+        const coneA = parseFloat(document.getElementById('measure-cone-angle')?.value || 53.13);
         const points =
             rawShape === 'line' && measureAnchorPoints.length > 0 ? [...measureAnchorPoints, localMeasureEnd] : null;
         drawMeasurementTemplate(
@@ -517,7 +520,8 @@ export function renderGmWallSegmentsPass(ctxInteraction, options = {}) {
             grid,
             resolveRulerPortalBending,
             zoom,
-            { panX, panY }
+            { panX, panY },
+            coneA
         );
     }
     const liveMeasurePill = typeof document !== 'undefined' ? document.getElementById('vtt-live-measure-pill') : null;
@@ -542,7 +546,8 @@ export function renderGmWallSegmentsPass(ctxInteraction, options = {}) {
                     grid,
                     resolveRulerPortalBending,
                     zoom,
-                    { panX, panY }
+                    { panX, panY },
+                    m.coneAngle || 53.13
                 );
             }
         });

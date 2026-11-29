@@ -56,6 +56,19 @@ execFileSync(
     }
 );
 
+const mmWebpSrcDir = path.join(rootDir, 'vtt', 'img', 'bestiary', 'tokens', 'MM');
+const mmWebpDestDir = path.join(playTokenDir, 'MM');
+if (fs.existsSync(mmWebpSrcDir)) {
+    fs.mkdirSync(mmWebpDestDir, { recursive: true });
+    let copiedMmWebp = 0;
+    for (const fileName of fs.readdirSync(mmWebpSrcDir)) {
+        if (!fileName.toLowerCase().endsWith('.webp')) continue;
+        fs.copyFileSync(path.join(mmWebpSrcDir, fileName), path.join(mmWebpDestDir, fileName));
+        copiedMmWebp += 1;
+    }
+    console.log(`✅ Copied ${copiedMmWebp} MM .webp creature tokens into docs/play/img/bestiary/tokens/MM`);
+}
+
 // 3. Copy VTT frontend into docs/play
 console.log('\n📁 Step 3: Syncing VTT client into docs/play...');
 copyDir(path.join(rootDir, 'vtt', 'js'), path.join(docsPlayDir, 'js'));

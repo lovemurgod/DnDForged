@@ -3663,6 +3663,17 @@ export function initVttPlayerSheet(vtt) {
     });
 
     // ─── Right Sidebar Character List ────────────────────────────────────────
+    function renderCharacterThumbHtml(rawUrl, safeName) {
+        const safeUrl = escapeHtml(getSafeVttUrl(rawUrl));
+        const cleanUrl = String(rawUrl || '')
+            .split('?')[0]
+            .toLowerCase();
+        if (/\.(mp4|webm|ogg|mov|m4v)$/.test(cleanUrl)) {
+            return `<video src="${safeUrl}" data-raw-src="${escapeHtml(rawUrl)}" autoplay loop muted playsinline style="width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--color-gold-base); object-fit: cover; flex-shrink: 0;"></video>`;
+        }
+        return `<img src="${safeUrl}" data-raw-src="${escapeHtml(rawUrl)}" alt="" data-fallback-arcane="${safeName}" style="width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--color-gold-base); object-fit: cover; flex-shrink: 0;">`;
+    }
+
     function renderCharacterList() {
         if (!charListEl) return;
         if (!vtt.campaignState || !vtt.campaignState.characters) return;
@@ -3697,13 +3708,13 @@ export function initVttPlayerSheet(vtt) {
                         c.ownerUsername === vtt.username ||
                         (c.assignedPlayers && c.assignedPlayers.includes(vtt.username));
                     const rawPcToken = getPlayerActiveTokenUrl(c);
-                    const pcTokenUrl = escapeHtml(getSafeVttUrl(rawPcToken));
                     const pcSafeName = escapeHtml(c.name || 'Hero');
+                    const pcThumbHtml = renderCharacterThumbHtml(rawPcToken, pcSafeName);
                     return `
                 <div class="init-row char-row" data-id="${c.id}" draggable="true" style="cursor:pointer; display:flex; flex-direction:column; align-items:flex-start; padding:12px; gap:6px;">
                     <div style="display:flex; justify-content:space-between; width:100%; align-items:center; gap:8px;">
                         <div style="display:flex; align-items:center; gap:8px; min-width:0;">
-                            <img src="${pcTokenUrl}" data-raw-src="${escapeHtml(rawPcToken)}" alt="" data-fallback-arcane="${pcSafeName}" style="width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--color-gold-base); object-fit: cover; flex-shrink: 0;">
+                            ${pcThumbHtml}
                             <span class="init-name" style="font-size:1.05rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${pcSafeName}</span>
                         </div>
                         <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
@@ -3755,13 +3766,13 @@ export function initVttPlayerSheet(vtt) {
                         c.ownerUsername === vtt.username ||
                         (c.assignedPlayers && c.assignedPlayers.includes(vtt.username));
                     const rawCompToken = getPlayerActiveTokenUrl(c);
-                    const compTokenUrl = escapeHtml(getSafeVttUrl(rawCompToken));
                     const compSafeName = escapeHtml(c.name || 'Companion');
+                    const compThumbHtml = renderCharacterThumbHtml(rawCompToken, compSafeName);
                     return `
                 <div class="init-row char-row" data-id="${c.id}" data-is-companion="true" draggable="true" style="cursor:pointer; display:flex; flex-direction:column; align-items:flex-start; padding:12px; gap:6px; border-left:3px solid var(--color-gold-base);">
                     <div style="display:flex; justify-content:space-between; width:100%; align-items:center; gap:8px;">
                         <div style="display:flex; align-items:center; gap:8px; min-width:0;">
-                            <img src="${compTokenUrl}" data-raw-src="${escapeHtml(rawCompToken)}" alt="" data-fallback-arcane="${compSafeName}" style="width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--color-gold-base); object-fit: cover; flex-shrink: 0;">
+                            ${compThumbHtml}
                             <span class="init-name" style="font-size:1.05rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><i class="fa-solid fa-paw" style="margin-right:4px; font-size:0.8rem;"></i> ${compSafeName}</span>
                         </div>
                         <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
@@ -3931,6 +3942,12 @@ export function initVttPlayerSheet(vtt) {
                     if (vtt.campaignState?.characters && vtt.campaignState.characters[id]) {
                         delete vtt.campaignState.characters[id];
                         renderCharacterList();
+                        if (!window.__vttPlayerSheetAssetsReadyBound) {
+                            window.__vttPlayerSheetAssetsReadyBound = true;
+                            window.addEventListener('forgedvtt:assets-ready', () => {
+                                renderCharacterList();
+                            });
+                        }
                     }
                     if (currentChar && currentChar.id === id) {
                         closeSheet();
@@ -4132,6 +4149,12 @@ export function initVttPlayerSheet(vtt) {
 
                 if (importedCount > 0) {
                     renderCharacterList();
+                    if (!window.__vttPlayerSheetAssetsReadyBound) {
+                        window.__vttPlayerSheetAssetsReadyBound = true;
+                        window.addEventListener('forgedvtt:assets-ready', () => {
+                            renderCharacterList();
+                        });
+                    }
                     if (typeof window !== 'undefined' && typeof window.showToast === 'function') {
                         window.showToast(
                             `Imported ${importedCount} ${importedCount === 1 ? 'sheet' : 'sheets'} from JSON.`,
@@ -4369,6 +4392,12 @@ export function initVttPlayerSheet(vtt) {
             if (!vtt.campaignState.characters) vtt.campaignState.characters = {};
             vtt.campaignState.characters[newChar.id] = newChar;
             renderCharacterList();
+            if (!window.__vttPlayerSheetAssetsReadyBound) {
+                window.__vttPlayerSheetAssetsReadyBound = true;
+                window.addEventListener('forgedvtt:assets-ready', () => {
+                    renderCharacterList();
+                });
+            }
             openSheet(newChar.id);
         });
     }
@@ -7726,6 +7755,12 @@ export function initVttPlayerSheet(vtt) {
         vtt.campaignState.characters[char.id] = char;
         vtt.socket.emit('character:update', { character: char });
         renderCharacterList();
+        if (!window.__vttPlayerSheetAssetsReadyBound) {
+            window.__vttPlayerSheetAssetsReadyBound = true;
+            window.addEventListener('forgedvtt:assets-ready', () => {
+                renderCharacterList();
+            });
+        }
         syncCharHpToTokens(char);
     }
 
@@ -7870,6 +7905,12 @@ export function initVttPlayerSheet(vtt) {
             if (!vtt.campaignState.characters) vtt.campaignState.characters = {};
             vtt.campaignState.characters[data.character.id] = data.character;
             renderCharacterList();
+            if (!window.__vttPlayerSheetAssetsReadyBound) {
+                window.__vttPlayerSheetAssetsReadyBound = true;
+                window.addEventListener('forgedvtt:assets-ready', () => {
+                    renderCharacterList();
+                });
+            }
 
             if (currentChar && currentChar.id === data.character.id && data.origin !== vtt.socket.id) {
                 if (
@@ -7892,6 +7933,12 @@ export function initVttPlayerSheet(vtt) {
             if (vtt.campaignState.characters && vtt.campaignState.characters[data.id]) {
                 delete vtt.campaignState.characters[data.id];
                 renderCharacterList();
+                if (!window.__vttPlayerSheetAssetsReadyBound) {
+                    window.__vttPlayerSheetAssetsReadyBound = true;
+                    window.addEventListener('forgedvtt:assets-ready', () => {
+                        renderCharacterList();
+                    });
+                }
             }
             if (currentChar && currentChar.id === data.id) {
                 closeSheet();
@@ -8256,6 +8303,12 @@ export function initVttPlayerSheet(vtt) {
 
     // Initial render
     renderCharacterList();
+    if (!window.__vttPlayerSheetAssetsReadyBound) {
+        window.__vttPlayerSheetAssetsReadyBound = true;
+        window.addEventListener('forgedvtt:assets-ready', () => {
+            renderCharacterList();
+        });
+    }
 
     // ─── Public API ───────────────────────────────────────────────────────────
     return {

@@ -99,57 +99,113 @@
 
     let _idbPromise = null;
     function openIdb() {
-        if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+        if (typeof indexedDB === 'undefined') {
+            return Promise.resolve(null);
+        }
         if (_idbPromise) return _idbPromise;
         _idbPromise = new Promise((resolve, reject) => {
-            const req = indexedDB.open(IDB_NAME, 2);
-            req.onupgradeneeded = () => {
-                const db = req.result;
-                if (!db.objectStoreNames.contains(IDB_STORE)) {
-                    db.createObjectStore(IDB_STORE);
-                }
-                if (!db.objectStoreNames.contains('assets')) {
-                    db.createObjectStore('assets', { keyPath: 'id' });
-                }
-            };
-            req.onsuccess = () => {
-                const db = req.result;
-                db.onclose = () => {
-                    _idbPromise = null;
+            try {
+                const req = indexedDB.open(IDB_NAME, 2);
+                req.onupgradeneeded = () => {
+                    const db = req.result;
+                    if (!db.objectStoreNames.contains(IDB_STORE)) {
+                        db.createObjectStore(IDB_STORE);
+                    }
+                    if (!db.objectStoreNames.contains('assets')) {
+                        db.createObjectStore('assets', { keyPath: 'id' });
+                    }
                 };
-                db.onversionchange = () => {
-                    db.close();
-                    _idbPromise = null;
+                req.onsuccess = () => {
+                    const db = req.result;
+                    db.onclose = () => {
+                        _idbPromise = null;
+                    };
+                    db.onversionchange = () => {
+                        db.close();
+                        _idbPromise = null;
+                    };
+                    resolve(db);
                 };
-                resolve(db);
-            };
-            req.onerror = () => {
+                req.onerror = () => {
+                    _idbPromise = null;
+                    const err = req.error;
+                    reject(err instanceof Error ? err : new Error(String(err || 'Failed to open IndexedDB')));
+                };
+                req.onblocked = () => {
+                    _idbPromise = null;
+                    reject(new Error('IndexedDB open blocked by another connection'));
+                };
+            } catch (err) {
                 _idbPromise = null;
-                reject(req.error);
-            };
+                reject(err instanceof Error ? err : new Error(String(err || 'Failed to open IndexedDB')));
+            }
         });
         return _idbPromise;
     }
 
     async function idbGet(key) {
+        if (typeof indexedDB === 'undefined') return null;
         const db = await openIdb();
-        if (!db) return null;
-        return await new Promise((resolve) => {
-            const tx = db.transaction(IDB_STORE, 'readonly');
-            const req = tx.objectStore(IDB_STORE).get(key);
-            req.onsuccess = () => resolve(req.result ?? null);
-            req.onerror = () => resolve(null);
+        if (!db || !db.objectStoreNames.contains(IDB_STORE)) {
+            throw new Error(`IndexedDB store "${IDB_STORE}" is unavailable`);
+        }
+        return await new Promise((resolve, reject) => {
+            try {
+                const tx = db.transaction(IDB_STORE, 'readonly');
+                const req = tx.objectStore(IDB_STORE).get(key);
+                let settled = false;
+                const fail = (err) => {
+                    if (settled) return;
+                    settled = true;
+                    reject(err instanceof Error ? err : new Error(String(err || 'IndexedDB read failed')));
+                };
+                req.onsuccess = () => {
+                    if (settled) return;
+                    settled = true;
+                    resolve(req.result ?? null);
+                };
+                req.onerror = () => fail(req.error || tx.error || new Error('IndexedDB read request failed'));
+                tx.onerror = () => fail(tx.error || req.error || new Error('IndexedDB read transaction failed'));
+                tx.onabort = () => fail(tx.error || new Error('IndexedDB read transaction aborted'));
+            } catch (err) {
+                if (err?.name === 'InvalidStateError') {
+                    _idbPromise = null;
+                }
+                reject(err instanceof Error ? err : new Error(String(err || 'IndexedDB read failed')));
+            }
         });
     }
 
     async function idbSet(key, val) {
+        if (typeof indexedDB === 'undefined') return;
         const db = await openIdb();
-        if (!db) return;
+        if (!db || !db.objectStoreNames.contains(IDB_STORE)) {
+            throw new Error(`IndexedDB store "${IDB_STORE}" is unavailable`);
+        }
         await new Promise((resolve, reject) => {
-            const tx = db.transaction(IDB_STORE, 'readwrite');
-            tx.objectStore(IDB_STORE).put(val, key);
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => reject(tx.error);
+            try {
+                const tx = db.transaction(IDB_STORE, 'readwrite');
+                const req = tx.objectStore(IDB_STORE).put(val, key);
+                let settled = false;
+                const fail = (err) => {
+                    if (settled) return;
+                    settled = true;
+                    reject(err instanceof Error ? err : new Error(String(err || 'IndexedDB write failed')));
+                };
+                req.onerror = () => fail(req.error || tx.error || new Error('IndexedDB put request failed'));
+                tx.oncomplete = () => {
+                    if (settled) return;
+                    settled = true;
+                    resolve();
+                };
+                tx.onerror = () => fail(tx.error || req.error || new Error('IndexedDB transaction failed'));
+                tx.onabort = () => fail(tx.error || new Error('IndexedDB transaction aborted'));
+            } catch (err) {
+                if (err?.name === 'InvalidStateError') {
+                    _idbPromise = null;
+                }
+                reject(err instanceof Error ? err : new Error(String(err || 'IndexedDB write failed')));
+            }
         });
     }
 
@@ -397,15 +453,23 @@
             };
         }
 
-        async _readJsonFromDir(fileName) {
-            if (!this.dirHandle) return null;
+        async _readJsonFromDirSafe(fileName) {
+            if (!this.dirHandle) return { exists: false, corrupted: false, data: null };
             try {
                 const fileHandle = await this.dirHandle.getFileHandle(fileName);
                 const file = await fileHandle.getFile();
-                return JSON.parse(await file.text());
-            } catch (_) {
-                return null;
+                return { exists: true, corrupted: false, data: JSON.parse(await file.text()) };
+            } catch (err) {
+                if (err?.name === 'NotFoundError') {
+                    return { exists: false, corrupted: false, data: null };
+                }
+                return { exists: true, corrupted: true, error: err, data: null };
             }
+        }
+
+        async _readJsonFromDir(fileName) {
+            const res = await this._readJsonFromDirSafe(fileName);
+            return res.data;
         }
 
         async _writeJsonToDir(fileName, data) {
@@ -414,6 +478,28 @@
             const writable = await fileHandle.createWritable();
             await writable.write(JSON.stringify(data, null, 2));
             await writable.close();
+        }
+
+        _isValidCampaignCollection(coll) {
+            if (!coll || typeof coll !== 'object' || Array.isArray(coll)) return false;
+            for (const [k, v] of Object.entries(coll)) {
+                if (!k || !v || typeof v !== 'object' || Array.isArray(v)) return false;
+                if (v.maps !== undefined && (!v.maps || typeof v.maps !== 'object' || Array.isArray(v.maps))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        async _readIdbCampaignsSafe() {
+            const primary = await idbGet('campaigns');
+            if (primary !== null) {
+                if (this._isValidCampaignCollection(primary)) return primary;
+                const backup = await idbGet('campaigns_backup');
+                if (this._isValidCampaignCollection(backup)) return backup;
+                throw new Error('Stored browser campaign data is corrupted.');
+            }
+            return null;
         }
 
         async reloadAll({ preferDisk = false } = {}) {
@@ -425,19 +511,33 @@
             };
 
             if (this.dirHandle) {
-                const diskCamps = await this._readJsonFromDir('campaigns.json');
-                const idbCamps = await idbGet('campaigns');
+                const diskRes = await this._readJsonFromDirSafe('campaigns.json');
+                let diskCamps = diskRes.data;
+                if (diskRes.corrupted || (diskCamps !== null && !this._isValidCampaignCollection(diskCamps))) {
+                    console.warn('[Static Storage] campaigns.json appears corrupted; checking campaigns.json.bak...');
+                    const bakRes = await this._readJsonFromDirSafe('campaigns.json.bak');
+                    if (bakRes.data && this._isValidCampaignCollection(bakRes.data)) {
+                        diskCamps = bakRes.data;
+                    } else {
+                        diskCamps = null;
+                    }
+                }
+                const idbCamps = await this._readIdbCampaignsSafe();
                 if (diskCamps && typeof diskCamps === 'object') {
                     this.campaigns = mergeCampaignCollections(diskCamps, idbCamps, preferDisk);
                     if (!preferDisk && JSON.stringify(this.campaigns) !== JSON.stringify(diskCamps)) {
                         await this._writeJsonToDir('campaigns.json', this.campaigns);
                     }
-                } else {
-                    this.campaigns =
-                        idbCamps && typeof idbCamps === 'object' && Object.keys(idbCamps).length
-                            ? idbCamps
-                            : { default: createDefaultCampaign() };
+                } else if (idbCamps && typeof idbCamps === 'object' && Object.keys(idbCamps).length) {
+                    this.campaigns = idbCamps;
+                    if (!diskRes.corrupted) {
+                        await this._writeJsonToDir('campaigns.json', this.campaigns);
+                    }
+                } else if (!diskRes.exists) {
+                    this.campaigns = { default: createDefaultCampaign() };
                     await this._writeJsonToDir('campaigns.json', this.campaigns);
+                } else {
+                    throw new Error('Existing campaigns.json is corrupted and no valid backup was found.');
                 }
 
                 const diskChat = await this._readJsonFromDir('chat-log.json');
@@ -452,6 +552,7 @@
                 }
                 // Mirror to IndexedDB so /play tab on same origin can read active campaign immediately
                 await idbSet('campaigns', this.campaigns);
+                await idbSet('campaigns_backup', this.campaigns).catch(() => {});
                 await idbSet('chatLogs', this.chatLogs);
                 await idbSet('sourcesConfig', this.sourcesConfig);
                 await idbSet('gmCredentials', this.gmCredentials);
@@ -461,7 +562,7 @@
                     this.lastMediaSyncError = err?.message || 'IndexedDB sync failed';
                 });
             } else {
-                const idbCamps = await idbGet('campaigns');
+                const idbCamps = await this._readIdbCampaignsSafe();
                 this.campaigns =
                     idbCamps && typeof idbCamps === 'object' && Object.keys(idbCamps).length
                         ? idbCamps
@@ -500,12 +601,20 @@
         }
 
         async _saveCampaigns() {
+            if (!this._isValidCampaignCollection(this.campaigns) || Object.keys(this.campaigns).length === 0) {
+                throw new Error('Refusing to save empty or invalid campaign collection.');
+            }
             const now = Date.now();
             for (const c of Object.values(this.campaigns || {})) {
                 if (c && typeof c === 'object' && !c.updatedAt) c.updatedAt = now;
             }
             await idbSet('campaigns', this.campaigns);
+            await idbSet('campaigns_backup', this.campaigns).catch(() => {});
             if (this.dirHandle) {
+                const prevDisk = await this._readJsonFromDirSafe('campaigns.json');
+                if (prevDisk.data && this._isValidCampaignCollection(prevDisk.data)) {
+                    await this._writeJsonToDir('campaigns.json.bak', prevDisk.data).catch(() => {});
+                }
                 await this._writeJsonToDir('campaigns.json', this.campaigns);
                 await this._mirrorIdbAssetsToDir().catch(() => {});
             }
@@ -583,16 +692,6 @@
 
         async _syncAssetsWithDir() {
             if (!this.dirHandle) return;
-            const db = await this._openAssetIdb();
-            if (!db || !db.objectStoreNames.contains('assets')) return;
-
-            const putAssetRecord = (rec) =>
-                new Promise((resolve) => {
-                    const tx = db.transaction('assets', 'readwrite');
-                    tx.objectStore('assets').put(rec);
-                    tx.oncomplete = () => resolve();
-                    tx.onerror = () => resolve();
-                });
 
             const walkDirFiles = async (dirHandle, prefix = '') => {
                 const out = [];
@@ -601,7 +700,7 @@
                     if (handle.kind === 'directory') {
                         out.push(...(await walkDirFiles(handle, rel)));
                     } else if (handle.kind === 'file') {
-                        out.push({ name, rel, handle });
+                        out.push({ name, rel });
                     }
                 }
                 return out;
@@ -633,7 +732,7 @@
             const tree = (await idbGet('assetTree')) || { name: 'Root', path: '', type: 'folder', children: [] };
             let syncedCount = 0;
 
-            const syncAssetsSubdir = async (assetsDir) => {
+            const indexAssetsSubdir = async (assetsDir, urlPrefix = '/assets') => {
                 let manifest = {};
                 try {
                     const mfh = await assetsDir.getFileHandle('manifest.json');
@@ -642,83 +741,57 @@
                 } catch (_) {}
 
                 const assetFiles = await walkDirFiles(assetsDir);
-                for (const { name, rel, handle } of assetFiles) {
+                for (const { name, rel } of assetFiles) {
                     if (rel === 'manifest.json') continue;
-                    const file = await handle.getFile();
                     const isStaticAssetId = !rel.includes('/') && (Boolean(manifest[name]) || /^asset_\d+_/.test(name));
                     if (isStaticAssetId) {
                         const meta = manifest[name] || {};
-                        await putAssetRecord({
-                            id: name,
-                            name: meta.name || name,
-                            path: meta.path || meta.name || name,
-                            folderPath: meta.folderPath || '',
-                            mimeType: meta.mimeType || file.type || 'application/octet-stream',
-                            blob: file,
-                            createdAt: meta.createdAt || Date.now()
-                        });
-                        syncedCount++;
+                        const urlPath = `forgedvtt-asset://${name}`;
+                        insertTreeNode(tree, meta.path || meta.name || name, urlPath);
                     } else {
-                        const urlPath = `/assets/${rel}`;
-                        await putAssetRecord({
-                            id: `local:${urlPath}`,
-                            urlPath,
-                            name,
-                            path: rel,
-                            folderPath: rel.includes('/') ? rel.split('/').slice(0, -1).join('/') : '',
-                            mimeType: file.type || 'application/octet-stream',
-                            blob: file,
-                            createdAt: file.lastModified || Date.now()
-                        });
+                        const urlPath = `${urlPrefix}/${rel}`;
                         insertTreeNode(tree, rel, urlPath);
-                        syncedCount++;
                     }
-                }
-            };
-
-            const syncUploadsSubdir = async (uploadsDir) => {
-                const uploadFiles = await walkDirFiles(uploadsDir);
-                for (const { name, rel, handle } of uploadFiles) {
-                    const file = await handle.getFile();
-                    const urlPath = `/vtt-uploads/${rel}`;
-                    await putAssetRecord({
-                        id: `local:${urlPath}`,
-                        urlPath,
-                        name,
-                        path: `uploads/${rel}`,
-                        folderPath: 'uploads',
-                        mimeType: file.type || 'application/octet-stream',
-                        blob: file,
-                        createdAt: file.lastModified || Date.now()
-                    });
-                    insertTreeNode(tree, `uploads/${rel}`, urlPath);
                     syncedCount++;
                 }
             };
 
-            // 1. Sync top-level assets/ & uploads/
+            const indexUploadsSubdir = async (uploadsDir, urlPrefix = '/vtt-uploads', treePrefix = 'uploads') => {
+                const uploadFiles = await walkDirFiles(uploadsDir);
+                for (const { rel } of uploadFiles) {
+                    const urlPath = `${urlPrefix}/${rel}`;
+                    insertTreeNode(tree, `${treePrefix}/${rel}`, urlPath);
+                    syncedCount++;
+                }
+            };
+
+            // 1. Index top-level assets/ & uploads/ without copying GBs into IndexedDB
             try {
                 const assetsDir = await this.dirHandle.getDirectoryHandle('assets', { create: false });
-                await syncAssetsSubdir(assetsDir);
+                await indexAssetsSubdir(assetsDir, '/assets');
             } catch (_) {}
 
             try {
                 const uploadsDir = await this.dirHandle.getDirectoryHandle('uploads', { create: false });
-                await syncUploadsSubdir(uploadsDir);
+                await indexUploadsSubdir(uploadsDir, '/vtt-uploads', 'uploads');
             } catch (_) {}
 
-            // 2. Sync per-campaign campaigns/<id>/uploads/ & campaigns/<id>/assets/
+            // 2. Index per-campaign campaigns/<id>/uploads/ & campaigns/<id>/assets/
             try {
                 const campaignsDir = await this.dirHandle.getDirectoryHandle('campaigns', { create: false });
-                for await (const [, campHandle] of campaignsDir.entries()) {
+                for await (const [campId, campHandle] of campaignsDir.entries()) {
                     if (campHandle.kind !== 'directory') continue;
                     try {
                         const campUploads = await campHandle.getDirectoryHandle('uploads', { create: false });
-                        await syncUploadsSubdir(campUploads);
+                        await indexUploadsSubdir(
+                            campUploads,
+                            `/assets/campaigns/${campId}/uploads`,
+                            `campaigns/${campId}/uploads`
+                        );
                     } catch (_) {}
                     try {
                         const campAssets = await campHandle.getDirectoryHandle('assets', { create: false });
-                        await syncAssetsSubdir(campAssets);
+                        await indexAssetsSubdir(campAssets, `/assets/campaigns/${campId}/assets`);
                     } catch (_) {}
                 }
             } catch (_) {}

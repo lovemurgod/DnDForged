@@ -2696,6 +2696,7 @@ export function setupPointerInteraction(ctx = {}) {
                 const color = document.getElementById('measure-color')?.value || '#00ffff';
                 const anchor = document.getElementById('measure-square-anchor')?.value || 'center';
                 const beamW = parseFloat(document.getElementById('measure-beam-width')?.value || 5);
+                const coneA = parseFloat(document.getElementById('measure-cone-angle')?.value || 53.13);
                 const points =
                     rawShape === 'line' && ctx.measureAnchorPoints.length > 0
                         ? [...ctx.measureAnchorPoints, ctx.localMeasureEnd]
@@ -2711,6 +2712,7 @@ export function setupPointerInteraction(ctx = {}) {
                         color,
                         squareAnchor: anchor,
                         beamWidth: beamW,
+                        coneAngle: coneA,
                         points
                     });
                 }
@@ -3517,6 +3519,7 @@ export function setupPointerInteraction(ctx = {}) {
                         endPoint: ctx.localShapeEnd,
                         squareAnchor: document.getElementById('measure-square-anchor')?.value || 'center',
                         beamWidth: parseFloat(document.getElementById('measure-beam-width')?.value || 5),
+                        coneAngle: parseFloat(document.getElementById('measure-cone-angle')?.value || 53.13),
                         points:
                             rawShape === 'line' && ctx.measureAnchorPoints.length > 0
                                 ? [...ctx.measureAnchorPoints, ctx.localShapeEnd]

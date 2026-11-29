@@ -572,4 +572,50 @@ test('Static Web P2P Build: docs/play & docs/prep', async (t) => {
             );
         }
     );
+
+    await t.test('vtt-static-shim.js maps local assets, uploads, bestiary, and adventure paths for dirHandle', () => {
+        const shimSrc = fs.readFileSync(path.join(rootDir, 'vtt', 'js', 'network', 'vtt-static-shim.js'), 'utf8');
+        const sandbox = {
+            fetch: async () => ({}),
+            localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+            console
+        };
+        sandbox.window = sandbox;
+        sandbox.globalThis = sandbox;
+        vm.runInNewContext(shimSrc, sandbox);
+        const mapFn = (u) => JSON.parse(JSON.stringify(sandbox.__getDirHandleCandidatePaths(u)));
+        assert.equal(typeof sandbox.__getDirHandleCandidatePaths, 'function');
+
+        assert.deepEqual(mapFn('/assets/campaigns/default/uploads/roll20_1.png?v=1'), [
+            ['campaigns', 'default', 'uploads', 'roll20_1.png'],
+            ['assets', 'campaigns', 'default', 'uploads', 'roll20_1.png']
+        ]);
+        assert.deepEqual(mapFn('/vtt-uploads/map.webp'), [['uploads', 'map.webp']]);
+        assert.deepEqual(mapFn('/assets/1581111423-86334897.png'), [['assets', '1581111423-86334897.png']]);
+        assert.deepEqual(mapFn('img/bestiary/tokens/FTD/Ancient%20Moonstone%20Dragon.webp?v=1'), [
+            ['assets', 'img', 'bestiary', 'tokens', 'FTD', 'Ancient Moonstone Dragon.webp']
+        ]);
+        assert.deepEqual(mapFn('/play/img/adventure/CoS/008-cos201.webp'), [
+            ['assets', 'img', 'adventure', 'CoS', '008-cos201.webp']
+        ]);
+        assert.deepEqual(mapFn('forgedvtt-asset://asset_123_abc'), [['assets', 'asset_123_abc']]);
+    });
+
+    await t.test('vtt-utils.js preserves .webp bestiary token URLs in static-web mode', async () => {
+        const prevWindow = globalThis.window;
+        globalThis.window = { __FORGEDVTT_STATIC_WEB__: true, VTT: {} };
+        try {
+            const { getSafeVttUrl, resolveMonsterTokenUrl } = await import('../vtt/js/vtt-utils.js');
+            assert.equal(
+                resolveMonsterTokenUrl({ name: 'Adult Blue Dragon', source: 'MM' }),
+                'img/bestiary/tokens/MM/Adult Blue Dragon.webp'
+            );
+            assert.equal(
+                getSafeVttUrl('img/bestiary/tokens/MM/Werewolf.webp'),
+                'img/bestiary/tokens/MM/Werewolf.webp?v=1'
+            );
+        } finally {
+            globalThis.window = prevWindow;
+        }
+    });
 });

@@ -131,7 +131,8 @@ export function drawMeasurementTemplate(
     gridRef = null,
     resolveRulerPortalBendingFn = null,
     zoomLevel = 1.0,
-    panCoords = null
+    panCoords = null,
+    coneAngle = null
 ) {
     if (!startPoint || !endPoint) return;
     const fillColor = color || '#00ffff';
@@ -211,15 +212,44 @@ export function drawMeasurementTemplate(
         shapeDistInfo = calcDistanceFormatted(side, activeGrid);
     } else if (shapeType === 'cone') {
         const angle = Math.atan2(dy, dx);
-        const halfAngle = Math.PI / 4; // 90 degree cone
-        ctx.beginPath();
-        ctx.moveTo(sStart.x, sStart.y);
-        ctx.arc(sStart.x, sStart.y, sRadius, angle - halfAngle, angle + halfAngle);
-        ctx.closePath();
-        ctx.globalAlpha = 0.7;
-        ctx.fill();
-        ctx.globalAlpha = 1.0;
-        ctx.stroke();
+        const resolvedAngleDeg =
+            typeof coneAngle === 'number' && !isNaN(coneAngle) && coneAngle >= 30 && coneAngle <= 120
+                ? coneAngle
+                : typeof document !== 'undefined' && document.getElementById('measure-cone-angle')
+                  ? parseFloat(document.getElementById('measure-cone-angle').value) || 53.13
+                  : 53.13;
+        const halfAngle = (resolvedAngleDeg * Math.PI) / 360;
+
+        const isFlatMode =
+            (activeGrid?.diagonalRule || '5ft') === '5ft' &&
+            !activeGrid?.type?.startsWith('hex');
+
+        if (isFlatMode) {
+            // 5-5-5 Mode (PHB Standard): Flat-based Triangle with base perpendicular to aim direction at endpoint
+            const baseHalfWidth = sRadius * Math.tan(halfAngle);
+            const perpX = -Math.sin(angle) * baseHalfWidth;
+            const perpY = Math.cos(angle) * baseHalfWidth;
+
+            ctx.beginPath();
+            ctx.moveTo(sStart.x, sStart.y);
+            ctx.lineTo(sEnd.x + perpX, sEnd.y + perpY);
+            ctx.lineTo(sEnd.x - perpX, sEnd.y - perpY);
+            ctx.closePath();
+            ctx.globalAlpha = 0.7;
+            ctx.fill();
+            ctx.globalAlpha = 1.0;
+            ctx.stroke();
+        } else {
+            // 5-10-5 Mode (DMG Variant) / Hex: Circular arc sector
+            ctx.beginPath();
+            ctx.moveTo(sStart.x, sStart.y);
+            ctx.arc(sStart.x, sStart.y, sRadius, angle - halfAngle, angle + halfAngle);
+            ctx.closePath();
+            ctx.globalAlpha = 0.7;
+            ctx.fill();
+            ctx.globalAlpha = 1.0;
+            ctx.stroke();
+        }
 
         distancePx = radius;
         shapeDistInfo = calcDistanceFormatted(null, activeGrid, { start: startPoint, end: endPoint });

@@ -93,6 +93,50 @@ export function updateConnectionStatus(status, text) {
     }
 }
 
+let _saveStatusHideTimer = null;
+export function updateSaveStatus(state, message = '') {
+    if (typeof document === 'undefined') return;
+    const pill = document.getElementById('vtt-save-status-pill');
+    if (!pill) return;
+    if (_saveStatusHideTimer) {
+        clearTimeout(_saveStatusHideTimer);
+        _saveStatusHideTimer = null;
+    }
+    pill.classList.remove('vtt-hidden', 'saving', 'saved', 'error');
+    if (state === 'saving') {
+        pill.classList.add('saving');
+        pill.title = 'Saving campaign changes...';
+        pill.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>Saving...</span>';
+    } else if (state === 'saved') {
+        pill.classList.add('saved');
+        pill.title = 'All campaign changes saved';
+        pill.innerHTML = '<i class="fa-solid fa-check"></i> <span>Saved</span>';
+        _saveStatusHideTimer = setTimeout(() => {
+            if (pill.classList.contains('saved')) {
+                pill.classList.add('vtt-hidden');
+            }
+        }, 2500);
+    } else if (state === 'error') {
+        pill.classList.add('error');
+        const safeMsg = escapeHtml(message || 'Changes could not be saved.');
+        pill.title = safeMsg;
+        pill.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> <span>Save failed</span>`;
+    } else {
+        pill.classList.add('vtt-hidden');
+    }
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('forgedvtt:persistence-status', (ev) => {
+        const detail = ev?.detail || {};
+        updateSaveStatus(detail.state, detail.message || '');
+    });
+    window.addEventListener('forgedvtt:persistence-error', (ev) => {
+        const detail = ev?.detail || {};
+        updateSaveStatus('error', detail.message || 'Changes could not be saved.');
+    });
+}
+
 export function renderAllowlist(users) {
     if (typeof document === 'undefined') return;
     const container = document.getElementById('config-allowlist-users');
@@ -184,7 +228,9 @@ export function startSocketConnection(campaignId, username, role, gmPassword = n
             role,
             username,
             campaignId,
-            gmPassword
+            gmPassword,
+            hostKey: ctx.hostKey || null,
+            expectedHostKey: ctx.expectedHostKey || null
         });
 
         if (isHost && ctx.isP2P && !isPresentationMirror) {
@@ -337,6 +383,7 @@ export function startSocketConnection(campaignId, username, role, gmPassword = n
 
     let hasJoinedSession = false;
     let isCancelled = false;
+    let joinHandshakeTimeout = null;
 
     // Override emit to automatically inject whisperToGM state from the UI toggle
     const originalEmit = socket.emit;
@@ -377,6 +424,9 @@ export function startSocketConnection(campaignId, username, role, gmPassword = n
         if (!socket.connected && !hasJoinedSession) {
             resetBtnJoin();
             if (ctx.isP2P) {
+                try {
+                    socket.disconnect();
+                } catch (_) {}
                 const msg = window.__FORGEDVTT_STATIC_WEB__
                     ? 'Direct P2P connection timed out (Symmetric NAT / firewall). Use Serverless Invite Text or a custom TURN relay.'
                     : 'Direct P2P connection timed out (Symmetric NAT restriction). Switch to the Web Server tab to connect via Cloudflare/LAN.';
@@ -396,7 +446,7 @@ export function startSocketConnection(campaignId, username, role, gmPassword = n
                 }
             }
         }
-    }, 8000);
+    }, ctx.isP2P ? 11000 : 8000);
 
     socket.on('disconnect', (reason) => {
         console.warn('[Socket] Disconnected from server:', reason);
@@ -416,6 +466,12 @@ export function startSocketConnection(campaignId, username, role, gmPassword = n
             console.log('[Socket] Reconnected successfully to backend!');
             if (!isCancelled && hasJoinedSession) {
                 updateConnectionStatus('connected', 'Reconnected!');
+            }
+        });
+
+        socket.io.on('reconnect_failed', () => {
+            if (!isCancelled && hasJoinedSession) {
+                updateConnectionStatus('reconnecting', 'Disconnected — Refresh or check host');
             }
         });
     }
@@ -439,6 +495,10 @@ export function startSocketConnection(campaignId, username, role, gmPassword = n
     const handleJoinRejected = ({ reason }) => {
         if (isCancelled) return;
         clearTimeout(connTimeout);
+        if (joinHandshakeTimeout) {
+            clearTimeout(joinHandshakeTimeout);
+            joinHandshakeTimeout = null;
+        }
         resetBtnJoin();
         if (modalGmPassword && !modalGmPassword.classList.contains('vtt-hidden')) {
             if (gmPasswordError) {
@@ -478,6 +538,18 @@ export function startSocketConnection(campaignId, username, role, gmPassword = n
             }
         }
         console.log('Connected to VTT backend!');
+        if (joinHandshakeTimeout) clearTimeout(joinHandshakeTimeout);
+        if (!hasJoinedSession) {
+            joinHandshakeTimeout = setTimeout(() => {
+                joinHandshakeTimeout = null;
+                if (isCancelled || hasJoinedSession) return;
+                try {
+                    socket.disconnect();
+                } catch (_) {}
+                resetBtnJoin();
+                showLoginError('Connected to host, but session initialization timed out. Please try again.');
+            }, 10000);
+        }
         socket.emit('join', { campaignId, username, role, gmPassword });
     });
 
@@ -503,10 +575,15 @@ export function startSocketConnection(campaignId, username, role, gmPassword = n
             hasJoinedSession = true;
             updateConnectionStatus('connected', 'Connected!');
             clearTimeout(connTimeout);
+            if (joinHandshakeTimeout) {
+                clearTimeout(joinHandshakeTimeout);
+                joinHandshakeTimeout = null;
+            }
             resetBtnJoin();
             if (modalGmPassword) modalGmPassword.classList.add('vtt-hidden');
             window.VTT.campaignState = campaignState;
             window.VTT.campaignId = campaignState?.id || campaignId;
+            window.VTT._lastCampaignSyncSeq = typeof campaignState?._syncSeq === 'number' ? campaignState._syncSeq : 0;
             if (gmSessionToken) {
                 window.VTT.gmSessionToken = gmSessionToken;
                 try {
@@ -726,6 +803,10 @@ export function startSocketConnection(campaignId, username, role, gmPassword = n
         if (isCancelled) return;
         isCancelled = true;
         clearTimeout(connTimeout);
+        if (joinHandshakeTimeout) {
+            clearTimeout(joinHandshakeTimeout);
+            joinHandshakeTimeout = null;
+        }
         socket.disconnect();
         if (window.VTT?.socket === socket) {
             window.VTT.socket = null;

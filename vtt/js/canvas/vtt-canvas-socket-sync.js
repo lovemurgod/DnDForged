@@ -23,6 +23,18 @@ export function setupSocketSync(ctx = {}) {
     });
 
     socket.on('campaign:state-sync', (camp) => {
+        if (!camp || typeof camp !== 'object' || Array.isArray(camp)) {
+            console.warn('[campaign:state-sync] Ignored invalid campaign payload.');
+            return;
+        }
+        if (typeof camp._syncSeq === 'number') {
+            const lastSeq = typeof vtt._lastCampaignSyncSeq === 'number' ? vtt._lastCampaignSyncSeq : 0;
+            if (camp._syncSeq < lastSeq) {
+                console.warn(`[campaign:state-sync] Ignored stale snapshot (seq=${camp._syncSeq} < ${lastSeq}).`);
+                return;
+            }
+            vtt._lastCampaignSyncSeq = camp._syncSeq;
+        }
         console.log(
             '[campaign:state-sync] received, maps count:',
             camp?.maps ? Object.keys(camp.maps).length : 0,

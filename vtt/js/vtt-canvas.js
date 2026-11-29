@@ -1066,7 +1066,9 @@ export function initVttCanvas(vtt) {
                 false,
                 grid,
                 null,
-                zoom
+                zoom,
+                null,
+                s.coneAngle || 53.13
             );
             if (isControlled) {
                 drawShapeComponentHandles(ctxInteraction, s, s.id, {
@@ -1914,19 +1916,27 @@ export function initVttCanvas(vtt) {
         const shapeSelect = document.getElementById('measure-shape');
         const squareOptions = document.getElementById('measure-square-options');
         const beamOptions = document.getElementById('measure-beam-options');
+        const coneOptions = document.getElementById('measure-cone-options');
 
         if (shapeSelect) {
             shapeSelect.addEventListener('change', () => {
                 const shape = shapeSelect.value;
                 if (shape === 'square') {
-                    squareOptions.classList.remove('vtt-hidden');
-                    beamOptions.classList.add('vtt-hidden');
+                    squareOptions?.classList.remove('vtt-hidden');
+                    beamOptions?.classList.add('vtt-hidden');
+                    coneOptions?.classList.add('vtt-hidden');
                 } else if (shape === 'beam') {
-                    squareOptions.classList.add('vtt-hidden');
-                    beamOptions.classList.remove('vtt-hidden');
+                    squareOptions?.classList.add('vtt-hidden');
+                    beamOptions?.classList.remove('vtt-hidden');
+                    coneOptions?.classList.add('vtt-hidden');
+                } else if (shape === 'cone') {
+                    squareOptions?.classList.add('vtt-hidden');
+                    beamOptions?.classList.add('vtt-hidden');
+                    coneOptions?.classList.remove('vtt-hidden');
                 } else {
-                    squareOptions.classList.add('vtt-hidden');
-                    beamOptions.classList.add('vtt-hidden');
+                    squareOptions?.classList.add('vtt-hidden');
+                    beamOptions?.classList.add('vtt-hidden');
+                    coneOptions?.classList.add('vtt-hidden');
                 }
                 renderAll();
             });
@@ -1937,6 +1947,30 @@ export function initVttCanvas(vtt) {
 
         const beamWidthInput = document.getElementById('measure-beam-width');
         if (beamWidthInput) beamWidthInput.addEventListener('input', () => renderAll());
+
+        const conePresetSelect = document.getElementById('measure-cone-preset');
+        const coneAngleInput = document.getElementById('measure-cone-angle');
+        if (conePresetSelect && coneAngleInput) {
+            conePresetSelect.addEventListener('change', () => {
+                if (conePresetSelect.value !== 'custom') {
+                    coneAngleInput.value = conePresetSelect.value;
+                }
+                renderAll();
+            });
+            coneAngleInput.addEventListener('input', () => {
+                const val = parseFloat(coneAngleInput.value);
+                if (Math.abs(val - 53.13) < 0.1) {
+                    conePresetSelect.value = '53.13';
+                } else if (Math.abs(val - 60) < 0.1) {
+                    conePresetSelect.value = '60';
+                } else if (Math.abs(val - 90) < 0.1) {
+                    conePresetSelect.value = '90';
+                } else {
+                    conePresetSelect.value = 'custom';
+                }
+                renderAll();
+            });
+        }
 
         const colorSelect = document.getElementById('measure-color');
         if (colorSelect) colorSelect.addEventListener('change', () => renderAll());

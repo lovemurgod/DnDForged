@@ -390,6 +390,12 @@
             <span id="vtt-connection-status-text">Reconnecting...</span>
         </div>
 
+        <!-- Static Persistence Save Status Pill -->
+        <div id="vtt-save-status-pill" class="vtt-save-pill vtt-hidden" role="status" aria-live="polite">
+            <i class="fa-solid fa-floppy-disk"></i>
+            <span id="vtt-save-status-text">Saved</span>
+        </div>
+
         <!-- Central Tabletop Pause & X-Card Watermark Overlay (Pointer-Events: None) -->
         <div id="vtt-pause-overlay" class="vtt-pause-overlay vtt-hidden" aria-live="polite">
             <div class="pause-watermark-container">
@@ -3834,6 +3840,21 @@
             <div class="form-group">
                 <label for="measure-beam-width">Beam Width (ft)</label>
                 <input type="number" id="measure-beam-width" value="5" min="5" max="100" step="5">
+            </div>
+        </div>
+
+        <div id="measure-cone-options" class="vtt-hidden">
+            <div class="form-group">
+                <label for="measure-cone-angle">Cone Arc Angle (°)</label>
+                <div style="display: flex; gap: 8px;">
+                    <select id="measure-cone-preset" style="flex: 1.2;">
+                        <option value="53.13" selected>5e Rule (W = L, 53°)</option>
+                        <option value="60">60° Cone</option>
+                        <option value="90">90° Cone</option>
+                        <option value="custom">Custom Angle...</option>
+                    </select>
+                    <input type="number" id="measure-cone-angle" value="53.13" min="45" max="90" step="any" style="flex: 0.8;">
+                </div>
             </div>
         </div>
 

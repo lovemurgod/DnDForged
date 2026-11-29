@@ -193,11 +193,14 @@
         hostClone.onlinePlayers = Array.from(adapter.peers.values())
             .filter((p) => p.joined && p.role !== 'GM' && p.username)
             .map((p) => p.username);
+        adapter._syncSeq = (adapter._syncSeq || 0) + 1;
+        hostClone._syncSeq = adapter._syncSeq;
 
         adapter._dispatch('campaign:state-sync', hostClone);
         for (const [, peer] of adapter.peers.entries()) {
             if (!peer.joined) continue;
             const sanitized = adapter._sanitizeCampaignStateForPlayer(hostClone, peer.username || 'Player');
+            sanitized._syncSeq = hostClone._syncSeq;
             sendPacket(adapter, peer, 'campaign:state-sync', [sanitized], adapter.username, 'GM');
         }
     }
@@ -1406,7 +1409,11 @@
         return false;
     }
 
-    const VttP2PHostEngine = { processEvent };
+    function prunePeer(peerId) {
+        if (peerId) peerRateWindows.delete(peerId);
+    }
+
+    const VttP2PHostEngine = { processEvent, prunePeer };
 
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = { VttP2PHostEngine };

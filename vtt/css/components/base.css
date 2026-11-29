@@ -176,6 +176,38 @@ i[class*="fa-regular"] {
     color: #86efac;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(34, 197, 94, 0.6);
 }
+.vtt-save-pill {
+    position: fixed;
+    bottom: 14px;
+    right: 16px;
+    z-index: 99990;
+    background: rgba(14, 18, 27, 0.92);
+    border: 1px solid rgba(148, 163, 184, 0.45);
+    color: #cbd5e1;
+    padding: 5px 12px;
+    border-radius: 16px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+    transition: opacity 0.25s ease, border-color 0.25s ease;
+    pointer-events: auto;
+}
+.vtt-save-pill.saving {
+    border-color: rgba(250, 204, 21, 0.6);
+    color: #fde68a;
+}
+.vtt-save-pill.saved {
+    border-color: rgba(34, 197, 94, 0.55);
+    color: #86efac;
+}
+.vtt-save-pill.error {
+    border-color: rgba(239, 68, 68, 0.75);
+    color: #fca5a5;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(239, 68, 68, 0.5);
+}
 .flex-row {
     display: flex;
     gap: 8px;

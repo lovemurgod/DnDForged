@@ -234,7 +234,7 @@ if (typeof window !== 'undefined') {
                           .replace(/æ/g, 'ae')
                           .replace(/[<>:"/\\|?*]/g, '')
                           .trim();
-            const ext = window.__FORGEDVTT_STATIC_WEB__ || window.VTT?.srdTokensOnly ? 'svg' : 'webp';
+            const ext = window.VTT?.srdTokensOnly && src !== 'MM' ? 'svg' : 'webp';
             return `img/bestiary/tokens/${src}/${cleanName}.${ext}`;
         };
     }

@@ -2374,6 +2374,13 @@ export function initVttDataBridge(vtt) {
         });
     }
 
+    if (!window.__vttDataBridgeAssetsReadyBound) {
+        window.__vttDataBridgeAssetsReadyBound = true;
+        window.addEventListener('forgedvtt:assets-ready', () => {
+            renderCustomNpcList();
+        });
+    }
+
     function renderCustomNpcList() {
         const customListContainer = document.getElementById('library-custom-list');
         if (!customListContainer) return;

@@ -75,10 +75,16 @@ export function getShapeBoundingBox(s) {
             maxY = p1.y + radius;
         } else if (s.shape === 'cone') {
             const radius = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-            minX = Math.min(p1.x - radius, p2.x);
-            maxX = Math.max(p1.x + radius, p2.x);
-            minY = Math.min(p1.y - radius, p2.y);
-            maxY = Math.max(p1.y + radius, p2.y);
+            const coneAngleDeg = typeof s.coneAngle === 'number' && !isNaN(s.coneAngle) ? s.coneAngle : 53.13;
+            const halfAngle = (coneAngleDeg * Math.PI) / 360;
+            const coneAng = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+            const baseHalfWidth = radius * Math.max(Math.tan(halfAngle), 1.0);
+            const perpX = -Math.sin(coneAng) * baseHalfWidth;
+            const perpY = Math.cos(coneAng) * baseHalfWidth;
+            minX = Math.min(p1.x - radius, p2.x + perpX, p2.x - perpX);
+            maxX = Math.max(p1.x + radius, p2.x + perpX, p2.x - perpX);
+            minY = Math.min(p1.y - radius, p2.y + perpY, p2.y - perpY);
+            maxY = Math.max(p1.y + radius, p2.y + perpY, p2.y - perpY);
         } else {
             minX = Math.min(p1.x, p2.x);
             maxX = Math.max(p1.x, p2.x);
@@ -121,14 +127,39 @@ export function isPointInsideShape(pt, s, options = {}) {
         const side = halfSide * 2;
         return pt.x >= rx && pt.x <= rx + side && pt.y >= ry && pt.y <= ry + side;
     } else if (s.shape === 'cone') {
-        const dist = Math.hypot(pt.x - p1.x, pt.y - p1.y);
-        if (dist > radius) return false;
-        if (dist < 1) return true;
-        const ptAng = Math.atan2(pt.y - p1.y, pt.x - p1.x);
-        const coneAng = Math.atan2(p2.y - p1.y, p2.x - p1.x);
-        let diff = Math.abs(ptAng - coneAng);
-        while (diff > Math.PI) diff = Math.abs(diff - 2 * Math.PI);
-        return diff <= Math.PI / 4;
+        const activeGrid = options.grid || { size: 50, scale: 1, feetPerSquare: 5, diagonalRule: '5ft' };
+        const isFlatMode = (activeGrid.diagonalRule || '5ft') === '5ft' && !activeGrid.type?.startsWith('hex');
+        const coneAngleDeg = typeof s.coneAngle === 'number' && !isNaN(s.coneAngle) ? s.coneAngle : 53.13;
+        const halfAngle = (coneAngleDeg * Math.PI) / 360;
+
+        if (isFlatMode) {
+            // Triangle with vertices: p1 (apex), p2 + perp, p2 - perp
+            const coneAng = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+            const baseHalfWidth = radius * Math.tan(halfAngle);
+            const perpX = -Math.sin(coneAng) * baseHalfWidth;
+            const perpY = Math.cos(coneAng) * baseHalfWidth;
+            const c1 = { x: p2.x + perpX, y: p2.y + perpY };
+            const c2 = { x: p2.x - perpX, y: p2.y - perpY };
+
+            // Point in triangle test (signed area orientation)
+            const sign = (p, a, b) => (p.x - b.x) * (a.y - b.y) - (a.x - b.x) * (p.y - b.y);
+            const d1 = sign(pt, p1, c1);
+            const d2 = sign(pt, c1, c2);
+            const d3 = sign(pt, c2, p1);
+            const hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
+            const hasPos = d1 > 0 || d2 > 0 || d3 > 0;
+            return !(hasNeg && hasPos);
+        } else {
+            // 5-10-5 / Hex: Circular arc sector
+            const dist = Math.hypot(pt.x - p1.x, pt.y - p1.y);
+            if (dist > radius) return false;
+            if (dist < 1) return true;
+            const ptAng = Math.atan2(pt.y - p1.y, pt.x - p1.x);
+            const coneAng = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+            let diff = Math.abs(ptAng - coneAng);
+            while (diff > Math.PI) diff = Math.abs(diff - 2 * Math.PI);
+            return diff <= halfAngle;
+        }
     } else if (s.shape === 'beam') {
         const activeGrid = options.grid || { size: 50, scale: 1, feetPerSquare: 5 };
         const pxPerFt = (activeGrid.size * (activeGrid.scale || 1.0)) / (activeGrid.feetPerSquare || 5);
@@ -194,15 +225,45 @@ export function isTokenIntersectingShape(token, s, options = {}) {
         const sqY2 = ry + side;
         return !(tokX1 > sqX2 || tokX2 < rx || tokY1 > sqY2 || tokY2 < ry);
     } else if (s.shape === 'cone') {
-        const centerDist = Math.hypot(tokCx - p1.x, tokCy - p1.y);
-        if (centerDist > radius + tokR) return false;
-        if (centerDist <= tokR) return true;
-        const ptAng = Math.atan2(tokCy - p1.y, tokCx - p1.x);
-        const coneAng = Math.atan2(p2.y - p1.y, p2.x - p1.x);
-        let diff = Math.abs(ptAng - coneAng);
-        while (diff > Math.PI) diff = Math.abs(diff - 2 * Math.PI);
-        const angSlack = Math.asin(Math.min(1.0, tokR / Math.max(1, centerDist)));
-        return diff <= Math.PI / 4 + angSlack;
+        const activeGrid = options.grid || { size: 50, scale: 1, feetPerSquare: 5, diagonalRule: '5ft' };
+        const isFlatMode = (activeGrid.diagonalRule || '5ft') === '5ft' && !activeGrid.type?.startsWith('hex');
+        const coneAngleDeg = typeof s.coneAngle === 'number' && !isNaN(s.coneAngle) ? s.coneAngle : 53.13;
+        const halfAngle = (coneAngleDeg * Math.PI) / 360;
+
+        if (isFlatMode) {
+            const coneAng = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+            const baseHalfWidth = radius * Math.tan(halfAngle);
+            const perpX = -Math.sin(coneAng) * baseHalfWidth;
+            const perpY = Math.cos(coneAng) * baseHalfWidth;
+            const c1 = { x: p2.x + perpX, y: p2.y + perpY };
+            const c2 = { x: p2.x - perpX, y: p2.y - perpY };
+
+            // Check if token center is inside triangle
+            const sign = (p, a, b) => (p.x - b.x) * (a.y - b.y) - (a.x - b.x) * (p.y - b.y);
+            const pt = { x: tokCx, y: tokCy };
+            const d1 = sign(pt, p1, c1);
+            const d2 = sign(pt, c1, c2);
+            const d3 = sign(pt, c2, p1);
+            const hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
+            const hasPos = d1 > 0 || d2 > 0 || d3 > 0;
+            if (!(hasNeg && hasPos)) return true;
+
+            // Check distance from token circle center to any triangle segment <= tokR
+            if (getDistanceToSegment(tokCx, tokCy, p1.x, p1.y, c1.x, c1.y) <= tokR) return true;
+            if (getDistanceToSegment(tokCx, tokCy, c1.x, c1.y, c2.x, c2.y) <= tokR) return true;
+            if (getDistanceToSegment(tokCx, tokCy, c2.x, c2.y, p1.x, p1.y) <= tokR) return true;
+            return false;
+        } else {
+            const centerDist = Math.hypot(tokCx - p1.x, tokCy - p1.y);
+            if (centerDist > radius + tokR) return false;
+            if (centerDist <= tokR) return true;
+            const ptAng = Math.atan2(tokCy - p1.y, tokCx - p1.x);
+            const coneAng = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+            let diff = Math.abs(ptAng - coneAng);
+            while (diff > Math.PI) diff = Math.abs(diff - 2 * Math.PI);
+            const angSlack = Math.asin(Math.min(1.0, tokR / Math.max(1, centerDist)));
+            return diff <= halfAngle + angSlack;
+        }
     } else if (s.shape === 'beam') {
         const activeGrid = options.grid || { size: 50, scale: 1, feetPerSquare: 5 };
         const pxPerFt = (activeGrid.size * (activeGrid.scale || 1.0)) / (activeGrid.feetPerSquare || 5);
