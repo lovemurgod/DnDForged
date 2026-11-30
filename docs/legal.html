@@ -26,7 +26,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
-    href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800;900&family=Inter:wght@400;500;600;700;800&family=Consolas&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800;900&family=Inter:wght@400;500;600;700;800&display=swap"
     rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
     integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw=="
@@ -43,8 +43,9 @@
   <div class="bg-tactical-grid" aria-hidden="true"></div>
   <div class="bg-ambient-lights" aria-hidden="true"></div>
 
+  <a class="skip-link sr-only" href="#main-content">Skip to main content</a>
   <header class="site-header">
-    <a class="site-brand" href="index.html" aria-label="ForgeDVTT home"><img src="img/TextLogo.png" alt="ForgeDVTT"></a>
+    <a class="site-brand" href="index.html" aria-label="ForgeDVTT home"><img src="img/TextLogo.png" alt="ForgeDVTT" width="600" height="213"></a>
     <nav class="site-nav" aria-label="Main navigation">
       <div class="nav-dropdown">
         <button type="button" class="nav-dropdown-toggle" aria-haspopup="true" aria-expanded="false">
@@ -63,7 +64,7 @@
     <a class="btn-vtt-gold site-download" href="play/"><i class="fa-solid fa-dice-d20" aria-hidden="true"></i> Play Online</a>
   </header>
 
-  <main class="main-wrapper site-main">
+  <main id="main-content" class="main-wrapper site-main">
     <section class="page-intro" aria-labelledby="legal-title">
       <p class="eyebrow"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Compliance &amp; Licensing</p>
       <h1 id="legal-title">Legal Notices &amp; Open Game Content Attribution</h1>
@@ -202,15 +203,31 @@
     </div>
   </footer>
   <script>
+    function closeAllDropdowns(restoreFocus = false) {
+      document.querySelectorAll('.nav-dropdown').forEach(d => {
+        const wasOpen = d.classList.contains('is-open');
+        d.classList.remove('is-open', 'is-hovered');
+        const toggle = d.querySelector('.nav-dropdown-toggle');
+        if (toggle) {
+          toggle.setAttribute('aria-expanded', 'false');
+          if (restoreFocus && wasOpen && d.contains(document.activeElement)) {
+            toggle.focus();
+          }
+        }
+      });
+    }
     document.querySelectorAll('.nav-dropdown').forEach(dropdown => {
       let closeTimeout;
+      const toggle = dropdown.querySelector('.nav-dropdown-toggle');
       dropdown.addEventListener('mouseenter', () => {
         clearTimeout(closeTimeout);
         dropdown.classList.add('is-hovered');
+        if (toggle) toggle.setAttribute('aria-expanded', 'true');
       });
       dropdown.addEventListener('mouseleave', () => {
         closeTimeout = setTimeout(() => {
           dropdown.classList.remove('is-hovered');
+          if (toggle && !dropdown.classList.contains('is-open')) toggle.setAttribute('aria-expanded', 'false');
         }, 150);
       });
     });
@@ -219,12 +236,16 @@
         e.stopPropagation();
         const dropdown = btn.closest('.nav-dropdown');
         const wasOpen = dropdown.classList.contains('is-open');
-        document.querySelectorAll('.nav-dropdown').forEach(d => d.classList.remove('is-open'));
-        if (!wasOpen) dropdown.classList.add('is-open');
+        closeAllDropdowns(false);
+        if (!wasOpen) {
+          dropdown.classList.add('is-open');
+          btn.setAttribute('aria-expanded', 'true');
+        }
       });
     });
-    document.addEventListener('click', () => {
-      document.querySelectorAll('.nav-dropdown').forEach(d => d.classList.remove('is-open'));
+    document.addEventListener('click', () => closeAllDropdowns(false));
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeAllDropdowns(true);
     });
     const backToTopBtn = document.getElementById('site-back-to-top');
     if (backToTopBtn) {

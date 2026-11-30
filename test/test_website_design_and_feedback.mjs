@@ -173,7 +173,7 @@ test('Website Design & Feedback Page Verification Suite', async (t) => {
             const lines = content.split('\n');
             for (let i = 0; i < lines.length; i++) {
                 const line = lines[i];
-                if (line.includes('href="https://github.com/')) continue;
+                if (line.includes('github.com/lovemurgod/DnDForged')) continue;
                 assert.ok(
                     !/\bgithub\b/i.test(line),
                     `Page ${page} line ${i + 1} has visible mention of GitHub: "${line.trim()}"`

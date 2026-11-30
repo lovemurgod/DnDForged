@@ -6,17 +6,29 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https: wss:;">
   <title>ForgeDVTT — Session Prep &amp; Control Center</title>
+  <meta name="description" content="Prepare D&amp;D 5e campaigns, characters, and homebrew in your browser with ForgeDVTT Session Prep. Local storage with optional Chrome/Edge folder sync.">
+  <link rel="canonical" href="https://forgedvtt.com/prep/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="ForgeDVTT">
+  <meta property="og:title" content="ForgeDVTT — Session Prep &amp; Campaign Manager">
+  <meta property="og:description" content="Prepare D&amp;D 5e campaigns, characters, and homebrew in your browser with ForgeDVTT Session Prep. Local storage with optional Chrome/Edge folder sync.">
+  <meta property="og:url" content="https://forgedvtt.com/prep/">
+  <meta property="og:image" content="https://forgedvtt.com/img/social-preview.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="ForgeDVTT — Session Prep &amp; Campaign Manager">
+  <meta name="twitter:description" content="Prepare D&amp;D 5e campaigns, characters, and homebrew in your browser with ForgeDVTT Session Prep. Local storage with optional Chrome/Edge folder sync.">
+  <meta name="twitter:image" content="https://forgedvtt.com/img/social-preview.jpg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
     href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css?v=mx3b5vd6">
+  <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css?v=mx3efrco">
   <link rel="icon" type="image/x-icon" href="../favicon.ico">
   <link rel="icon" type="image/svg+xml" href="../favicon.svg">
   <link rel="icon" type="image/png" sizes="96x96" href="../favicon-96x96.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../apple-touch-icon.png">
-  <link rel="stylesheet" href="dashboard.css?v=mx3b5vd6">
+  <link rel="stylesheet" href="dashboard.css?v=mx3efrco">
 </head>
 
 <body>
@@ -205,7 +217,7 @@
             <details style="margin-top: 10px; padding: 8px 12px; background: rgba(0,0,0,0.2); border-radius: 6px; border: 1px solid var(--border-color);">
               <summary style="cursor: pointer; font-size: 12px; color: var(--text-dim); user-select: none;">⚙️ Optional Custom TURN / STUN Relay (for strict 4G/5G NATs)</summary>
               <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin-top: 10px;">
-                <input type="text" id="input-custom-turn-url" class="form-control" aria-label="Custom TURN or STUN server URL" placeholder="turn:turn.example.com:3478" style="font-size: 12px;" />
+                <input type="text" id="input-custom-turn-url" class="form-control" aria-label="Custom TURN or STUN server URL" placeholder="turns:your-turn-relay.example:5349 (example only)" style="font-size: 12px;" />
                 <input type="text" id="input-custom-turn-user" class="form-control" aria-label="TURN username" placeholder="TURN username (optional)" style="font-size: 12px;" />
                 <input type="password" id="input-custom-turn-pass" class="form-control" aria-label="TURN credential" placeholder="TURN credential (optional)" style="font-size: 12px;" />
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-save-ice-config">💾 Save ICE Config</button>
@@ -2459,15 +2471,15 @@
 
     <!-- Footer Status -->
     <footer class="footer-bar">
-      <span id="footer-edition-text">ForgeDVTT Desktop v1.5.0</span>
-      <span id="footer-transport-wrap">Cloudflare Tunnel: <span id="cf-avail-text">Bundled & Ready</span></span>
+      <span id="footer-edition-text">ForgeDVTT Web P2P v1.5.0</span>
+      <span id="footer-transport-wrap">P2P Mode: <span id="cf-avail-text">WebRTC + Browser Storage</span></span>
     </footer>
   </div>
 
   <script src="static-flag.js"></script>
-  <script src="static-storage-driver.js?v=mx3b5vd6"></script>
-  <script src="web-api-bridge.js?v=mx3b5vd6"></script>
-  <script type="module" src="dashboard.js?v=mx3b5vd6"></script>
+  <script src="static-storage-driver.js?v=mx3efrco"></script>
+  <script src="web-api-bridge.js?v=mx3efrco"></script>
+  <script type="module" src="dashboard.js?v=mx3efrco"></script>
 </body>
 
 </html>

@@ -26,7 +26,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
-    href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800;900&family=Inter:wght@400;500;600;700;800&family=Consolas&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800;900&family=Inter:wght@400;500;600;700;800&display=swap"
     rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
     integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw=="
@@ -75,8 +75,9 @@
   <div class="bg-tactical-grid" aria-hidden="true"></div>
   <div class="bg-ambient-lights" aria-hidden="true"></div>
 
+  <a class="skip-link sr-only" href="#main-content">Skip to main content</a>
   <header class="site-header">
-    <a class="site-brand" href="index.html" aria-label="ForgeDVTT home"><img src="img/TextLogo.png" alt="ForgeDVTT"></a>
+    <a class="site-brand" href="index.html" aria-label="ForgeDVTT home"><img src="img/TextLogo.png" alt="ForgeDVTT" width="600" height="213"></a>
     <nav class="site-nav" aria-label="Main navigation">
       <div class="nav-dropdown is-active">
         <button type="button" class="nav-dropdown-toggle" aria-haspopup="true" aria-expanded="false">
@@ -95,7 +96,7 @@
     <a class="btn-vtt-gold site-download" href="play/"><i class="fa-solid fa-dice-d20" aria-hidden="true"></i> Play Online</a>
   </header>
 
-  <main class="main-wrapper site-main">
+  <main id="main-content" class="main-wrapper site-main">
     <section class="page-intro" aria-labelledby="tv-title">
       <p class="eyebrow"><i class="fa-solid fa-tv" aria-hidden="true"></i> In-Person &amp; Hybrid Gaming</p>
       <h1 id="tv-title">Virtual Tabletop for TV Gaming Tables &amp; Digital Battlemats</h1>
@@ -167,14 +168,15 @@
       </div>
       <div style="color: #cbd5e1; font-size: 0.92rem; line-height: 1.7;">
         <ul style="padding-left: 20px; margin: 0 0 16px;">
-          <li><strong>Display Output:</strong> Connect your TV or projector as an extended desktop display (via HDMI, DisplayPort, or wireless casting). Drag the ForgeDVTT Presentation Window onto the screen and press <kbd>F11</kbd> for fullscreen mode.</li>
+          <li><strong>Open the Presentation Window:</strong> As the GM, open the right sidebar's <strong>Settings &amp; Preferences</strong> tab &rarr; <strong>Presentation Display</strong> accordion, and click <strong>Open Presentation Window</strong> (or click <strong>Copy TV Display URL</strong> to open it on a wireless TV or second device).</li>
+          <li><strong>Display Output:</strong> Connect your TV or projector as an extended desktop display (via HDMI, DisplayPort, or wireless casting). Drag the Presentation Window onto the screen and press <kbd>F11</kbd> for fullscreen mode. Use <strong>Mirror GM Camera</strong> and <strong>Push Current View to TV</strong> inside <strong>Presentation Display</strong> to control what the table sees.</li>
           <li><strong>Physical Miniatures:</strong> If using physical resin or metal minis on a horizontal TV, place a 1/8-inch sheet of clear acrylic or tempered glass over the screen to guard against scratches.</li>
           <li><strong>Grid Calibration:</strong> Adjust the grid zoom inside ForgeDVTT so one tactical 5-foot square measures exactly 1 inch (25.4 mm) on your physical screen surface.</li>
         </ul>
       </div>
       <div class="guide-callout" style="margin-top: 16px;">
-        <span><strong>Want step-by-step display controls?</strong><small>Check the Play Guide for hotkeys, camera syncing toggles, and token visibility settings.</small></span>
-        <a href="guide.html#guide-hud" class="text-link" style="white-space: nowrap;">Read Display Guide <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+        <span><strong>Want step-by-step display controls?</strong><small>Check the Play Guide for Presentation Display toggles, camera syncing, and multi-monitor settings.</small></span>
+        <a href="guide.html#guide-config-settings" class="text-link" style="white-space: nowrap;">Read Display Guide <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
       </div>
     </section>
 
@@ -187,7 +189,7 @@
       </details>
       <details>
         <summary>Does ForgeDVTT support 4K TV screens?</summary>
-        <p>Yes. The canvas engine supports modern high-DPI displays and renders 4K static and animated WebM battlemaps crisply without pixelation.</p>
+        <p>Yes. The canvas engine supports modern high-DPI displays and renders your imported static and animated WebM battlemaps (up to 4K) crisply without pixelation.</p>
       </details>
       <details>
         <summary>Can remote players join while I use the TV table for in-person players?</summary>
@@ -234,15 +236,31 @@
     </div>
   </footer>
   <script>
+    function closeAllDropdowns(restoreFocus = false) {
+      document.querySelectorAll('.nav-dropdown').forEach(d => {
+        const wasOpen = d.classList.contains('is-open');
+        d.classList.remove('is-open', 'is-hovered');
+        const toggle = d.querySelector('.nav-dropdown-toggle');
+        if (toggle) {
+          toggle.setAttribute('aria-expanded', 'false');
+          if (restoreFocus && wasOpen && d.contains(document.activeElement)) {
+            toggle.focus();
+          }
+        }
+      });
+    }
     document.querySelectorAll('.nav-dropdown').forEach(dropdown => {
       let closeTimeout;
+      const toggle = dropdown.querySelector('.nav-dropdown-toggle');
       dropdown.addEventListener('mouseenter', () => {
         clearTimeout(closeTimeout);
         dropdown.classList.add('is-hovered');
+        if (toggle) toggle.setAttribute('aria-expanded', 'true');
       });
       dropdown.addEventListener('mouseleave', () => {
         closeTimeout = setTimeout(() => {
           dropdown.classList.remove('is-hovered');
+          if (toggle && !dropdown.classList.contains('is-open')) toggle.setAttribute('aria-expanded', 'false');
         }, 150);
       });
     });
@@ -251,12 +269,16 @@
         e.stopPropagation();
         const dropdown = btn.closest('.nav-dropdown');
         const wasOpen = dropdown.classList.contains('is-open');
-        document.querySelectorAll('.nav-dropdown').forEach(d => d.classList.remove('is-open'));
-        if (!wasOpen) dropdown.classList.add('is-open');
+        closeAllDropdowns(false);
+        if (!wasOpen) {
+          dropdown.classList.add('is-open');
+          btn.setAttribute('aria-expanded', 'true');
+        }
       });
     });
-    document.addEventListener('click', () => {
-      document.querySelectorAll('.nav-dropdown').forEach(d => d.classList.remove('is-open'));
+    document.addEventListener('click', () => closeAllDropdowns(false));
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeAllDropdowns(true);
     });
     const backToTopBtn = document.getElementById('site-back-to-top');
     if (backToTopBtn) {

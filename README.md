@@ -12,14 +12,21 @@
 
 ## 🚀 Quickstart Guide
 
-### Option 1: Desktop App (Recommended for GMs)
-ForgeDVTT is packaged as a **single-download Windows desktop app**. No Node.js installation or terminal commands required!
+### Option 1: Desktop App (Recommended for Offline/LAN or Tunnel Hosting)
+ForgeDVTT is packaged as a **Windows 10/11 (64-bit) NSIS desktop installer**. No Node.js installation or terminal commands required!
 
-1. **Download & Run**: Get the latest `ForgeDVTT-Setup-1.5.0.exe` or portable binary from **[ForgeDVTT Releases](https://github.com/lovemurgod/DnDForged/releases)**.
-2. **Choose Subdomain**: Launch the app, enter your desired game subdomain slug (e.g. `mygame` or `tavern`), and click **🚀 Start Online Tunnel**.
+1. **Download & Verify (Current Release: v1.5.0)**: Get `ForgeDVTT-Setup-1.5.0.exe` from the official **[GitHub Release v1.5.0](https://github.com/lovemurgod/DnDForged/releases/tag/1.5.0)** or **[itch.io](https://cosmiclove92.itch.io/forgedvtt)**.
+   - The installer is **currently unsigned**, so Windows SmartScreen may show an *Unknown publisher* warning. Never disable SmartScreen or antivirus.
+   - Verify file integrity in PowerShell before running:
+     ```powershell
+     Get-FileHash .\ForgeDVTT-Setup-1.5.0.exe -Algorithm SHA256
+     # Expected: 4805C90F90343F7028E2F78AFBFF4CD2F2A548F4CCE033AB0933E53ABC2E0343
+     ```
+     *(A checksum verifies file integrity against the official release; it does not prove publisher identity or remove SmartScreen warnings.)*
+2. **Choose Subdomain (Optional)**: Launch the app, click **Start Server** for local/LAN play, or enter a subdomain slug and click **🚀 Start Online Tunnel** for remote players.
 3. **Play & Share**: 
    - Click **⚔️ Open VTT Window** to play directly inside the desktop app.
-   - Click **📋 Copy Link** to share your secure game URL (`https://<subdomain>.forgedvtt.com/vtt.html`) with your players.
+   - Click **📋 Copy Link** to share your active game URL with your players.
 
 ---
 
@@ -76,7 +83,7 @@ For hosting on a dedicated home server, Linux VM, or command-line environment:
 
 ## 🔒 Data & Privacy Architecture
 
-When you start ForgeDVTT, campaign data is stored locally in the `.dndforged-data/` directory:
+When you run ForgeDVTT, campaign data is stored locally in `.dndforged-data/` (by default under `%AppData%\ForgeDVTT\.dndforged-data` for the packaged Windows desktop app, or `.dndforged-data/` in the repository root for CLI/dev runs):
 - Active campaign states (`campaigns.json`)
 - Game chat logs (`chat-log.json`)
 - Custom uploaded battlemaps, tokens, and assets (`uploads/` & `assets/`)
@@ -99,7 +106,7 @@ npm run app
 ```
 
 ### Build Executables & Installers
-To build the Windows NSIS Installer (`dist/ForgeDVTT Setup 1.0.0.exe`) and Portable binary:
+To build the clean SRD Windows NSIS Installer (`dist-srd/ForgeDVTT-Setup-<version>.exe`):
 ```bash
 npm run dist
 ```

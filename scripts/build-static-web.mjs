@@ -117,6 +117,28 @@ function transformPlayHtml(html, { isSheet = false } = {}) {
         }
         return parts.join('\n');
     });
+    // Inject static web SEO / robots metadata
+    if (isSheet) {
+        if (!/name="robots"/i.test(out)) {
+            out = out.replace(/<\/title>/i, '</title>\n    <meta name="robots" content="noindex, nofollow">');
+        }
+    } else if (!/rel="canonical"/i.test(out)) {
+        const playSeo = [
+            '    <meta name="description" content="Play ForgeDVTT online in your browser with WebRTC P2P, dynamic lighting, portal mega-dungeons, and 3D dice. Zero account or install required.">',
+            '    <link rel="canonical" href="https://forgedvtt.com/play/">',
+            '    <meta property="og:type" content="website">',
+            '    <meta property="og:site_name" content="ForgeDVTT">',
+            '    <meta property="og:title" content="ForgeDVTT — Play Online (Browser P2P Virtual Tabletop)">',
+            '    <meta property="og:description" content="Play ForgeDVTT online in your browser with WebRTC P2P, dynamic lighting, portal mega-dungeons, and 3D dice. Zero account or install required.">',
+            '    <meta property="og:url" content="https://forgedvtt.com/play/">',
+            '    <meta property="og:image" content="https://forgedvtt.com/img/social-preview.jpg">',
+            '    <meta name="twitter:card" content="summary_large_image">',
+            '    <meta name="twitter:title" content="ForgeDVTT — Play Online (Browser P2P Virtual Tabletop)">',
+            '    <meta name="twitter:description" content="Play ForgeDVTT online in your browser with WebRTC P2P, dynamic lighting, portal mega-dungeons, and 3D dice. Zero account or install required.">',
+            '    <meta name="twitter:image" content="https://forgedvtt.com/img/social-preview.jpg">'
+        ].join('\n');
+        out = out.replace(/<\/title>/i, `</title>\n${playSeo}`);
+    }
     return out;
 }
 
@@ -166,6 +188,35 @@ if (fs.existsSync(prepIndex)) {
         '<script src="static-storage-driver.js"></script>',
         '<script src="static-flag.js"></script>\n  <script src="static-storage-driver.js"></script>'
     );
+    prepHtml = prepHtml.replace(
+        'placeholder="turn:turn.example.com:3478"',
+        'placeholder="turns:your-turn-relay.example:5349 (example only)"'
+    );
+    prepHtml = prepHtml.replace(
+        /(<span id="footer-edition-text">)ForgeDVTT Desktop (v[^<]+<\/span>)/,
+        '$1ForgeDVTT Web P2P $2'
+    );
+    prepHtml = prepHtml.replace(
+        '<span id="footer-transport-wrap">Cloudflare Tunnel: <span id="cf-avail-text">Bundled & Ready</span></span>',
+        '<span id="footer-transport-wrap">P2P Mode: <span id="cf-avail-text">WebRTC + Browser Storage</span></span>'
+    );
+    if (!/rel="canonical"/i.test(prepHtml)) {
+        const prepSeo = [
+            '  <meta name="description" content="Prepare D&amp;D 5e campaigns, characters, and homebrew in your browser with ForgeDVTT Session Prep. Local storage with optional Chrome/Edge folder sync.">',
+            '  <link rel="canonical" href="https://forgedvtt.com/prep/">',
+            '  <meta property="og:type" content="website">',
+            '  <meta property="og:site_name" content="ForgeDVTT">',
+            '  <meta property="og:title" content="ForgeDVTT — Session Prep &amp; Campaign Manager">',
+            '  <meta property="og:description" content="Prepare D&amp;D 5e campaigns, characters, and homebrew in your browser with ForgeDVTT Session Prep. Local storage with optional Chrome/Edge folder sync.">',
+            '  <meta property="og:url" content="https://forgedvtt.com/prep/">',
+            '  <meta property="og:image" content="https://forgedvtt.com/img/social-preview.jpg">',
+            '  <meta name="twitter:card" content="summary_large_image">',
+            '  <meta name="twitter:title" content="ForgeDVTT — Session Prep &amp; Campaign Manager">',
+            '  <meta name="twitter:description" content="Prepare D&amp;D 5e campaigns, characters, and homebrew in your browser with ForgeDVTT Session Prep. Local storage with optional Chrome/Edge folder sync.">',
+            '  <meta name="twitter:image" content="https://forgedvtt.com/img/social-preview.jpg">'
+        ].join('\n');
+        prepHtml = prepHtml.replace(/<\/title>/i, `</title>\n${prepSeo}`);
+    }
     if (!prepHtml.includes('static-flag.js')) {
         throw new Error('Failed to inject static-flag.js into docs/prep/index.html');
     }

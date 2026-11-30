@@ -26,7 +26,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
   <link
-    href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800;900&family=Inter:wght@400;500;600;700;800&family=Consolas&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800;900&family=Inter:wght@400;500;600;700;800&display=swap"
     rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
     integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw=="
@@ -43,8 +43,9 @@
   <div class="bg-tactical-grid" aria-hidden="true"></div>
   <div class="bg-ambient-lights" aria-hidden="true"></div>
 
+  <a class="skip-link sr-only" href="#main-content">Skip to main content</a>
   <header class="site-header">
-    <a class="site-brand" href="index.html" aria-label="ForgeDVTT home"><img src="img/TextLogo.png" alt="ForgeDVTT"></a>
+    <a class="site-brand" href="index.html" aria-label="ForgeDVTT home"><img src="img/TextLogo.png" alt="ForgeDVTT" width="600" height="213"></a>
     <nav class="site-nav" aria-label="Main navigation">
       <div class="nav-dropdown">
         <button type="button" class="nav-dropdown-toggle" aria-haspopup="true" aria-expanded="false">
@@ -68,7 +69,7 @@
       <a href="guide.html"><i class="fa-solid fa-dice-d20" aria-hidden="true"></i> Play Guide</a>
       <a href="app-guide.html" aria-current="page"><i class="fa-solid fa-sliders" aria-hidden="true"></i> App Guide</a>
     </nav>
-<main class="main-wrapper site-main">
+<main id="main-content" class="main-wrapper site-main">
     <div class="guide-header-box" style="margin-bottom: 25px;">
       <p class="eyebrow"><i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i> Game Master Operations</p>
       <h1 class="guide-page-title"><i class="fa-solid fa-server" aria-hidden="true"></i> Session Prep, Control Center &amp; Homebrew Studio</h1>
@@ -213,12 +214,12 @@
                 <span class="btn-inspector-action"><i class="fa-solid fa-bolt"></i> Browser P2P Host</span>
               </div>
               <div class="doc-feature-body">
-                <p>ForgeDVTT allows Game Masters to host multiplayer sessions directly from mobile Safari (iOS) or mobile Chrome (Android) via <a href="prep/">Session Prep</a> and <a href="play/">Play Online</a>. The phone acts as the authoritative WebRTC P2P host with zero desktop software required. To ensure a smooth, uninterrupted session, follow these platform guidelines:</p>
+                <p>ForgeDVTT allows Game Masters to host multiplayer sessions from Mobile Chrome (Pixel 7 emulation tested) or mobile Safari on iOS/iPadOS (experimental) via <a href="prep/">Session Prep</a> and <a href="play/">Play Online</a>. Browser P2P relies on public PeerJS signaling (<code>0.peerjs.com</code>) and public STUN servers, with no built-in TURN relay (restrictive networks may require a custom <code>turns:</code> relay or the Windows-only desktop app with Cloudflare Tunnel). To ensure a smooth session, follow these guidelines:</p>
                 <ul>
                   <li><i class="fa-solid fa-sun gold"></i> <strong>Keep the Screen Awake (Crucial):</strong> Mobile operating systems (iOS and Android) aggressively freeze background tabs and WebRTC connections when the device locks or when switching apps. If your screen locks, <strong>all connected player peers will freeze or disconnect</strong>. Before hosting, set <em>Auto-Lock</em> (iOS: <em>Settings &rarr; Display &amp; Brightness &rarr; Auto-Lock</em>) or <em>Screen Timeout</em> (Android: <em>Settings &rarr; Display &rarr; Screen timeout</em>) to &ldquo;Never&rdquo; or 30 minutes, and keep the ForgeDVTT browser tab in the foreground.</li>
-                  <li><i class="fa-solid fa-shield-halved blue"></i> <strong>Avoid Private / Incognito Browsing:</strong> In standard tabs, mobile browsers save your campaigns, character sheets, and bestiary tokens locally into <strong>IndexedDB</strong>. Private browsing wipes IndexedDB the moment the tab closes. Always use regular tabs, and use <strong>Export Campaign</strong> in Session Prep to keep <code>.json</code> backup files saved to your cloud drive (iCloud, Google Drive, OneDrive).</li>
+                  <li><i class="fa-solid fa-shield-halved blue"></i> <strong>Avoid Private / Incognito Browsing:</strong> Browser data is stored locally in <strong>IndexedDB</strong> and is not automatically backed up. Private/incognito browsing may not preserve IndexedDB reliably, and clearing site data can erase locally stored campaigns. Always use regular tabs, and use <strong>Export Campaign</strong> in Session Prep to save <code>.json</code> backup files.</li>
                   <li><i class="fa-solid fa-leaf" style="color: #4ade80;"></i> <strong>Enable Battery / Eco Mode:</strong> Running multiplayer WebRTC data channels while rendering tactical canvas maps and 3D dice uses notable battery power. Tap <strong>More (☰) &rarr; Battery / Eco Mode</strong> in the VTT bottom menu to disable heavy WebGL atmospheric particle effects and 3D dice simulations, keeping your phone cool throughout the game.</li>
-                  <li><i class="fa-solid fa-gamepad" style="color: #a855f7;"></i> <strong>Touch GM Ergonomics:</strong> The mobile tabletop interface features a dedicated GM 5-tab bottom navigation bar (<code>Map</code>, <code>Chat/Dice</code>, <code>Combat</code>, <code>Bestiary</code>, <code>More</code>), a floating initiative turn-advancement pill, and a <em>Tap-to-Place</em> monster spawning system. While live combat, attack rolls, and token movement are seamless on a phone, heavy world-building tasks (drawing polygon walls, dynamic lighting lines, and fog polygons) are fastest with a mouse on desktop or an iPad/tablet.</li>
+                  <li><i class="fa-solid fa-gamepad" style="color: #a855f7;"></i> <strong>Touch GM Ergonomics:</strong> The mobile tabletop interface features a dedicated GM 5-tab bottom navigation bar (<code>Map</code>, <code>Chat/Dice</code>, <code>Combat</code>, <code>Bestiary</code>, <code>More</code>), a floating initiative turn-advancement pill, and a <em>Tap-to-Place</em> monster spawning system. While live combat, attack rolls, and token movement work on mobile, heavy world-building tasks (drawing polygon walls, dynamic lighting lines, and fog polygons) are fastest with a mouse on desktop (iPad/tablet support is experimental).</li>
                 </ul>
               </div>
             </div>
@@ -275,8 +276,7 @@
           <div class="manual-subgrid">
             <div class="manual-subcard">
               <h3 class=""><i class="fa-solid fa-hard-drive"></i> The <code>.dndforged-data</code> Folder</h3>
-              <p>ForgeDVTT stores all user content in the <code>.dndforged-data</code> directory located inside your
-                application folder or user profile:</p>
+              <p>On Windows, the desktop app stores all user content by default in <code>%AppData%\ForgeDVTT\.dndforged-data</code> (and settings in <code>%AppData%\ForgeDVTT\forge-config.json</code>), unless you select a custom data folder:</p>
               <ul>
                 <li><code>campaigns.json</code> — Contains all scenes, tactical grids, placed tokens, fog-of-war states,
                   and character sheets.</li>
@@ -305,6 +305,7 @@
                 <li><strong>Migrating to a New PC:</strong> Install ForgeDVTT on the new computer, copy your
                   <code>.dndforged-data</code> directory over, and launch the app. All campaigns restore instantly.
                 </li>
+                <li><strong>Before Updating or Uninstalling:</strong> Always back up your <code>.dndforged-data</code> folder first. See <a href="getting-started.html#updates-uninstall">Updating &amp; Uninstalling</a> for manual update steps and full data-removal instructions.</li>
               </ul>
             </div>
           </div>
@@ -691,15 +692,31 @@
   </footer>
 
   <script>
+    function closeAllDropdowns(restoreFocus = false) {
+      document.querySelectorAll('.nav-dropdown').forEach(d => {
+        const wasOpen = d.classList.contains('is-open');
+        d.classList.remove('is-open', 'is-hovered');
+        const toggle = d.querySelector('.nav-dropdown-toggle');
+        if (toggle) {
+          toggle.setAttribute('aria-expanded', 'false');
+          if (restoreFocus && wasOpen && d.contains(document.activeElement)) {
+            toggle.focus();
+          }
+        }
+      });
+    }
     document.querySelectorAll('.nav-dropdown').forEach(dropdown => {
       let closeTimeout;
+      const toggle = dropdown.querySelector('.nav-dropdown-toggle');
       dropdown.addEventListener('mouseenter', () => {
         clearTimeout(closeTimeout);
         dropdown.classList.add('is-hovered');
+        if (toggle) toggle.setAttribute('aria-expanded', 'true');
       });
       dropdown.addEventListener('mouseleave', () => {
         closeTimeout = setTimeout(() => {
           dropdown.classList.remove('is-hovered');
+          if (toggle && !dropdown.classList.contains('is-open')) toggle.setAttribute('aria-expanded', 'false');
         }, 150);
       });
     });
@@ -708,12 +725,16 @@
         e.stopPropagation();
         const dropdown = btn.closest('.nav-dropdown');
         const wasOpen = dropdown.classList.contains('is-open');
-        document.querySelectorAll('.nav-dropdown').forEach(d => d.classList.remove('is-open'));
-        if (!wasOpen) dropdown.classList.add('is-open');
+        closeAllDropdowns(false);
+        if (!wasOpen) {
+          dropdown.classList.add('is-open');
+          btn.setAttribute('aria-expanded', 'true');
+        }
       });
     });
-    document.addEventListener('click', () => {
-      document.querySelectorAll('.nav-dropdown').forEach(d => d.classList.remove('is-open'));
+    document.addEventListener('click', () => closeAllDropdowns(false));
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeAllDropdowns(true);
     });
     const searchInput = document.getElementById('manual-search-input');
     const searchClearBtn = document.getElementById('manual-search-clear');

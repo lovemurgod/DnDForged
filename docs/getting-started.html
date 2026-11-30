@@ -26,7 +26,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
-    href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800;900&family=Inter:wght@400;500;600;700;800&family=Consolas&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800;900&family=Inter:wght@400;500;600;700;800&display=swap"
     rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
     integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw=="
@@ -83,8 +83,9 @@
   <div class="bg-tactical-grid" aria-hidden="true"></div>
   <div class="bg-ambient-lights" aria-hidden="true"></div>
 
+  <a class="skip-link sr-only" href="#main-content">Skip to main content</a>
   <header class="site-header">
-    <a class="site-brand" href="index.html" aria-label="ForgeDVTT home"><img src="img/TextLogo.png" alt="ForgeDVTT"></a>
+    <a class="site-brand" href="index.html" aria-label="ForgeDVTT home"><img src="img/TextLogo.png" alt="ForgeDVTT" width="600" height="213"></a>
     <nav class="site-nav" aria-label="Main navigation">
       <div class="nav-dropdown">
         <button type="button" class="nav-dropdown-toggle" aria-haspopup="true" aria-expanded="false">
@@ -107,7 +108,7 @@
       <a href="guide.html"><i class="fa-solid fa-dice-d20" aria-hidden="true"></i> Play Guide</a>
       <a href="app-guide.html"><i class="fa-solid fa-sliders" aria-hidden="true"></i> App Guide</a>
     </nav>
-<main class="main-wrapper site-main">
+<main id="main-content" class="main-wrapper site-main">
     <section class="page-intro" aria-labelledby="start-title">
       <p class="eyebrow">Your first game</p>
       <h1 id="start-title">Let’s get your table ready.</h1>
@@ -123,26 +124,30 @@
           <li><span class="setup-number">1</span>
             <div>
               <h3>Prep your campaign in <a href="prep/">Session Prep</a></h3>
-              <p>Open <a href="prep/">Session Prep</a> in Chrome, Edge, Firefox, or Safari to create a campaign, build
-                characters, or import maps and homebrew. Your data saves locally in your browser (or directly to a local
-                folder in Chrome/Edge).</p>
+              <p>Open <a href="prep/">Session Prep</a> in Desktop Chrome or Mobile Chrome (Pixel 7 emulation tested), Desktop Edge (expected to work), or another browser (experimental) to create a campaign, build characters, or import maps and homebrew. Browser data is stored locally (or in a local folder in Chrome/Edge) and is not automatically backed up&mdash;clearing site data or using private/incognito tabs can erase local data, so export JSON backups regularly.</p>
             </div>
           </li>
           <li><span class="setup-number">2</span>
             <div>
               <h3>Launch your P2P table</h3>
               <p>Click <strong>Open Table in Browser</strong> from Session Prep (or open <a href="play/">Play Online</a>
-                and select <strong>Host Game (GM)</strong>) to start a live Direct P2P room with a unique Room Code.</p>
+                and select <strong>Host Game (GM)</strong>) to start a live WebRTC P2P room with a unique Room Code.</p>
             </div>
           </li>
           <li><span class="setup-number">3</span>
             <div>
               <h3>Copy and share your invite link</h3>
-              <p>Click <strong>Copy Invite Link</strong> and send it to your party. Players open it in any browser and
-                join straight into your tabletop with zero installs or accounts.</p>
+              <p>Click <strong>Copy Invite Link</strong> and send it to your party. Players open it in a supported browser (tested on Desktop Chrome &amp; Mobile Chrome via Pixel 7 emulation; expected on Desktop Edge; Firefox, Safari &amp; iOS/iPadOS are experimental) with zero installs or accounts.</p>
             </div>
           </li>
         </ol>
+
+        <div class="download-smartscreen-card" id="p2p-networking" style="margin-top: 1.25rem;">
+          <i class="fa-solid fa-network-wired" aria-hidden="true"></i>
+          <div>
+            <strong>How Browser P2P Networking Works:</strong> Browser multiplayer uses WebRTC peer-to-peer connections assisted by the public PeerJS signaling broker (<code>0.peerjs.com</code>) and public STUN servers (Google and Cloudflare) to establish connections. Direct connections may fail on restrictive NATs or mobile/corporate firewalls. The browser version does not include a built-in TURN relay&mdash;restrictive networks may require configuring your own <code>turns:</code> TURN relay in <a href="prep/">Session Prep</a>, or hosting with Cloudflare Tunnel in the Windows-only desktop app.
+          </div>
+        </div>
 
         <!-- Mobile Hosting Callout Card -->
         <div class="mobile-hosting-card" id="mobile-hosting-tips" style="margin-top: 1.5rem; background: rgba(245, 158, 11, 0.05); border: 1px solid rgba(245, 158, 11, 0.35); border-radius: 12px; padding: 1.25rem 1.5rem; box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);">
@@ -150,7 +155,7 @@
             <span style="font-size: 1.4rem; color: #f59e0b;"><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i></span>
             <h3 style="margin: 0; font-size: 1.15rem; font-family: Cinzel, serif; color: #fef08a; letter-spacing: 0.5px;">Hosting from a Phone or Tablet? 3 Crucial Tips</h3>
           </div>
-          <p style="margin: 0 0 1rem 0; font-size: 0.9rem; color: #cbd5e1; line-height: 1.5;">You can host directly from mobile Safari or Chrome with zero desktop downloads. Because mobile operating systems aggressively suspend background tasks to save power, keep these three rules in mind:</p>
+          <p style="margin: 0 0 1rem 0; font-size: 0.9rem; color: #cbd5e1; line-height: 1.5;">You can host from Mobile Chrome (Pixel 7 emulation tested) or mobile Safari on iOS/iPadOS (experimental) with zero desktop downloads. Because mobile operating systems aggressively suspend background tasks to save power, keep these three rules in mind:</p>
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1rem; margin-bottom: 1rem;">
             <div style="background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 0.85rem;">
               <div style="font-weight: 700; color: #f59e0b; margin-bottom: 0.35rem; display: flex; align-items: center; gap: 6px;">
@@ -162,7 +167,7 @@
               <div style="font-weight: 700; color: #38bdf8; margin-bottom: 0.35rem; display: flex; align-items: center; gap: 6px;">
                 <i class="fa-solid fa-shield-halved" aria-hidden="true"></i> 2. Avoid Private Tabs
               </div>
-              <p style="margin: 0; font-size: 0.82rem; color: #94a3b8; line-height: 1.45;">Private/Incognito mode wipes local IndexedDB campaign storage when closed. Use regular tabs, and tap <em>Export Campaign</em> in Session Prep to save quick JSON backups to iCloud or Google Drive.</p>
+              <p style="margin: 0; font-size: 0.82rem; color: #94a3b8; line-height: 1.45;">Browser data is stored locally and is not automatically backed up. Private/Incognito tabs may not preserve IndexedDB data reliably, and clearing site data can erase local campaigns. Use regular tabs and tap <em>Export Campaign</em> in Session Prep to save JSON backups.</p>
             </div>
             <div style="background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 0.85rem;">
               <div style="font-weight: 700; color: #4ade80; margin-bottom: 0.35rem; display: flex; align-items: center; gap: 6px;">
@@ -172,7 +177,7 @@
             </div>
           </div>
           <div style="font-size: 0.82rem; color: #94a3b8; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 0.65rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
-            <span><i class="fa-solid fa-circle-info" style="color: #f59e0b; margin-right: 4px;" aria-hidden="true"></i> <strong>GM Workflow:</strong> Mobile is great for running live combat, rolling attacks, and moving tokens with tap-to-place. Detailed map &amp; wall setup is easiest on desktop or iPad.</span>
+            <span><i class="fa-solid fa-circle-info" style="color: #f59e0b; margin-right: 4px;" aria-hidden="true"></i> <strong>GM Workflow:</strong> Mobile is great for running live combat, rolling attacks, and moving tokens with tap-to-place. Detailed map &amp; wall setup is easiest on desktop (iPad/tablet is experimental).</span>
             <a href="app-guide.html#app-mobile-hosting" style="color: #f59e0b; text-decoration: none; font-weight: 600;">Full Mobile Guide <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
           </div>
         </div>
@@ -192,39 +197,38 @@
         <ol class="setup-steps">
           <li><span class="setup-number">1</span>
             <div>
-              <h3>Download and open ForgeDVTT</h3>
-              <p>Download the Windows installer and follow the prompts. Open ForgeDVTT when installation finishes.</p>
+              <h3>Download, verify, and install ForgeDVTT v1.5.0</h3>
+              <p>Download the Windows 10/11 (64-bit) NSIS installer (<code>ForgeDVTT-Setup-1.5.0.exe</code>) from one of our two official channels: <a href="https://github.com/lovemurgod/DnDForged/releases/tag/1.5.0" target="_blank" rel="noopener noreferrer">GitHub Releases (current release: v1.5.0)</a> or <a href="https://cosmiclove92.itch.io/forgedvtt" target="_blank" rel="noopener noreferrer">itch.io</a>. Node.js and <code>cloudflared</code> are bundled—no separate runtime install is needed. The setup wizard lets you choose an install folder and optionally create Desktop and Start Menu shortcuts.</p>
               <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 8px;">
                 <a class="inline-download"
                   href="https://github.com/lovemurgod/DnDForged/releases/download/1.5.0/ForgeDVTT-Setup-1.5.0.exe"><i
-                    class="fa-solid fa-download" aria-hidden="true"></i> Download Windows Installer</a>
+                    class="fa-solid fa-download" aria-hidden="true"></i> Download v1.5.0 Installer (Windows x64)</a>
                 <a class="inline-download"
                   style="background: rgba(250, 92, 92, 0.15); border-color: rgba(250, 92, 92, 0.4); color: #ff8080;"
                   href="https://cosmiclove92.itch.io/forgedvtt" target="_blank" rel="noopener noreferrer"><i
                     class="fa-brands fa-itch-io" aria-hidden="true"></i> Get on itch.io</a>
               </div>
-              <div class="download-smartscreen-card">
+              <div class="download-smartscreen-card" id="verify-download">
                 <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
                 <div>
-                  <strong>First time on Windows?</strong> If prompted by Windows SmartScreen, click <kbd>More info</kbd>
-                  and select <kbd>Run anyway</kbd>. Downloads are verified directly from our official release, or
-                  install safely via itch.io.
+                  <strong>Unsigned Installer &amp; Windows SmartScreen:</strong> <code>ForgeDVTT-Setup-1.5.0.exe</code> is <strong>currently unsigned</strong>, so Windows SmartScreen may display an <em>&ldquo;Unknown publisher&rdquo;</em> warning. Never disable SmartScreen or antivirus. Before running the installer, confirm the download came from <code>github.com/lovemurgod/DnDForged/releases</code> or <code>cosmiclove92.itch.io/forgedvtt</code> and verify its SHA-256 checksum in PowerShell:
+                  <pre style="margin: 8px 0; padding: 8px 10px; background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.12); border-radius: 6px; overflow-x: auto; font-size: 0.78rem; color: #e2e8f0;"><code>Get-FileHash .\ForgeDVTT-Setup-1.5.0.exe -Algorithm SHA256</code></pre>
+                  <span style="display: block; font-size: 0.82rem; color: #cbd5e1; margin-bottom: 4px;">Expected <code>v1.5.0</code> SHA-256 (<a href="SHA256SUMS.txt" style="color: #7dd3fc;">SHA256SUMS.txt</a>): <code style="word-break: break-all;">4805C90F90343F7028E2F78AFBFF4CD2F2A548F4CCE033AB0933E53ABC2E0343</code></span>
+                  <span style="display: block; font-size: 0.8rem; color: #94a3b8;">Note: A matching SHA-256 checksum verifies file integrity against the official release—it does not prove publisher identity or remove SmartScreen warnings. Once verified, you can click <kbd>More info</kbd> &rarr; <kbd>Run anyway</kbd> if you trust the source.</span>
                 </div>
               </div>
             </div>
           </li>
           <li><span class="setup-number">2</span>
             <div>
-              <h3>Start your local server</h3>
-              <p>In the app’s Hosting &amp; Server tab, click <strong>Start Server</strong>. The server indicator will
-                turn green once the local tabletop host is running on your machine.</p>
+              <h3>First launch &amp; start your local server</h3>
+              <p>On first launch, Windows Firewall may prompt you to allow network access—allow ForgeDVTT on <strong>Private Networks</strong> if hosting on a local LAN. In the app’s Hosting &amp; Server tab, click <strong>Start Server</strong> (runs locally on loopback port <code>5050</code>). For offline or local LAN tables, you do not need an internet connection or tunnel.</p>
             </div>
           </li>
           <li><span class="setup-number">3</span>
             <div>
-              <h3>Start your online player tunnel</h3>
-              <p>Click <strong>Start Online Tunnel</strong> (leave the token blank for recommended quick setup). Wait a
-                few moments for your secure player link to generate.</p>
+              <h3>Optional: Start an online Cloudflare Tunnel</h3>
+              <p>If remote players need to join your desktop host over the internet, click <strong>Start Online Tunnel</strong> (leave the token blank for a temporary Quick Tunnel). For offline or in-person LAN tables, skip this step.</p>
             </div>
           </li>
           <li><span class="setup-number">4</span>
@@ -257,16 +261,44 @@
       <div>
         <p class="eyebrow">For players</p>
         <h2 id="players-title">Your Game Master sends the link.</h2>
-        <p>Open it in Chrome, Edge, Firefox, or Safari on your computer, tablet, or phone. You don’t need to install
+        <p>Open it in Desktop Chrome or Mobile Chrome (Pixel 7 emulation tested), Desktop Edge (expected to work), or Firefox, Safari, iOS/iPadOS, macOS/Linux, or Chromebook (experimental). You don’t need to install
           ForgeDVTT or create a website account. Enter your Player Name, choose the Player role, and click <strong>Enter
           Tabletop</strong>.
           Once inside the table, open your character sheet from the side panel or click your assigned token. (On phones
           and tablets, you can optionally tap <em>Add to Home Screen</em> for a borderless fullscreen experience).</p>
       </div>
     </section>
+    <section class="troubleshooting" id="updates-uninstall" aria-labelledby="updates-title" style="margin-bottom: 2rem;">
+      <p class="eyebrow">Desktop Maintenance &amp; Data Safety</p>
+      <h2 id="updates-title">Updating, Uninstalling &amp; Backing Up Data.</h2>
+      <details open>
+        <summary>Where is my Windows desktop campaign data stored?</summary>
+        <p>By default, the Windows desktop app stores campaign data in <code>%AppData%\ForgeDVTT\.dndforged-data</code> and app settings in <code>%AppData%\ForgeDVTT\forge-config.json</code> (unless you chose a custom data folder). Click <strong>Open Data Folder</strong> in the GM Dashboard to open and back up your folder before making system changes.</p>
+      </details>
+      <details>
+        <summary>How do I update ForgeDVTT on Windows?</summary>
+        <p>ForgeDVTT does not have an automatic updater. To update: (1) back up your <code>.dndforged-data</code> folder (and/or export campaign JSON files), (2) close ForgeDVTT completely (including the system tray icon), and (3) download and run the new official <code>ForgeDVTT-Setup-*.exe</code> from <a href="https://github.com/lovemurgod/DnDForged/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a> or <a href="https://cosmiclove92.itch.io/forgedvtt" target="_blank" rel="noopener noreferrer">itch.io</a>. Always back up first—in-place upgrade data preservation has not been formally verified across all Windows configurations.</p>
+      </details>
+      <details>
+        <summary>How do I uninstall ForgeDVTT (and optionally remove leftover data)?</summary>
+        <p>Back up your <code>.dndforged-data</code> folder first if you want to keep your campaigns. Then open Windows <strong>Settings &rarr; Apps &rarr; Installed apps</strong>, select <strong>ForgeDVTT</strong>, and click <strong>Uninstall</strong>. If you explicitly want a complete removal of leftover campaign data and configuration after uninstalling, manually delete <code>%AppData%\ForgeDVTT\</code> (and any custom data folder you configured).</p>
+      </details>
+    </section>
     <section class="troubleshooting" aria-labelledby="trouble-title">
       <p class="eyebrow">If something gets stuck</p>
       <h2 id="trouble-title">A few quick things to check.</h2>
+      <details>
+        <summary>Windows SmartScreen or antivirus warns about the installer.</summary>
+        <p>Because <code>ForgeDVTT-Setup-1.5.0.exe</code> is currently unsigned, SmartScreen may show an <em>Unknown publisher</em> warning. Do not disable Windows security features. Verify the download URL is official and check the SHA-256 hash in <a href="#verify-download">Step 1</a> before choosing <strong>More info &rarr; Run anyway</strong>.</p>
+      </details>
+      <details>
+        <summary>The app won’t launch or port 5050 is already in use.</summary>
+        <p>Close any duplicate ForgeDVTT window or system tray icon and relaunch. The local server defaults to <code>127.0.0.1:5050</code>; if another application uses port <code>5050</code>, change the port or enable auto-port in the Control Center.</p>
+      </details>
+      <details>
+        <summary>Windows Firewall prompts when starting the server.</summary>
+        <p>Allow ForgeDVTT on <strong>Private Networks</strong> if players connect over your local Wi-Fi/LAN. Cloudflare Tunnels use outbound HTTPS and do not require opening incoming router ports.</p>
+      </details>
       <details>
         <summary>The game link isn’t appearing.</summary>
         <p>Check that the local server is running, then try <strong>Start Online Tunnel</strong> again. Wait for the app
@@ -282,6 +314,10 @@
         <p>A no-token Quick Tunnel uses a temporary link. Copy the new link shown in the app and send it to your
           players. If you need a stable address, see the optional Cloudflare setup in the Guide.</p>
       </details>
+      <details>
+        <summary>How do I recover a campaign after a crash or power loss?</summary>
+        <p>Open your <code>.dndforged-data</code> folder (via <strong>Open Data Folder</strong> in the GM Dashboard or <code>%AppData%\ForgeDVTT\.dndforged-data</code>) and check <code>campaigns.json.bak</code>—the rolling backup written when the server starts or saves.</p>
+      </details>
       <p class="troubleshooting-guide">Need more help? <a href="guide.html#guide-hosting-setup">Read Cloudflare hosting
           help</a> or <a href="guide.html">search the Guide</a>.</p>
     </section>
@@ -289,8 +325,7 @@
       <div class="section-intro">
         <p class="eyebrow"><i class="fa-solid fa-microchip" aria-hidden="true"></i> Performance &amp; Hardware</p>
         <h2 id="requirements-heading">System Requirements</h2>
-        <p>ForgeDVTT runs directly in any modern web browser for both GMs and players. The optional Offline Desktop App
-          runs on Windows 10/11 for local LAN tables and dedicated hosting.</p>
+        <p>ForgeDVTT is tested on Desktop Chrome, Mobile Chrome (Pixel 7 emulation), and the Windows-only Offline Desktop App (Windows 10/11), and is expected to work on Desktop Edge. Firefox, Safari, iOS/iPadOS, macOS/Linux browsers, and Chromebook are experimental.</p>
       </div>
 
       <!-- Quick Summary Cards -->
@@ -298,17 +333,15 @@
         <div class="req-summary-card gm-summary">
           <div class="req-summary-icon"><i class="fa-solid fa-desktop" aria-hidden="true"></i></div>
           <div class="req-summary-content">
-            <h4>Game Master (Browser P2P or Offline Windows App)</h4>
-            <p>Host online in any modern browser, or use Windows 10/11 (64-bit, 4 GB+ RAM) for offline LAN play and
-              dedicated local SSD storage.</p>
+            <h4>Game Master (Browser P2P or Windows-Only Offline App)</h4>
+            <p>Host online in Desktop Chrome or Mobile Chrome (Pixel 7 emulation tested), Desktop Edge (expected), or experimental browsers; or use the Windows 10/11 desktop app (64-bit, 4 GB+ RAM) for offline LAN play and Cloudflare Tunnels.</p>
           </div>
         </div>
         <div class="req-summary-card player-summary">
           <div class="req-summary-icon"><i class="fa-solid fa-globe" aria-hidden="true"></i></div>
           <div class="req-summary-content">
             <h4>Players (Web Browser)</h4>
-            <p>Any modern browser on PC, Mac, Linux, iPad, Android, or Chromebook. <strong>Zero installation</strong>
-              required to join.</p>
+            <p>Tested on Desktop Chrome and Mobile Chrome (Pixel 7 emulation); expected to work on Desktop Edge; Firefox, Safari, iOS/iPadOS, macOS/Linux browsers, and Chromebook are experimental. <strong>Zero installation</strong> required to join.</p>
           </div>
         </div>
       </div>
@@ -395,7 +428,7 @@
             <h3 class="req-tier-title">
               <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> High Feature Use: Cinematic Immersion
             </h3>
-            <p class="req-tier-desc">4K animated video battlemaps, real-time line-of-sight &amp; darkness, multi-layer
+            <p class="req-tier-desc">Imported animated WebM/MP4 video battlemaps (up to 4K, bandwidth permitting), real-time line-of-sight &amp; darkness, multi-layer
               weather particles, and 3D physics dice.</p>
           </div>
           <span class="manual-section-badge"
@@ -416,13 +449,13 @@
             <tbody>
               <tr>
                 <td><strong>Operating System</strong></td>
-                <td>Windows 10 or 11 (64-bit)</td>
-                <td>Windows, macOS, Linux, iPadOS, Android</td>
+                <td>Windows 10 or 11 (64-bit) for desktop app; Desktop Chrome &amp; Mobile Chrome (Pixel 7 emulation tested), Desktop Edge (expected); macOS/Linux/iOS/iPadOS experimental</td>
+                <td>Tested: Desktop Chrome &amp; Mobile Chrome (Pixel 7 emulation); Expected: Desktop Edge; Experimental: Firefox, Safari, macOS, Linux, iOS/iPadOS, Chromebook</td>
               </tr>
               <tr>
                 <td><strong>Processor (CPU)</strong></td>
                 <td>Quad-Core 3.0+ GHz (Intel Core i5 / AMD Ryzen 5 or newer)</td>
-                <td>Quad-Core desktop CPU or modern tablet (iPad Air/Pro, Galaxy Tab)</td>
+                <td>Quad-Core desktop CPU or modern mobile device (tablet support experimental)</td>
               </tr>
               <tr>
                 <td><strong>Memory (RAM)</strong></td>
@@ -494,15 +527,31 @@
     </div>
   </footer>
   <script>
+    function closeAllDropdowns(restoreFocus = false) {
+      document.querySelectorAll('.nav-dropdown').forEach(d => {
+        const wasOpen = d.classList.contains('is-open');
+        d.classList.remove('is-open', 'is-hovered');
+        const toggle = d.querySelector('.nav-dropdown-toggle');
+        if (toggle) {
+          toggle.setAttribute('aria-expanded', 'false');
+          if (restoreFocus && wasOpen && d.contains(document.activeElement)) {
+            toggle.focus();
+          }
+        }
+      });
+    }
     document.querySelectorAll('.nav-dropdown').forEach(dropdown => {
       let closeTimeout;
+      const toggle = dropdown.querySelector('.nav-dropdown-toggle');
       dropdown.addEventListener('mouseenter', () => {
         clearTimeout(closeTimeout);
         dropdown.classList.add('is-hovered');
+        if (toggle) toggle.setAttribute('aria-expanded', 'true');
       });
       dropdown.addEventListener('mouseleave', () => {
         closeTimeout = setTimeout(() => {
           dropdown.classList.remove('is-hovered');
+          if (toggle && !dropdown.classList.contains('is-open')) toggle.setAttribute('aria-expanded', 'false');
         }, 150);
       });
     });
@@ -511,12 +560,16 @@
         e.stopPropagation();
         const dropdown = btn.closest('.nav-dropdown');
         const wasOpen = dropdown.classList.contains('is-open');
-        document.querySelectorAll('.nav-dropdown').forEach(d => d.classList.remove('is-open'));
-        if (!wasOpen) dropdown.classList.add('is-open');
+        closeAllDropdowns(false);
+        if (!wasOpen) {
+          dropdown.classList.add('is-open');
+          btn.setAttribute('aria-expanded', 'true');
+        }
       });
     });
-    document.addEventListener('click', () => {
-      document.querySelectorAll('.nav-dropdown').forEach(d => d.classList.remove('is-open'));
+    document.addEventListener('click', () => closeAllDropdowns(false));
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeAllDropdowns(true);
     });
     document.querySelectorAll('.req-tab-btn').forEach(btn => {
       btn.addEventListener('click', () => {
