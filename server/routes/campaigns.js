@@ -12,6 +12,7 @@ import {
     extractSubdomain,
     getOrCreateCampaign,
     isAuthorizedGmOrSecret,
+    loadSourcesConfig,
     sanitizeImportedObject,
     saveCampaigns,
     saveChat,
@@ -20,6 +21,7 @@ import {
 import {
     atomicWriteFileSync,
     createCampaignTemplate,
+    isValidAssetPath,
     RESERVED_OBJECT_KEYS,
     validateZipArchiveEntries
 } from '../../utils.js';
@@ -274,14 +276,20 @@ campaignsRouter.post('/campaigns/import', verifyGmOrSecret, maybeMultipartZip, (
         return res.status(400).json({ error: 'Invalid campaign data for import' });
     }
 
-    let campId = campaign.id;
-    if (!campId || RESERVED_OBJECT_KEYS.has(campId) || campaigns[campId]) {
+    let campId = typeof campaign.id === 'string' ? campaign.id.trim() : '';
+    const isSafeCampId = /^[a-zA-Z0-9_-]+$/.test(campId);
+    if (!campId || !isSafeCampId || RESERVED_OBJECT_KEYS.has(campId) || campaigns[campId]) {
         campId = (campaign.name || 'imported').toLowerCase().replace(/[^a-z0-9]/gi, '_') + '_' + Date.now();
     }
 
     if (stagedUploadsDir) {
         try {
-            copyUploadsSafely(stagedUploadsDir, path.join(DATA_DIR, 'campaigns', campId, 'uploads'));
+            const campaignsRoot = path.resolve(DATA_DIR, 'campaigns');
+            const targetUploadsDir = path.resolve(campaignsRoot, campId, 'uploads');
+            if (!isValidAssetPath(targetUploadsDir, campaignsRoot)) {
+                return res.status(400).json({ error: 'Invalid campaign upload destination' });
+            }
+            copyUploadsSafely(stagedUploadsDir, targetUploadsDir);
         } finally {
             fs.rmSync(stagedUploadsDir, { recursive: true, force: true });
         }
@@ -752,6 +760,7 @@ campaignsRouter.post('/server/restore', verifyGmOrSecret, (req, res) => {
                 path.join(DATA_DIR, 'sources-config.json'),
                 JSON.stringify(sanitizeImportedObject(raw.sourcesConfig), null, 2)
             );
+            loadSourcesConfig(true);
         } catch (_) {}
     }
 
@@ -765,6 +774,16 @@ campaignsRouter.post('/server/restore', verifyGmOrSecret, (req, res) => {
 });
 
 // Generic asset upload for web /prep (tokens, portraits, icons)
+const ALLOWED_PREP_ASSET_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.webm', '.mp4', '.svg']);
+const ALLOWED_PREP_ASSET_MIMES = new Set([
+    'image/png',
+    'image/jpeg',
+    'image/webp',
+    'image/gif',
+    'video/webm',
+    'video/mp4',
+    'image/svg+xml'
+]);
 const prepAssetUpload = multer({
     storage: multer.diskStorage({
         destination: (_req, _file, cb) => {
@@ -772,7 +791,7 @@ const prepAssetUpload = multer({
             cb(null, UPLOADS_DIR);
         },
         filename: (_req, file, cb) => {
-            const ext = path.extname(file.originalname) || '.png';
+            const ext = path.extname(file.originalname).toLowerCase() || '.png';
             const base = path
                 .basename(file.originalname, ext)
                 .replace(/[^a-z0-9]/gi, '_')
@@ -780,7 +799,17 @@ const prepAssetUpload = multer({
             cb(null, `${base}-${Date.now()}${ext}`);
         }
     }),
-    limits: { fileSize: 15 * 1024 * 1024 }
+    limits: { fileSize: 15 * 1024 * 1024 },
+    fileFilter: (_req, file, cb) => {
+        const ext = path.extname(file.originalname || '').toLowerCase();
+        const mime = String(file.mimetype || '').toLowerCase();
+        const mimeOk =
+            ALLOWED_PREP_ASSET_MIMES.has(mime) || ((!mime || mime === 'application/octet-stream') && ext !== '.svg');
+        if (!ALLOWED_PREP_ASSET_EXTS.has(ext) || !mimeOk) {
+            return cb(new Error('Invalid file type: only supported image/video media files are allowed'));
+        }
+        cb(null, true);
+    }
 });
 
 campaignsRouter.post('/server/upload-asset', verifyGmOrSecret, prepAssetUpload.single('file'), (req, res) => {

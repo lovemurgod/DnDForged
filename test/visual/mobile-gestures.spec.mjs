@@ -340,15 +340,20 @@ test.describe('Mobile Gesture & Touch Interaction Suite', () => {
         await dispatchTouchEvent(page, 'touchstart', [{ id: 0, x: screenPos.x, y: screenPos.y }]);
         await page.waitForTimeout(550); // Exceeds 500ms long-press threshold
 
-        // Token context menu must be rendered
+        // Release touch and move pointer outside menu so residual hover never expands a submenu
+        await dispatchTouchEvent(page, 'touchend', [], [{ id: 0, x: screenPos.x, y: screenPos.y }]);
+        await page.mouse.move(5, 5);
+
+        // Token context menu must be rendered with top-level items visible
         const contextMenu = page.locator('#vtt-token-context-menu');
         await expect(contextMenu).toBeVisible();
+        await expect(contextMenu).toHaveClass(/mobile-modal-mode/);
+        await expect(contextMenu).toContainText('Splash Art');
+        await expect(contextMenu).toContainText('Arrange & Layer');
+        await expect(contextMenu).toContainText('Delete');
 
-        // Capture visual snapshot of the mobile token context menu
+        // Capture visual snapshot of the unhovered top-level mobile token context menu
         await expect(contextMenu).toHaveScreenshot('mobile-token-context-menu.png');
-
-        // Release touch
-        await dispatchTouchEvent(page, 'touchend', [], [{ id: 0, x: screenPos.x, y: screenPos.y }]);
     });
 
     test('8. Phone Landscape orientation adaptation preserves gesture response', async ({ page }) => {

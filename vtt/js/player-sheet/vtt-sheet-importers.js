@@ -3,6 +3,7 @@
 
 import { SKILL_NAMES_MASTER } from './vtt-sheet-modals.js';
 import { parseEquipmentTextToData } from './builder/builder-state.js';
+import { escapeHtml } from '../vtt-utils.js';
 
 export function normalizeSkill(s) {
     if (!s) return '';
@@ -306,7 +307,7 @@ export function promptBackgroundImportModal(bgData, char, onCancel, onApplied) {
                 fixedEquipSummary.length > 0
                     ? `
                 <div style="font-size:0.8rem; color:var(--color-text-secondary); margin-bottom:6px;">
-                    <strong>Standard Gear:</strong> ${fixedEquipSummary.join(', ')}
+                    <strong>Standard Gear:</strong> ${escapeHtml(fixedEquipSummary.join(', '))}
                 </div>
             `
                     : ''
@@ -340,7 +341,7 @@ export function promptBackgroundImportModal(bgData, char, onCancel, onApplied) {
                 <span>Create Ability Cards in <strong>"Background Features"</strong> category</span>
             </label>
             <div style="font-size:0.72rem; color:var(--color-text-muted); margin-left:20px; margin-top:3px; line-height:1.3;">
-                Creates rules card for <em>${featureNames}</em> plus a complete Background Summary card.
+                Creates rules card for <em>${escapeHtml(featureNames)}</em> plus a complete Background Summary card.
             </div>
         </div>
     `;

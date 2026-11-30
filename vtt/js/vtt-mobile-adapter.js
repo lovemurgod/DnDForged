@@ -11,6 +11,19 @@
  */
 
 export function initVttMobileAdapter(vtt) {
+    if (typeof window !== 'undefined' && typeof window.VTT?.mobileAdapter?.destroy === 'function') {
+        try {
+            window.VTT.mobileAdapter.destroy();
+        } catch (_) {}
+    }
+
+    let turnBadgeTimer = null;
+    let turnBadgeObserver = null;
+    let combatPillTimer = null;
+    let combatPillObserver = null;
+    let visibilityChangeHandler = null;
+    let isDestroyed = false;
+
     // Detect if device supports touch/coarse pointer input (phones, iPads, tablets, touchscreens)
     const isTouchDevice = () => {
         return (
@@ -757,22 +770,24 @@ export function initVttMobileAdapter(vtt) {
                 { id: 'more', icon: 'fa-bars', label: 'More' }
             ];
         } else {
-            // Player Navigation: Direct Characters access to select PC before viewing sheet
+            // Player Navigation: Direct Characters, Chat, Combat, and More (which houses Sheet & Settings)
             tabs = [
                 { id: 'map', icon: 'fa-map', label: 'Map' },
                 { id: 'characters', icon: 'fa-users', label: 'Characters' },
-                { id: 'sheet', icon: 'fa-user-shield', label: 'Sheet' },
                 { id: 'chat', icon: 'fa-comments', label: 'Chat/Dice' },
-                { id: 'initiative', icon: 'fa-list-ol', label: 'Combat', hasBadge: true }
+                { id: 'initiative', icon: 'fa-list-ol', label: 'Combat', hasBadge: true },
+                { id: 'more', icon: 'fa-bars', label: 'More' }
             ];
         }
 
         tabs.forEach((tab) => {
             const btn = document.createElement('button');
+            btn.type = 'button';
             btn.className = `mobile-nav-btn ${tab.id === activeNavTab ? 'active' : ''}`;
             btn.dataset.tab = tab.id;
+            btn.setAttribute('aria-label', tab.label);
             btn.innerHTML = `
-                <i class="fa-solid ${tab.icon}"></i>
+                <i class="fa-solid ${tab.icon}" aria-hidden="true"></i>
                 <span>${tab.label}</span>
                 ${tab.hasBadge ? `<span class="mobile-nav-badge vtt-hidden" id="mobile-init-badge">1</span>` : ''}
             `;
@@ -783,6 +798,24 @@ export function initVttMobileAdapter(vtt) {
     }
 
     function handleNavTabClick(tabId) {
+        // Combat tab toggles the slim right-edge initiative dock on/off without hiding bottom nav
+        if (tabId === 'initiative') {
+            const wasSidebarOpen = sidebar?.classList.contains('mobile-drawer-open');
+            closeAllDrawers();
+            if (wasSidebarOpen || initContainer?.classList.contains('vtt-hidden')) {
+                openMobileInitiativeDrawer();
+                setActiveNavTab('initiative');
+            } else {
+                if (initContainer) {
+                    initContainer.classList.remove('mobile-init-open');
+                    initContainer.classList.add('vtt-hidden');
+                }
+                setActiveNavTab('map');
+                updateFloatingCombatPillFn?.();
+            }
+            return;
+        }
+
         // Tapping the currently active drawer tab closes it and returns to map
         if (activeNavTab === tabId && tabId !== 'map') {
             closeAllDrawers();
@@ -808,10 +841,6 @@ export function initVttMobileAdapter(vtt) {
 
             case 'chat':
                 openMobileSidebarTab('tab-chat');
-                break;
-
-            case 'initiative':
-                openMobileInitiativeDrawer();
                 break;
 
             case 'library':
@@ -851,10 +880,6 @@ export function initVttMobileAdapter(vtt) {
         if (creatureSheetPanel) {
             creatureSheetPanel.classList.remove('open');
             creatureSheetPanel.classList.add('minimized');
-        }
-        if (initContainer) {
-            initContainer.classList.remove('mobile-init-open');
-            initContainer.classList.add('vtt-hidden');
         }
         if (mobileBackdrop) mobileBackdrop.classList.remove('active');
         if (mobileToolsMenu) mobileToolsMenu.classList.remove('active');
@@ -915,7 +940,6 @@ export function initVttMobileAdapter(vtt) {
             }
         }
 
-        document.body.classList.add('mobile-sheet-open');
         if (mobileToolsMenu) mobileToolsMenu.classList.remove('active');
         sidebar.classList.add('mobile-drawer-open');
         if (mobileBackdrop) mobileBackdrop.classList.add('active');
@@ -940,7 +964,6 @@ export function initVttMobileAdapter(vtt) {
     function openMobileInitiativeDrawer() {
         if (!initContainer) return;
 
-        document.body.classList.add('mobile-sheet-open');
         if (mobileToolsMenu) mobileToolsMenu.classList.remove('active');
         initContainer.classList.remove('vtt-hidden');
         initContainer.classList.add('mobile-init-open');
@@ -966,87 +989,102 @@ export function initVttMobileAdapter(vtt) {
 
         morePanel.innerHTML = `
             <div class="mobile-more-grid">
-                <div class="mobile-more-card" data-action="handouts">
-                    <i class="fa-solid fa-file-lines" style="font-size: 1.8rem; color: #f5c242;"></i>
+                ${
+                    !isGM
+                        ? `
+                <button type="button" class="mobile-more-card" data-action="sheet">
+                    <i class="fa-solid fa-user-shield" aria-hidden="true" style="font-size: 1.8rem; color: #f5c242;"></i>
+                    <span style="font-weight: 600;">Character Sheet</span>
+                    <span style="font-size: 0.75rem; color: #94a3b8;">Stats, spells & inventory</span>
+                </button>
+                `
+                        : ''
+                }
+                <button type="button" class="mobile-more-card" data-action="handouts">
+                    <i class="fa-solid fa-file-lines" aria-hidden="true" style="font-size: 1.8rem; color: #f5c242;"></i>
                     <span style="font-weight: 600;">Handouts</span>
                     <span style="font-size: 0.75rem; color: #94a3b8;">Campaign lore & notes</span>
-                </div>
+                </button>
                 ${
                     isGM
                         ? `
-                <div class="mobile-more-card" data-action="maps">
-                    <i class="fa-solid fa-map-location-dot" style="font-size: 1.8rem; color: #f5c242;"></i>
+                <button type="button" class="mobile-more-card" data-action="maps">
+                    <i class="fa-solid fa-map-location-dot" aria-hidden="true" style="font-size: 1.8rem; color: #f5c242;"></i>
                     <span style="font-weight: 600;">Map Manager</span>
                     <span style="font-size: 0.75rem; color: #94a3b8;">Change & manage maps</span>
-                </div>
-                <div class="mobile-more-card" data-action="characters">
-                    <i class="fa-solid fa-users" style="font-size: 1.8rem; color: #f5c242;"></i>
+                </button>
+                <button type="button" class="mobile-more-card" data-action="characters">
+                    <i class="fa-solid fa-users" aria-hidden="true" style="font-size: 1.8rem; color: #f5c242;"></i>
                     <span style="font-weight: 600;">Characters</span>
                     <span style="font-size: 0.75rem; color: #94a3b8;">Party & companions</span>
-                </div>
-                <div class="mobile-more-card" data-action="assets">
-                    <i class="fa-solid fa-images" style="font-size: 1.8rem; color: #f5c242;"></i>
+                </button>
+                <button type="button" class="mobile-more-card" data-action="assets">
+                    <i class="fa-solid fa-images" aria-hidden="true" style="font-size: 1.8rem; color: #f5c242;"></i>
                     <span style="font-weight: 600;">Asset Gallery</span>
                     <span style="font-size: 0.75rem; color: #94a3b8;">Media & tokens</span>
-                </div>
-                <div class="mobile-more-card" data-action="map-tools">
-                    <i class="fa-solid fa-dungeon" style="font-size: 1.8rem; color: #f5c242;"></i>
+                </button>
+                <button type="button" class="mobile-more-card" data-action="map-tools">
+                    <i class="fa-solid fa-dungeon" aria-hidden="true" style="font-size: 1.8rem; color: #f5c242;"></i>
                     <span style="font-weight: 600;">Map Tools</span>
                     <span style="font-size: 0.75rem; color: #94a3b8;">Traps & Portals</span>
-                </div>
+                </button>
                 `
                         : `
-                <div class="mobile-more-card" data-action="characters">
-                    <i class="fa-solid fa-users" style="font-size: 1.8rem; color: #f5c242;"></i>
+                <button type="button" class="mobile-more-card" data-action="characters">
+                    <i class="fa-solid fa-users" aria-hidden="true" style="font-size: 1.8rem; color: #f5c242;"></i>
                     <span style="font-weight: 600;">Characters</span>
                     <span style="font-size: 0.75rem; color: #94a3b8;">Party members</span>
-                </div>
+                </button>
                 `
                 }
-                <div class="mobile-more-card" data-action="paint">
-                    <i class="fa-solid fa-palette" style="font-size: 1.8rem; color: #f5c242;"></i>
+                <button type="button" class="mobile-more-card" data-action="paint">
+                    <i class="fa-solid fa-palette" aria-hidden="true" style="font-size: 1.8rem; color: #f5c242;"></i>
                     <span style="font-weight: 600;">Paint Tools</span>
                     <span style="font-size: 0.75rem; color: #94a3b8;">Draw, shapes & text</span>
-                </div>
-                <div class="mobile-more-card" data-action="config">
-                    <i class="fa-solid fa-gear" style="font-size: 1.8rem; color: #f5c242;"></i>
+                </button>
+                <button type="button" class="mobile-more-card" data-action="config">
+                    <i class="fa-solid fa-gear" aria-hidden="true" style="font-size: 1.8rem; color: #f5c242;"></i>
                     <span style="font-weight: 600;">Settings</span>
                     <span style="font-size: 0.75rem; color: #94a3b8;">Preferences & audio</span>
-                </div>
-                <div class="mobile-more-card" data-action="center-token">
-                    <i class="fa-solid fa-crosshairs" style="font-size: 1.8rem; color: #f5c242;"></i>
+                </button>
+                <button type="button" class="mobile-more-card" data-action="center-token">
+                    <i class="fa-solid fa-crosshairs" aria-hidden="true" style="font-size: 1.8rem; color: #f5c242;"></i>
                     <span style="font-weight: 600;">Center Map</span>
                     <span style="font-size: 0.75rem; color: #94a3b8;">Focus active token</span>
-                </div>
-                <div class="mobile-more-card" id="more-card-fullscreen" data-action="toggle-fullscreen">
-                    <i class="fa-solid fa-expand" id="more-card-fullscreen-icon" style="font-size: 1.8rem; color: #f5c242;"></i>
+                </button>
+                <button type="button" class="mobile-more-card" id="more-card-fullscreen" data-action="toggle-fullscreen">
+                    <i class="fa-solid fa-expand" aria-hidden="true" id="more-card-fullscreen-icon" style="font-size: 1.8rem; color: #f5c242;"></i>
                     <span style="font-weight: 600;" id="more-card-fullscreen-text">Fullscreen</span>
                     <span style="font-size: 0.75rem; color: #94a3b8;" id="more-card-fullscreen-sub">Toggle immersive view</span>
-                </div>
-                <div class="mobile-more-card" id="more-card-eco" data-action="toggle-eco" style="border-color: ${isEcoModeActive ? 'rgba(34, 197, 94, 0.5)' : ''};">
-                    <i class="fa-solid fa-leaf" style="font-size: 1.8rem; color: #22c55e;"></i>
+                </button>
+                <button type="button" class="mobile-more-card" id="more-card-eco" data-action="toggle-eco" style="border-color: ${isEcoModeActive ? 'rgba(34, 197, 94, 0.5)' : ''};">
+                    <i class="fa-solid fa-leaf" aria-hidden="true" style="font-size: 1.8rem; color: #22c55e;"></i>
                     <span style="font-weight: 600;">Battery / Eco Mode</span>
                     <span class="eco-status-text" style="font-size: 0.75rem; color: ${isEcoModeActive ? '#22c55e' : '#94a3b8'};">
                         ${isEcoModeActive ? 'Active (Particles & 3D Paused)' : 'Disabled (Full Effects)'}
                     </span>
-                </div>
-                <div class="mobile-more-card" data-action="toggle-desktop-ui">
-                    <i class="fa-solid fa-desktop" style="font-size: 1.8rem; color: #38bdf8;"></i>
+                </button>
+                <button type="button" class="mobile-more-card" data-action="toggle-desktop-ui">
+                    <i class="fa-solid fa-desktop" aria-hidden="true" style="font-size: 1.8rem; color: #38bdf8;"></i>
                     <span style="font-weight: 600;">Desktop UI</span>
                     <span style="font-size: 0.75rem; color: #94a3b8;">Switch to desktop mode</span>
-                </div>
-                <div class="mobile-more-card" data-action="exit" style="border-color: rgba(239, 68, 68, 0.4);">
-                    <i class="fa-solid fa-right-from-bracket" style="font-size: 1.8rem; color: #ef4444;"></i>
+                </button>
+                <button type="button" class="mobile-more-card" data-action="exit" style="border-color: rgba(239, 68, 68, 0.4);">
+                    <i class="fa-solid fa-right-from-bracket" aria-hidden="true" style="font-size: 1.8rem; color: #ef4444;"></i>
                     <span style="font-weight: 600; color: #ef4444;">Exit Tabletop</span>
                     <span style="font-size: 0.75rem; color: #94a3b8;">Leave session</span>
-                </div>
+                </button>
             </div>
         `;
 
         morePanel.querySelectorAll('.mobile-more-card').forEach((card) => {
             card.addEventListener('click', () => {
                 const action = card.dataset.action;
-                if (action === 'maps') {
+                if (action === 'sheet') {
+                    closeAllDrawers();
+                    setActiveNavTab('more');
+                    openMobilePlayerSheet();
+                } else if (action === 'maps') {
                     closeAllDrawers();
                     setActiveNavTab('map');
                     const btnChangeMap = document.getElementById('btn-change-map');
@@ -1124,15 +1162,15 @@ export function initVttMobileAdapter(vtt) {
                 ${
                     showSpawn
                         ? `
-                <button class="mobile-sheet-spawn-btn" title="Spawn Token on Canvas">
-                    <i class="fa-solid fa-plus"></i>
+                <button type="button" class="mobile-sheet-spawn-btn" title="Spawn Token on Canvas" aria-label="Spawn Token on Canvas">
+                    <i class="fa-solid fa-plus" aria-hidden="true"></i>
                     <span>Spawn</span>
                 </button>
                 `
                         : ''
                 }
-                <button class="mobile-sheet-close-btn" title="Close Sheet (Return to Map)">
-                    <i class="fa-solid fa-xmark"></i>
+                <button type="button" class="mobile-sheet-close-btn" title="Close Sheet (Return to Map)" aria-label="Close Sheet">
+                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
                 </button>
             </div>
         `;
@@ -1231,16 +1269,16 @@ export function initVttMobileAdapter(vtt) {
         header.className = 'mobile-drawer-header';
         header.innerHTML = `
             <div class="mobile-drawer-left">
-                <button class="mobile-drawer-back-btn vtt-hidden" id="mobile-drawer-back-btn" title="Back">
-                    <i class="fa-solid fa-arrow-left"></i>
+                <button type="button" class="mobile-drawer-back-btn vtt-hidden" id="mobile-drawer-back-btn" title="Back" aria-label="Back to More Options">
+                    <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
                 </button>
                 <div class="mobile-drawer-title">
-                    <i class="fa-solid fa-scroll" id="mobile-drawer-icon"></i>
+                    <i class="fa-solid fa-scroll" id="mobile-drawer-icon" aria-hidden="true"></i>
                     <span id="mobile-drawer-title-text">Tabletop Panel</span>
                 </div>
             </div>
-            <button class="mobile-drawer-close" title="Close Panel">
-                <i class="fa-solid fa-xmark"></i>
+            <button type="button" class="mobile-drawer-close" title="Close Panel" aria-label="Close Panel">
+                <i class="fa-solid fa-xmark" aria-hidden="true"></i>
             </button>
         `;
 
@@ -1489,12 +1527,13 @@ export function initVttMobileAdapter(vtt) {
         });
 
         // Attach Tool Actions to Desktop Toolbar equivalents
+        const nonCanvasTools = new Set(['fit', 'zoom-in', 'zoom-out', 'fullscreen', 'eco', 'pause', 'xcard']);
         const toolButtons = mobileToolsMenu.querySelectorAll('.mobile-tool-item');
         toolButtons.forEach((btn) => {
             btn.addEventListener('click', () => {
                 const toolKey = btn.dataset.tool;
                 activateTool(toolKey);
-                if (toolKey !== 'fit' && toolKey !== 'zoom-in' && toolKey !== 'zoom-out' && toolKey !== 'fullscreen') {
+                if (!nonCanvasTools.has(toolKey)) {
                     toolButtons.forEach((b) => b.classList.toggle('active', b === btn));
                 }
                 mobileToolsMenu.classList.remove('active');
@@ -2336,10 +2375,13 @@ export function initVttMobileAdapter(vtt) {
             }
         }
 
-        // Clamp so the 170px dial ring doesn't clip offscreen edges
+        // Clamp so the 170px dial ring doesn't clip offscreen edges or landscape right-edge nav rail
         const halfDial = 92;
-        const clampedX = Math.max(halfDial + 8, Math.min(window.innerWidth - halfDial - 8, targetX));
-        const clampedY = Math.max(halfDial + 8, Math.min(window.innerHeight - halfDial - 70, targetY));
+        const isLandscape = window.innerWidth > window.innerHeight && isMobileViewport();
+        const rightReserve = isLandscape ? 72 : 8;
+        const bottomReserve = isLandscape ? 12 : 70;
+        const clampedX = Math.max(halfDial + 8, Math.min(window.innerWidth - halfDial - rightReserve, targetX));
+        const clampedY = Math.max(halfDial + 8, Math.min(window.innerHeight - halfDial - bottomReserve, targetY));
 
         mobileRadialDial.style.left = `${clampedX}px`;
         mobileRadialDial.style.top = `${clampedY}px`;
@@ -2686,6 +2728,10 @@ export function initVttMobileAdapter(vtt) {
         const initListEl = document.getElementById('init-list');
 
         function updateBadge() {
+            if (isDestroyed) return;
+            if (typeof document !== 'undefined' && document.hidden) return;
+            if (!isMobileViewport()) return;
+
             const badge = document.getElementById('mobile-init-badge');
             if (!badge) return;
 
@@ -2701,8 +2747,20 @@ export function initVttMobileAdapter(vtt) {
             }
         }
 
-        // Periodic light observer for round and active combat updates
-        setInterval(updateBadge, 2000);
+        if (initListEl && typeof MutationObserver !== 'undefined') {
+            if (turnBadgeObserver) turnBadgeObserver.disconnect();
+            turnBadgeObserver = new MutationObserver(() => updateBadge());
+            turnBadgeObserver.observe(initListEl, { childList: true, subtree: true });
+            if (roundNumEl) {
+                turnBadgeObserver.observe(roundNumEl, { childList: true, characterData: true, subtree: true });
+            }
+        } else {
+            // Fallback polling only when MutationObserver / #init-list is unavailable
+            if (turnBadgeTimer) clearInterval(turnBadgeTimer);
+            turnBadgeTimer = setInterval(updateBadge, 2000);
+        }
+
+        updateBadge();
     }
 
     function setupFloatingCombatPill() {
@@ -2742,6 +2800,8 @@ export function initVttMobileAdapter(vtt) {
         });
 
         function updateFloatingCombatPill() {
+            if (isDestroyed) return;
+            if (typeof document !== 'undefined' && document.hidden) return;
             if (!isMobileViewport()) {
                 combatPill.classList.add('vtt-hidden');
                 return;
@@ -2827,18 +2887,20 @@ export function initVttMobileAdapter(vtt) {
 
         // Live observation on init-list mutations
         const initList = document.getElementById('init-list');
-        if (initList) {
-            const observer = new MutationObserver(() => updateFloatingCombatPill());
-            observer.observe(initList, {
+        if (initList && typeof MutationObserver !== 'undefined') {
+            if (combatPillObserver) combatPillObserver.disconnect();
+            combatPillObserver = new MutationObserver(() => updateFloatingCombatPill());
+            combatPillObserver.observe(initList, {
                 childList: true,
                 subtree: true,
                 attributes: true,
                 attributeFilter: ['class']
             });
+        } else {
+            // Periodic fallback sync only when MutationObserver / #init-list is unavailable
+            if (combatPillTimer) clearInterval(combatPillTimer);
+            combatPillTimer = setInterval(updateFloatingCombatPill, 1500);
         }
-
-        // Periodic fallback sync
-        setInterval(updateFloatingCombatPill, 1500);
 
         // Run immediately
         updateFloatingCombatPill();
@@ -2960,6 +3022,15 @@ export function initVttMobileAdapter(vtt) {
                         isTracking = false;
                         return;
                     }
+                    // In landscape, #vtt-sidebar slides horizontally from the right edge
+                    if (
+                        panel === sidebar &&
+                        window.matchMedia &&
+                        window.matchMedia('(orientation: landscape)').matches
+                    ) {
+                        isTracking = false;
+                        return;
+                    }
 
                     const touch = e.touches[0];
                     startY = touch.clientY;
@@ -2973,7 +3044,7 @@ export function initVttMobileAdapter(vtt) {
                         target.closest('.mobile-sheet-topbar') ||
                         target.closest('.init-controls-top');
                     const scrollableAncestor = target.closest(
-                        '.scroll-styled, .tab-panel, .sidebar-content, #chat-messages, .ps-tabs-body'
+                        '#player-sheet-active, #vtt-creature-sheet-panel, .scroll-styled, .tab-panel, .sidebar-content, #chat-messages, .map-manager-main, .import-pane, #pc-builder-body, .modal-content, .vtt-modal-body'
                     );
                     const isAtScrollTop = !scrollableAncestor || scrollableAncestor.scrollTop <= 2;
                     const isEdge =
@@ -3057,6 +3128,40 @@ export function initVttMobileAdapter(vtt) {
         });
     }
 
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        visibilityChangeHandler = () => {
+            if (!document.hidden && !isDestroyed) {
+                updateFloatingCombatPillFn?.();
+            }
+        };
+        document.addEventListener('visibilitychange', visibilityChangeHandler);
+    }
+
+    function destroy() {
+        if (isDestroyed) return;
+        isDestroyed = true;
+        if (turnBadgeTimer) {
+            clearInterval(turnBadgeTimer);
+            turnBadgeTimer = null;
+        }
+        if (combatPillTimer) {
+            clearInterval(combatPillTimer);
+            combatPillTimer = null;
+        }
+        if (turnBadgeObserver) {
+            turnBadgeObserver.disconnect();
+            turnBadgeObserver = null;
+        }
+        if (combatPillObserver) {
+            combatPillObserver.disconnect();
+            combatPillObserver = null;
+        }
+        if (visibilityChangeHandler && typeof document !== 'undefined') {
+            document.removeEventListener('visibilitychange', visibilityChangeHandler);
+            visibilityChangeHandler = null;
+        }
+    }
+
     console.log('[MobileAdapter] ForgeD VTT mobile touch engine and adaptive navigation initialized.');
 
     const adapter = {
@@ -3078,7 +3183,8 @@ export function initVttMobileAdapter(vtt) {
         isEcoMode: () => isEcoMode(),
         toggleFullscreen: toggleMobileFullscreen,
         isFullscreen: isFullscreenActive,
-        setupMobileInstallBanner
+        setupMobileInstallBanner,
+        destroy
     };
     window.VTT = window.VTT || {};
     window.VTT.mobileAdapter = adapter;

@@ -275,6 +275,14 @@ export function initVttThemes(vtt) {
         setActiveCursorTheme(themeId);
         window.VTT?.syncCanvasCursor?.();
 
+        if (typeof BroadcastChannel !== 'undefined') {
+            try {
+                const bc = new BroadcastChannel('forgedvtt_theme_sync');
+                bc.postMessage({ type: 'vtt:theme-change', themeId });
+                bc.close();
+            } catch (_) {}
+        }
+
         // Update 3D Dice theme profile if engine available
         if (window.Dice3D) {
             if (typeof window.Dice3D.setThemeAudioProfile === 'function') {
@@ -308,6 +316,13 @@ export function initVttThemes(vtt) {
 
         document.documentElement.setAttribute('data-colorblind', modeId);
         localStorage.setItem('vtt_colorblind_mode', modeId);
+        if (typeof BroadcastChannel !== 'undefined') {
+            try {
+                const bc = new BroadcastChannel('forgedvtt_theme_sync');
+                bc.postMessage({ type: 'vtt:theme-change', colorblindMode: modeId });
+                bc.close();
+            } catch (_) {}
+        }
 
         updateColorblindPreview(modeId);
 

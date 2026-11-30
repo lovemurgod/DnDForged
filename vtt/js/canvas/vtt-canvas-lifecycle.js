@@ -2,6 +2,8 @@
 // Manages tab visibility pausing/resuming and map switch teardown to prevent memory leaks
 
 import { vttImageCache } from './vtt-canvas-cache.js';
+import { invalidateTokenDomCache } from './tokens/vtt-canvas-token-renderer.js';
+import { invalidateVisualFxDomCache } from './tokens/vtt-canvas-visual-fx.js';
 
 export function initCanvasLifecycle(options = {}) {
     const { onVisibilityChange = null, onPause = null, onResume = null, renderAll = null } = options;
@@ -93,12 +95,17 @@ export function teardownMapTransientState(context = {}) {
         }
     }
 
+    // 1.5 Invalidate cached token & visual FX DOM references on map teardown
+    invalidateTokenDomCache();
+    invalidateVisualFxDomCache();
+
     // 2. Deep Teardown of Media Elements (<video>, <iframe>) across overlay containers
     if (typeof document !== 'undefined') {
         const containers = [
             document.getElementById('vtt-html-overlays'),
             document.getElementById('vtt-map-html-overlays'),
-            document.getElementById('vtt-map-bg-container')
+            document.getElementById('vtt-map-bg-container'),
+            document.getElementById('vtt-token-hud-layer')
         ].filter(Boolean);
 
         containers.forEach((container) => {

@@ -228,7 +228,14 @@
         openVttBrowser: async (url) => {
             window.open(url || '../play/', '_blank');
         },
-        openExternal: (url) => window.open(url, '_blank'),
+        openExternal: (url) => {
+            try {
+                const parsed = new URL(String(url || ''));
+                if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                    window.open(parsed.href, '_blank', 'noopener,noreferrer');
+                }
+            } catch (_) {}
+        },
         selectDataFolder: async () => {
             if (!isStatic()) return { canceled: true };
             return await drv().pickCampaignFolder();
@@ -273,17 +280,31 @@
                 if (!backupData?.campaigns || typeof backupData.campaigns !== 'object') {
                     return { success: false, error: 'Invalid backup JSON' };
                 }
-                Object.assign(drv().campaigns, backupData.campaigns);
+                const sanitizeJsonObj = (v) =>
+                    JSON.parse(
+                        JSON.stringify(v, (k, val) =>
+                            k === '__proto__' || k === 'constructor' || k === 'prototype' ? undefined : val
+                        )
+                    );
+                const safeCampaigns = sanitizeJsonObj(backupData.campaigns);
+                for (const k of Object.keys(safeCampaigns)) {
+                    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+                    drv().campaigns[k] = safeCampaigns[k];
+                }
                 if (backupData.chatLogs && typeof backupData.chatLogs === 'object') {
-                    Object.assign(drv().chatLogs, backupData.chatLogs);
+                    const safeLogs = sanitizeJsonObj(backupData.chatLogs);
+                    for (const k of Object.keys(safeLogs)) {
+                        if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+                        drv().chatLogs[k] = safeLogs[k];
+                    }
                     await drv()._writeJsonToDir?.('chat-log.json', drv().chatLogs);
                 }
                 if (backupData.sourcesConfig && typeof backupData.sourcesConfig === 'object') {
-                    drv().sourcesConfig = { ...drv().sourcesConfig, ...backupData.sourcesConfig };
+                    drv().sourcesConfig = { ...drv().sourcesConfig, ...sanitizeJsonObj(backupData.sourcesConfig) };
                     await drv()._saveSourcesConfig();
                 }
                 await drv()._saveCampaigns();
-                const count = Object.keys(backupData.campaigns).length;
+                const count = Object.keys(safeCampaigns).length;
                 return { success: true, count, restoredCount: count };
             }
             return await apiFetch('/api/server/restore', {

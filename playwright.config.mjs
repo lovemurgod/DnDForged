@@ -38,7 +38,7 @@ export default defineConfig({
         viewport: { width: 1440, height: 900 },
         deviceScaleFactor: 1,
       },
-      testIgnore: /.*mobile\.spec\.mjs/,
+      testIgnore: /.*mobile.*\.spec\.mjs/,
     },
     {
       name: 'mobile-chrome',
@@ -48,7 +48,7 @@ export default defineConfig({
         isMobile: true,
         deviceScaleFactor: 1,
       },
-      testMatch: /.*mobile\.spec\.mjs/,
+      testMatch: /.*mobile.*\.spec\.mjs/,
     },
   ],
   webServer: {

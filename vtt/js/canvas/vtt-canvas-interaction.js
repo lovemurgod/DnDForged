@@ -419,6 +419,27 @@ export function setupPointerInteraction(ctx = {}) {
             };
         });
     const renderAll = ctx.renderAll || (() => {});
+    const renderInteractionOnly = ctx.renderInteractionOnly || renderAll;
+    const renderAfterTokenMotion = (tok) => {
+        const currentMap = vtt.campaignState?.maps?.[ctx.currentMapId];
+        const updateOnDrop = currentMap?.lightingSettings?.updateOnDrop !== false;
+        const hasAura = Boolean(tok && Array.isArray(tok.auras) && tok.auras.length > 0);
+        if (!updateOnDrop || hasAura) {
+            renderAll();
+        } else {
+            renderInteractionOnly();
+        }
+    };
+    const renderAfterTokenRotate = (tok) => {
+        const hasDirectionalLight = Boolean(tok && tok.lightEnabled && (tok.lightAngle ?? 360) < 360);
+        const hasDirectionalVision = Boolean(tok && (tok.sightAngle ?? 360) < 360);
+        const hasAura = Boolean(tok && Array.isArray(tok.auras) && tok.auras.length > 0);
+        if (hasDirectionalLight || hasDirectionalVision || hasAura) {
+            renderAll();
+        } else {
+            renderInteractionOnly();
+        }
+    };
     const updateContainerTransform = ctx.updateContainerTransform || (() => updateContainerTransformExt(ctx));
     const updateCoordinateDisplay = ctx.updateCoordinateDisplay || ((coords) => updateCoordinateDisplayExt(coords));
     const cancelCameraAnimation = ctx.cancelCameraAnimation || (() => cancelCameraAnimationExt());
@@ -677,12 +698,10 @@ export function setupPointerInteraction(ctx = {}) {
                     // left click
                     if (doorAction.action === 'toggleOpen') {
                         if (wall.isLocked && vtt.role !== 'GM') {
-                            if (typeof JqueryUtil !== 'undefined' && JqueryUtil.doToast) {
-                                JqueryUtil.doToast({
-                                    type: 'warning',
-                                    content: wall.type === 'window' ? 'That window is locked.' : 'That door is locked.'
-                                });
-                            }
+                            globalThis.VTT?.toast?.(
+                                wall.type === 'window' ? 'That window is locked.' : 'That door is locked.',
+                                'warning'
+                            );
                         } else {
                             wall.isOpen = !wall.isOpen;
                             vtt.socket.emit('door:toggle', {
@@ -718,11 +737,11 @@ export function setupPointerInteraction(ctx = {}) {
                             : mouse;
                         ctx.localMeasureEnd = currentCenter;
                         ctx.measureAnchorPoints = [ctx.localMeasureStart];
-                        renderAll();
+                        renderInteractionOnly();
                     } else {
                         ctx.measureAnchorPoints.push(currentCenter);
                         ctx.localMeasureEnd = currentCenter;
-                        renderAll();
+                        renderInteractionOnly();
                     }
                     return;
                 }
@@ -1067,7 +1086,7 @@ export function setupPointerInteraction(ctx = {}) {
                         ctx.isBoxSelecting = true;
                         ctx.boxSelectStart = mouse;
                         ctx.boxSelectEnd = mouse;
-                        renderAll();
+                        renderInteractionOnly();
                     }
                 } else {
                     // Check if clicking a drawing resize handle (for currently selected drawing)
@@ -1085,7 +1104,7 @@ export function setupPointerInteraction(ctx = {}) {
                         drawingOriginalState = JSON.parse(JSON.stringify(ctx.drawings[ctx.selectedDrawingId]));
                         drawingResizeOriginalBBox = getDrawingBoundingBox(ctx.drawings[ctx.selectedDrawingId]);
                         drawingDragStart = { x: mouse.x, y: mouse.y };
-                        renderAll();
+                        renderInteractionOnly();
                         return;
                     }
 
@@ -1120,7 +1139,7 @@ export function setupPointerInteraction(ctx = {}) {
                                 drawingDragOriginalPositions[id] = JSON.parse(JSON.stringify(d));
                             }
                         });
-                        renderAll();
+                        renderInteractionOnly();
                         return;
                     } else if (e.button === 0 && !ctx.hoveredShapeComponent) {
                         ctx.selectedDrawingId = null;
@@ -1457,7 +1476,7 @@ export function setupPointerInteraction(ctx = {}) {
                         ctx.isBoxSelecting = true;
                         ctx.boxSelectStart = mouse;
                         ctx.boxSelectEnd = mouse;
-                        renderAll();
+                        renderInteractionOnly();
                     }
                 }
             } else if (ctx.activeTool === 'ping') {
@@ -1474,13 +1493,13 @@ export function setupPointerInteraction(ctx = {}) {
                 ctx.localMeasureStart = e.altKey ? mouse : snapToSmartGrid(mouse.x, mouse.y);
                 ctx.localMeasureEnd = ctx.localMeasureStart;
                 ctx.measureAnchorPoints = [ctx.localMeasureStart];
-                renderAll();
+                renderInteractionOnly();
             } else if (ctx.activeTool === 'shape') {
                 ctx.localIsShaping = true;
                 ctx.localShapeStart = e.altKey ? mouse : snapToSmartGrid(mouse.x, mouse.y);
                 ctx.localShapeEnd = ctx.localShapeStart;
                 ctx.measureAnchorPoints = [ctx.localShapeStart];
-                renderAll();
+                renderInteractionOnly();
             } else if (ctx.activeTool === 'lighting') {
                 if (ctx.currentLightingType === 'light') {
                     if (ctx.hoveredLightId) {
@@ -1585,12 +1604,12 @@ export function setupPointerInteraction(ctx = {}) {
                             ctx.paintRedoStack = [];
                             ctx.polygonPoints = [];
                             emitDrawingsUpdate();
-                            renderAll();
+                            renderInteractionOnly();
                             return;
                         }
                     }
                     ctx.polygonPoints.push(pt);
-                    renderAll();
+                    renderInteractionOnly();
                     return;
                 }
                 if (subTool === 'eraser') {
@@ -1605,7 +1624,7 @@ export function setupPointerInteraction(ctx = {}) {
                         ownerUsername: vtt.username,
                         timestamp: Date.now()
                     };
-                    renderAll();
+                    renderInteractionOnly();
                     return;
                 }
                 if (subTool === 'pencil' || subTool === 'brush') {
@@ -1623,7 +1642,7 @@ export function setupPointerInteraction(ctx = {}) {
                         ownerUsername: vtt.username,
                         timestamp: Date.now()
                     };
-                    renderAll();
+                    renderInteractionOnly();
                     return;
                 }
                 if (subTool === 'line' || subTool === 'arrow' || subTool === 'rect' || subTool === 'circle') {
@@ -1643,7 +1662,7 @@ export function setupPointerInteraction(ctx = {}) {
                         ownerUsername: vtt.username,
                         timestamp: Date.now()
                     };
-                    renderAll();
+                    renderInteractionOnly();
                     return;
                 }
             } else if (ctx.activeTool === 'maptools' || ctx.activeTool === 'map-tools') {
@@ -1678,7 +1697,7 @@ export function setupPointerInteraction(ctx = {}) {
             if (ctx.isBoxSelecting) {
                 const mouse = getCanvasMouseCoords(e);
                 ctx.boxSelectEnd = mouse;
-                renderAll();
+                renderInteractionOnly();
                 return;
             }
 
@@ -2016,7 +2035,7 @@ export function setupPointerInteraction(ctx = {}) {
                         }
 
                         token.rotation = newAngle;
-                        renderAll();
+                        renderAfterTokenRotate(token);
                     }
                     return;
                 }
@@ -2685,7 +2704,7 @@ export function setupPointerInteraction(ctx = {}) {
                             }
                         }
                     }
-                    renderAll();
+                    renderAfterTokenMotion(t);
                 }
             } else if (ctx.localIsMeasuring && (ctx.activeTool === 'measure' || ctx.isTokenMeasuring)) {
                 const mouse = getCanvasMouseCoords(e);
@@ -2717,12 +2736,12 @@ export function setupPointerInteraction(ctx = {}) {
                     });
                 }
                 syncCanvasCursor();
-                renderAll();
+                renderInteractionOnly();
             } else if (ctx.localIsShaping && ctx.activeTool === 'shape') {
                 const mouse = getCanvasMouseCoords(e);
                 ctx.localShapeEnd = e.altKey ? mouse : snapToSmartGrid(mouse.x, mouse.y);
                 syncCanvasCursor();
-                renderAll();
+                renderInteractionOnly();
             } else if (ctx.activeTool === 'lighting') {
                 syncCanvasCursor();
                 const mouse = getCanvasMouseCoords(e);
@@ -2766,12 +2785,12 @@ export function setupPointerInteraction(ctx = {}) {
                     w.y2 = ny - wallDragOffsetY2;
                     renderAll();
                 } else if (ctx.isDrawingWall) {
-                    renderAll();
+                    renderInteractionOnly();
                 } else {
                     ctx.hoveredWallVertex = getWallVertexAtCoord(mouse.x, mouse.y);
                     ctx.hoveredWallIdx = ctx.hoveredWallVertex ? -1 : getWallSegmentAtCoord(mouse.x, mouse.y);
                     ctx.hoveredLightId = getLightAtCoord(mouse.x, mouse.y);
-                    renderAll();
+                    renderInteractionOnly();
                 }
             } else if (ctx.activeTool === 'paint') {
                 const subTool = getPaintSubTool();
@@ -2781,7 +2800,7 @@ export function setupPointerInteraction(ctx = {}) {
                 const mouse = getCanvasMouseCoords(e);
                 ctx.currentMouseCoords = mouse;
                 if (subTool === 'eraser' && !ctx.isDrawingPaint) {
-                    renderAll();
+                    renderInteractionOnly();
                 }
                 if (ctx.isDrawingPaint && ctx.currentPaintStroke) {
                     if (
@@ -2793,7 +2812,7 @@ export function setupPointerInteraction(ctx = {}) {
                         const lastPt = pts[pts.length - 1];
                         if (Math.hypot(mouse.x - lastPt.x, mouse.y - lastPt.y) >= 2) {
                             pts.push({ x: mouse.x, y: mouse.y });
-                            renderAll();
+                            renderInteractionOnly();
                         }
                     } else if (
                         ctx.currentPaintStroke.type === 'line' ||
@@ -2822,7 +2841,7 @@ export function setupPointerInteraction(ctx = {}) {
                             }
                         }
                         ctx.currentPaintStroke.endPoint = endPt;
-                        renderAll();
+                        renderInteractionOnly();
                     }
                 }
             } else if (ctx.activeTool === 'maptools' || ctx.activeTool === 'map-tools') {
@@ -2856,7 +2875,7 @@ export function setupPointerInteraction(ctx = {}) {
                     tokenHudLayer.style.transform = '';
                 }
                 if (ctx.hasPanned) {
-                    renderAll();
+                    renderInteractionOnly();
                 }
                 return;
             }
@@ -3074,13 +3093,12 @@ export function setupPointerInteraction(ctx = {}) {
                             });
                         }
                     }
-                    renderAll();
                 }
                 ctx.isBoxSelecting = false;
                 ctx.boxSelectStart = null;
                 ctx.boxSelectEnd = null;
                 boxSelectAdditive = false;
-                renderAll();
+                renderInteractionOnly();
                 return;
             }
 
@@ -3118,7 +3136,7 @@ export function setupPointerInteraction(ctx = {}) {
                 drawingDragStart = null;
                 drawingOriginalState = null;
                 drawingResizeOriginalBBox = null;
-                renderAll();
+                renderInteractionOnly();
             } else if (ctx.activeResizeMapToolHandle) {
                 const liveTraps = ctx.traps || traps;
                 const livePortals = ctx.portals || portals;
@@ -3392,13 +3410,14 @@ export function setupPointerInteraction(ctx = {}) {
                     ctx.localMeasureStart = null;
                     ctx.localMeasureEnd = null;
                 }
+                renderAll();
             } else if (ctx.localIsMeasuring && ctx.activeTool === 'measure') {
                 ctx.localIsMeasuring = false;
                 ctx.measureAnchorPoints = [];
                 vtt.socket.emit('measure:clear', { mapId: ctx.currentMapId, username: vtt.username });
                 ctx.localMeasureStart = null;
                 ctx.localMeasureEnd = null;
-                renderAll();
+                renderInteractionOnly();
             } else if (
                 ctx.activeTool === 'lighting' ||
                 (ctx.activeTool === 'select' && ctx.activeLayer === 'lighting')
@@ -3533,7 +3552,7 @@ export function setupPointerInteraction(ctx = {}) {
                 ctx.measureAnchorPoints = [];
                 ctx.localShapeStart = null;
                 ctx.localShapeEnd = null;
-                renderAll();
+                renderInteractionOnly();
             } else if (ctx.activeTool === 'paint') {
                 if (ctx.isDrawingPaint) {
                     ctx.isDrawingPaint = false;
@@ -3544,7 +3563,7 @@ export function setupPointerInteraction(ctx = {}) {
                         ctx.paintRedoStack = [];
                         ctx.currentPaintStroke = null;
                         emitDrawingsUpdate();
-                        renderAll();
+                        renderInteractionOnly();
                     }
                 }
             } else if (ctx.activeTool === 'maptools' || ctx.activeTool === 'map-tools') {
@@ -3565,7 +3584,7 @@ export function setupPointerInteraction(ctx = {}) {
                 hoveredResizeTokenHandle = null;
             }
             ctx.currentMouseCoords = null;
-            if (ctx.activeTool === 'paint') renderAll();
+            if (ctx.activeTool === 'paint') renderInteractionOnly();
         });
 
         window.addEventListener('keydown', (e) => {
@@ -3635,7 +3654,7 @@ export function setupPointerInteraction(ctx = {}) {
                     tokenHudLayer.style.transform = '';
                 }
                 if (ctx.hasPanned) {
-                    renderAll();
+                    renderInteractionOnly();
                 }
             }
         });

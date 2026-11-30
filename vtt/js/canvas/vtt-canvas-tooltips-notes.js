@@ -569,10 +569,10 @@ export function openNoteViewer(note, context = {}) {
             renderer.recursiveRender(note.content, stack, { depth: 0 });
             renderedHtml = stack.join('');
         } else if (note.content) {
-            renderedHtml = `<pre style="white-space:pre-wrap;font-size:12px;">${JSON.stringify(note.content, null, 2)}</pre>`;
+            renderedHtml = `<pre style="white-space:pre-wrap;font-size:12px;">${escapeHtml(JSON.stringify(note.content, null, 2))}</pre>`;
         }
     } catch (e) {
-        renderedHtml = `<p style="color:#e74c3c;">Error rendering note content: ${e.message}</p>`;
+        renderedHtml = `<p style="color:#e74c3c;">Error rendering note content: ${escapeHtml(e?.message || 'Unknown error')}</p>`;
     }
 
     const overlay = doc.createElement('div');
@@ -688,7 +688,13 @@ export function openNoteViewer(note, context = {}) {
         'line-height:1.65',
         'color:#d0d4de'
     ].join(';');
-    body.innerHTML = renderedHtml || '<p style="color:#666;font-style:italic;">This note is empty.</p>';
+    const sanitizeFn = typeof window !== 'undefined' ? window.vttSanitizeHtml || window.DOMPurify?.sanitize : null;
+    const safeRenderedHtml = renderedHtml
+        ? typeof sanitizeFn === 'function'
+            ? sanitizeFn(renderedHtml)
+            : escapeHtml(renderedHtml)
+        : '';
+    body.innerHTML = safeRenderedHtml || '<p style="color:#666;font-style:italic;">This note is empty.</p>';
 
     // Footer
     const footer = doc.createElement('div');

@@ -63,8 +63,7 @@ test('6. server/socket.js sanitizes inactive maps for players (no GM tokens, wal
         /if\s*\(!activeIds\.has\(mapId\)\)\s*\{[\s\S]*?if\s*\(role\s*!==\s*'GM'\)\s*\{/,
         'inactive maps have separate player sanitization'
     );
-    assert.match(file, /safeInactiveTokens\[tId\]\s*=\s*tok;/, 'inactive map tokens filter hidden and GM tokens');
-    assert.match(file, /walls:\s*\[\],[\s\S]*?lights:\s*\[\]/, 'inactive map walls and lights stripped for non-GM');
+    assert.match(file, /tokens:\s*\{\},[\s\S]*?walls:\s*\[\],[\s\S]*?lights:\s*\[\]/, 'inactive map tokens, walls, and lights stripped for non-GM');
 });
 
 test('7. server/socket.js enforces ownership on shapes:update, drawings:update, and initiative:update', () => {

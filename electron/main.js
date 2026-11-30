@@ -1,6 +1,6 @@
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
-const { app, BrowserWindow, ipcMain, shell, Tray, Menu, dialog, session } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Tray, Menu, dialog, session, screen } = require('electron');
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -16,12 +16,19 @@ import {
     convertRoll20TableToVTT
 } from './importers/roll20-importer.js';
 import {
+    approveDialogPath,
+    approveDialogPaths,
+    isAuthorizedFilesystemPath,
+    assertAuthorizedIpcSender
+} from './ipc-security.js';
+import {
     createCampaignTemplate,
     hashPassword,
     atomicWriteFileSync,
     RESERVED_OBJECT_KEYS,
     sanitizeImportedObject,
-    validateZipArchiveEntries
+    validateZipArchiveEntries,
+    isValidAssetPath
 } from '../utils.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -238,15 +245,56 @@ let currentTunnelToken = '';
 let registeredUrl = 'http://localhost:5050';
 let cachedP2pStatus = { active: false, roomCode: null, createdAt: null, peerCount: 0, peers: [] };
 let p2pPollTimer = null;
+let isP2pPollInFlight = false;
+
+function hasP2pStatusChanged(prev, next) {
+    if (prev === next) return false;
+    if (!prev || !next) return true;
+    if (
+        Boolean(prev.active) !== Boolean(next.active) ||
+        (prev.roomCode || null) !== (next.roomCode || null) ||
+        (prev.createdAt || null) !== (next.createdAt || null) ||
+        (prev.peerCount || 0) !== (next.peerCount || 0)
+    ) {
+        return true;
+    }
+    const prevPeers = Array.isArray(prev.peers) ? prev.peers : [];
+    const nextPeers = Array.isArray(next.peers) ? next.peers : [];
+    if (prevPeers.length !== nextPeers.length) return true;
+    for (let i = 0; i < prevPeers.length; i++) {
+        const a = prevPeers[i];
+        const b = nextPeers[i];
+        if (a === b) continue;
+        if (!a || !b || typeof a !== typeof b) return true;
+        if (typeof a === 'string') {
+            if (a !== b) return true;
+        } else if (
+            a.id !== b.id ||
+            a.username !== b.username ||
+            a.role !== b.role ||
+            a.connectedAt !== b.connectedAt ||
+            a.lastSeen !== b.lastSeen
+        ) {
+            return true;
+        }
+    }
+    return false;
+}
 
 function startP2pStatusPolling() {
     if (p2pPollTimer) return;
     p2pPollTimer = setInterval(async () => {
+        if (isP2pPollInFlight) return;
         if (!isServerRunning || !mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible()) return;
-        const prev = JSON.stringify(cachedP2pStatus);
-        await callServerP2p('GET', 'status');
-        if (JSON.stringify(cachedP2pStatus) !== prev) {
-            notifyStatusChange();
+        isP2pPollInFlight = true;
+        try {
+            const prevStatus = cachedP2pStatus;
+            await callServerP2p('GET', 'status');
+            if (hasP2pStatusChanged(prevStatus, cachedP2pStatus)) {
+                notifyStatusChange();
+            }
+        } finally {
+            isP2pPollInFlight = false;
         }
     }, 3000);
 }
@@ -256,6 +304,7 @@ function stopP2pStatusPolling() {
         clearInterval(p2pPollTimer);
         p2pPollTimer = null;
     }
+    isP2pPollInFlight = false;
 }
 
 async function callServerP2p(method, endpoint, body = null) {
@@ -1023,6 +1072,19 @@ function updateTrayMenu() {
 
 let presentationWindow = null;
 
+function getClampedWindowSize(targetWidth, targetHeight) {
+    try {
+        const workArea = screen?.getPrimaryDisplay?.()?.workAreaSize;
+        if (workArea && workArea.width > 0 && workArea.height > 0) {
+            return {
+                width: Math.min(targetWidth, workArea.width),
+                height: Math.min(targetHeight, workArea.height)
+            };
+        }
+    } catch (_) {}
+    return { width: targetWidth, height: targetHeight };
+}
+
 function openPresentationWindow(campaignId = 'default') {
     if (presentationWindow && !presentationWindow.isDestroyed()) {
         presentationWindow.show();
@@ -1030,9 +1092,10 @@ function openPresentationWindow(campaignId = 'default') {
         return;
     }
 
+    const presSize = getClampedWindowSize(1280, 720);
     presentationWindow = new BrowserWindow({
-        width: 1280,
-        height: 720,
+        width: presSize.width,
+        height: presSize.height,
         minWidth: 800,
         minHeight: 600,
         title: 'ForgeDVTT — Presentation Display',
@@ -1077,9 +1140,13 @@ function openVTTWindow(targetUrl) {
     if (session.defaultSession) {
         session.defaultSession.clearCache().catch(() => {});
     }
+    const vttSize = getClampedWindowSize(1400, 900);
     const vttWin = new BrowserWindow({
-        width: 1400,
-        height: 900,
+        width: vttSize.width,
+        height: vttSize.height,
+        minWidth: 800,
+        minHeight: 600,
+        center: true,
         title: 'ForgeDVTT Virtual Tabletop',
         backgroundColor: '#121212',
         webPreferences: {
@@ -1097,9 +1164,34 @@ function openVTTWindow(targetUrl) {
 }
 
 // Register IPC Handlers
-ipcMain.handle('get-status', () => getStatusPayload());
-ipcMain.handle('get-logs', () => consoleLogs);
-ipcMain.handle('config-update-port', async (_, { port, autoAssign }) => {
+const VTT_ALLOWED_IPC_CHANNELS = new Set(['open-presentation-window', 'close-presentation-window']);
+
+function getAllowedDataDirs() {
+    return [
+        appConfig?.campaignDataDir,
+        appConfig?.backupsDir,
+        path.join(rootDir, 'scratch', 'import-temp'),
+        appConfig?.campaignDataDir ? path.join(appConfig.campaignDataDir, 'sources') : ''
+    ].filter(Boolean);
+}
+
+function secureIpcHandle(channel, handler) {
+    return ipcMain.handle(channel, (event, ...args) => {
+        assertAuthorizedIpcSender(event, {
+            mainWindow,
+            presentationWindow,
+            allowVtt: VTT_ALLOWED_IPC_CHANNELS.has(channel),
+            uiDir: path.join(__dirname, 'ui'),
+            vttDir: path.join(rootDir, 'vtt'),
+            activePort: getServerPort()
+        });
+        return handler(event, ...args);
+    });
+}
+
+secureIpcHandle('get-status', () => getStatusPayload());
+secureIpcHandle('get-logs', () => consoleLogs);
+secureIpcHandle('config-update-port', async (_, { port, autoAssign }) => {
     let changed = false;
     if (port !== undefined) {
         const parsed = parseInt(port, 10);
@@ -1129,8 +1221,8 @@ ipcMain.handle('config-update-port', async (_, { port, autoAssign }) => {
         autoAssign: appConfig.autoAssignPort !== false
     };
 });
-ipcMain.handle('start-server', async () => await startServer());
-ipcMain.handle('cancel-start-server', async () => {
+secureIpcHandle('start-server', async () => await startServer());
+secureIpcHandle('cancel-start-server', async () => {
     if (isServerStarting) {
         cancelStartupRequested = true;
         if (serverProcess) {
@@ -1142,22 +1234,22 @@ ipcMain.handle('cancel-start-server', async () => {
     }
     return { success: false };
 });
-ipcMain.handle('stop-server', async () => await stopServer());
-ipcMain.handle('start-tunnel', async (_, params = {}) => {
+secureIpcHandle('stop-server', async () => await stopServer());
+secureIpcHandle('start-tunnel', async (_, params = {}) => {
     return await startTunnel(params);
 });
-ipcMain.handle('stop-tunnel', () => stopTunnel());
+secureIpcHandle('stop-tunnel', () => stopTunnel());
 
 // Direct STUN P2P Room Handlers
 function hasConfiguredGmCredentials() {
     return Boolean(appConfig.gmCredentials?.username && appConfig.gmCredentials?.hash);
 }
 
-ipcMain.handle('p2p-get-status', async () => {
+secureIpcHandle('p2p-get-status', async () => {
     const status = await callServerP2p('GET', 'status');
     return status;
 });
-ipcMain.handle('p2p-start-room', async (_, options = {}) => {
+secureIpcHandle('p2p-start-room', async (_, options = {}) => {
     if (!hasConfiguredGmCredentials()) {
         return { success: false, error: 'Set a GM Username and Password before starting an online P2P room.' };
     }
@@ -1165,12 +1257,12 @@ ipcMain.handle('p2p-start-room', async (_, options = {}) => {
     notifyStatusChange();
     return status;
 });
-ipcMain.handle('p2p-stop-room', async () => {
+secureIpcHandle('p2p-stop-room', async () => {
     const result = await callServerP2p('POST', 'stop');
     notifyStatusChange();
     return result;
 });
-ipcMain.handle('p2p-regen-code', async () => {
+secureIpcHandle('p2p-regen-code', async () => {
     if (!hasConfiguredGmCredentials()) {
         return { success: false, error: 'Set a GM Username and Password before regenerating a P2P room code.' };
     }
@@ -1178,7 +1270,7 @@ ipcMain.handle('p2p-regen-code', async () => {
     notifyStatusChange();
     return status;
 });
-ipcMain.handle('open-vtt-app', async (_, targetUrl) => {
+secureIpcHandle('open-vtt-app', async (_, targetUrl) => {
     if (!isServerRunning) {
         await startServer();
     }
@@ -1202,7 +1294,7 @@ ipcMain.handle('open-vtt-app', async (_, targetUrl) => {
     }
     return openVTTWindow(targetUrl || defaultUrl);
 });
-ipcMain.handle('open-external', async (_, rawUrl) => {
+secureIpcHandle('open-external', async (_, rawUrl) => {
     try {
         const parsed = new URL(String(rawUrl || ''));
         if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
@@ -1211,18 +1303,18 @@ ipcMain.handle('open-external', async (_, rawUrl) => {
     } catch (_) {}
     return Promise.reject(new Error('Invalid external URL protocol'));
 });
-ipcMain.handle('open-presentation-window', async (_, params = {}) => {
+secureIpcHandle('open-presentation-window', async (_, params = {}) => {
     if (!isServerRunning) {
         await startServer();
     }
     openPresentationWindow(params?.campaignId || 'default');
     return { success: true };
 });
-ipcMain.handle('close-presentation-window', async () => {
+secureIpcHandle('close-presentation-window', async () => {
     closePresentationWindow();
     return { success: true };
 });
-ipcMain.handle('open-vtt-browser', async (_, url) => {
+secureIpcHandle('open-vtt-browser', async (_, url) => {
     if (!isServerRunning) {
         await startServer();
     }
@@ -1239,11 +1331,11 @@ ipcMain.handle('open-vtt-browser', async (_, url) => {
         return Promise.reject(new Error('Malformed URL', { cause: err }));
     }
 });
-ipcMain.handle('open-data-folder', () => shell.openPath(appConfig.campaignDataDir));
-ipcMain.handle('open-backups-folder', () => shell.openPath(appConfig.backupsDir));
+secureIpcHandle('open-data-folder', () => shell.openPath(appConfig.campaignDataDir));
+secureIpcHandle('open-backups-folder', () => shell.openPath(appConfig.backupsDir));
 
 // Change Campaign Data Folder with Prompt to Import Saved Data
-ipcMain.handle('select-data-folder', async () => {
+secureIpcHandle('select-data-folder', async () => {
     if (!mainWindow) return { canceled: true };
     const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
         title: 'Select Campaign Data Folder',
@@ -1323,7 +1415,7 @@ ipcMain.handle('select-data-folder', async () => {
 });
 
 // Change Backups Folder
-ipcMain.handle('select-backups-folder', async () => {
+secureIpcHandle('select-backups-folder', async () => {
     if (!mainWindow) return { canceled: true };
     const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
         title: 'Select Backups Folder',
@@ -1529,7 +1621,7 @@ async function restoreBackupFromFile(targetFile) {
 }
 
 // Backup All Campaigns and Uploads to Backups Folder
-ipcMain.handle('backup-campaign', async () => {
+secureIpcHandle('backup-campaign', async () => {
     if (!mainWindow) return { success: false };
 
     if (!fs.existsSync(appConfig.backupsDir)) {
@@ -1659,7 +1751,7 @@ ipcMain.handle('backup-campaign', async () => {
 });
 
 // Restore Backup IPC
-ipcMain.handle('restore-backup', async (_, explicitFilePath) => {
+secureIpcHandle('restore-backup', async (_, explicitFilePath) => {
     let targetFile = explicitFilePath;
     if (!targetFile) {
         if (!mainWindow) return { canceled: true };
@@ -1675,20 +1767,23 @@ ipcMain.handle('restore-backup', async (_, explicitFilePath) => {
         });
         if (canceled || !filePaths || filePaths.length === 0) return { canceled: true };
         targetFile = filePaths[0];
+        approveDialogPath(targetFile);
+    } else if (!isAuthorizedFilesystemPath(targetFile, getAllowedDataDirs())) {
+        return { success: false, error: 'Unauthorized backup file path.' };
     }
 
     return await restoreBackupFromFile(targetFile);
 });
 
 // GM Credentials IPC
-ipcMain.handle('get-gm-credentials', () => {
+secureIpcHandle('get-gm-credentials', () => {
     return {
         username: appConfig.gmCredentials?.username || '',
         hasPassword: !!appConfig.gmCredentials?.hash
     };
 });
 
-ipcMain.handle('set-gm-credentials', async (_, { username, password, clearPassword }) => {
+secureIpcHandle('set-gm-credentials', async (_, { username, password, clearPassword }) => {
     const cleanUsername = (username || '').trim();
     if (!cleanUsername) {
         return { success: false, error: 'Username cannot be empty.' };
@@ -1735,7 +1830,7 @@ ipcMain.handle('set-gm-credentials', async (_, { username, password, clearPasswo
 });
 
 // Campaign Management IPC (for GM Dashboard)
-ipcMain.handle('gm-get-campaigns', async () => {
+secureIpcHandle('gm-get-campaigns', async () => {
     try {
         const res = await fetch(`http://127.0.0.1:${getServerPort()}/api/campaigns`, {
             headers: internalHeaders()
@@ -1766,7 +1861,7 @@ ipcMain.handle('gm-get-campaigns', async () => {
     return { success: true, campaigns: [] };
 });
 
-ipcMain.handle('gm-get-campaign-details', async (_, campId) => {
+secureIpcHandle('gm-get-campaign-details', async (_, campId) => {
     try {
         const res = await fetch(`http://127.0.0.1:${getServerPort()}/api/campaigns/${campId}`, {
             headers: internalHeaders()
@@ -1790,7 +1885,7 @@ ipcMain.handle('gm-get-campaign-details', async (_, campId) => {
     return { success: false, error: 'Campaign not found' };
 });
 
-ipcMain.handle('gm-save-campaign', async (_, campaignData) => {
+secureIpcHandle('gm-save-campaign', async (_, campaignData) => {
     try {
         const res = await fetch(`http://127.0.0.1:${getServerPort()}/api/campaigns/${campaignData.id}`, {
             method: 'PUT',
@@ -1825,7 +1920,7 @@ ipcMain.handle('gm-save-campaign', async (_, campaignData) => {
     return { success: false, error: 'Campaign not found' };
 });
 
-ipcMain.handle('gm-create-campaign', async (_, newCampData) => {
+secureIpcHandle('gm-create-campaign', async (_, newCampData) => {
     try {
         const res = await fetch(`http://127.0.0.1:${getServerPort()}/api/campaigns`, {
             method: 'POST',
@@ -1869,7 +1964,7 @@ ipcMain.handle('gm-create-campaign', async (_, newCampData) => {
     }
 });
 
-ipcMain.handle('gm-delete-campaign', async (_, campId) => {
+secureIpcHandle('gm-delete-campaign', async (_, campId) => {
     try {
         const res = await fetch(`http://127.0.0.1:${getServerPort()}/api/campaigns/${campId}`, {
             method: 'DELETE',
@@ -1902,7 +1997,7 @@ ipcMain.handle('gm-delete-campaign', async (_, campId) => {
     return { success: false, error: 'Failed to delete campaign' };
 });
 
-ipcMain.handle('gm-delete-entity', async (_, { campaignId, entityType, entityId }) => {
+secureIpcHandle('gm-delete-entity', async (_, { campaignId, entityType, entityId }) => {
     try {
         const res = await fetch(
             `http://127.0.0.1:${getServerPort()}/api/campaigns/${campaignId}/entities/${entityId}`,
@@ -2108,7 +2203,7 @@ function unpackAssetsToCampaign(extractedAssetsDir, targetCampaignId, throwOnFai
 }
 
 // Campaign Duplication IPC
-ipcMain.handle('gm-duplicate-campaign', async (_, campId) => {
+secureIpcHandle('gm-duplicate-campaign', async (_, campId) => {
     try {
         const res = await fetch(`http://127.0.0.1:${getServerPort()}/api/campaigns/${campId}/duplicate`, {
             method: 'POST',
@@ -2166,7 +2261,7 @@ ipcMain.handle('gm-duplicate-campaign', async (_, campId) => {
 });
 
 // Full Campaign Export IPC
-ipcMain.handle('gm-export-campaign', async (_, campId) => {
+secureIpcHandle('gm-export-campaign', async (_, campId) => {
     if (!mainWindow) return { canceled: true };
 
     // 1. Fetch full campaign data
@@ -2259,7 +2354,7 @@ ipcMain.handle('gm-export-campaign', async (_, campId) => {
 });
 
 // Full Campaign Import IPC
-ipcMain.handle('gm-import-campaign', async (_, explicitFilePath) => {
+secureIpcHandle('gm-import-campaign', async (_, explicitFilePath) => {
     let targetFile = explicitFilePath;
     if (!targetFile) {
         if (!mainWindow) return { canceled: true };
@@ -2273,6 +2368,9 @@ ipcMain.handle('gm-import-campaign', async (_, explicitFilePath) => {
         });
         if (canceled || !filePaths || filePaths.length === 0) return { canceled: true };
         targetFile = filePaths[0];
+        approveDialogPath(targetFile);
+    } else if (!isAuthorizedFilesystemPath(targetFile, getAllowedDataDirs())) {
+        return { success: false, error: 'Unauthorized campaign import file path.' };
     }
 
     if (!fs.existsSync(targetFile)) return { success: false, error: 'File not found' };
@@ -2368,7 +2466,7 @@ ipcMain.handle('gm-import-campaign', async (_, explicitFilePath) => {
 });
 
 // Granular Entity Export IPC (Map, Custom NPC, Companion, Player Sheet)
-ipcMain.handle('gm-export-granular', async (_, { campaignId, entityType, entityId, batch }) => {
+secureIpcHandle('gm-export-granular', async (_, { campaignId, entityType, entityId, batch }) => {
     if (!mainWindow) return { canceled: true };
 
     let campaign = null;
@@ -2547,7 +2645,7 @@ ipcMain.handle('gm-export-granular', async (_, { campaignId, entityType, entityI
 });
 
 // Granular Entity Import IPC
-ipcMain.handle('gm-import-granular', async (_, { campaignId, explicitFilePath }) => {
+secureIpcHandle('gm-import-granular', async (_, { campaignId, explicitFilePath }) => {
     let targetFiles = explicitFilePath
         ? Array.isArray(explicitFilePath)
             ? explicitFilePath
@@ -2566,6 +2664,13 @@ ipcMain.handle('gm-import-granular', async (_, { campaignId, explicitFilePath })
         });
         if (canceled || !filePaths || filePaths.length === 0) return { canceled: true };
         targetFiles = filePaths;
+        approveDialogPaths(targetFiles);
+    } else {
+        for (const fPath of targetFiles) {
+            if (!isAuthorizedFilesystemPath(fPath, getAllowedDataDirs())) {
+                return { success: false, error: 'Unauthorized granular import file path.' };
+            }
+        }
     }
 
     if (targetFiles.length === 0) return { canceled: true };
@@ -2948,11 +3053,11 @@ ipcMain.handle('gm-import-granular', async (_, { campaignId, explicitFilePath })
 });
 
 // Database Sources & Homebrew Management IPC
-ipcMain.handle('sources-get-all', (_, campaignId) => {
+secureIpcHandle('sources-get-all', (_, campaignId) => {
     return sourceManager.getAllSources(campaignId);
 });
 
-ipcMain.handle('sources-toggle', async (_, { code, enabled, campaignId }) => {
+secureIpcHandle('sources-toggle', async (_, { code, enabled, campaignId }) => {
     const result = sourceManager.toggleSource(code, enabled, campaignId);
     await syncSourcesToServer();
     appendLog(
@@ -2961,21 +3066,21 @@ ipcMain.handle('sources-toggle', async (_, { code, enabled, campaignId }) => {
     return result;
 });
 
-ipcMain.handle('sources-batch-toggle', async (_, { codes, enabled, campaignId }) => {
+secureIpcHandle('sources-batch-toggle', async (_, { codes, enabled, campaignId }) => {
     const result = sourceManager.batchToggle(codes, enabled, campaignId);
     await syncSourcesToServer();
     appendLog(`[Sources] Bulk set ${result.count} sources to ${enabled ? 'Enabled' : 'Disabled'}.`);
     return result;
 });
 
-ipcMain.handle('sources-toggle-partnered', async (_, { enabled, campaignId }) => {
+secureIpcHandle('sources-toggle-partnered', async (_, { enabled, campaignId }) => {
     const result = sourceManager.togglePartnered(enabled, campaignId);
     await syncSourcesToServer();
     appendLog(`[Sources] ${enabled ? 'Enabled' : 'Disabled'} all Partnered sources (${result.count} sources updated).`);
     return result;
 });
 
-ipcMain.handle('sources-toggle-ua', async (_, { enabled, campaignId }) => {
+secureIpcHandle('sources-toggle-ua', async (_, { enabled, campaignId }) => {
     const result = sourceManager.toggleUA(enabled, campaignId);
     await syncSourcesToServer();
     appendLog(
@@ -2984,22 +3089,22 @@ ipcMain.handle('sources-toggle-ua', async (_, { enabled, campaignId }) => {
     return result;
 });
 
-ipcMain.handle('sources-save-ui-state', (_, uiState) => {
+secureIpcHandle('sources-save-ui-state', (_, uiState) => {
     return sourceManager.saveUiState(uiState);
 });
 
-ipcMain.handle('sources-apply-preset', async (_, { preset, campaignId }) => {
+secureIpcHandle('sources-apply-preset', async (_, { preset, campaignId }) => {
     const result = sourceManager.applyPreset(preset, campaignId);
     await syncSourcesToServer();
     appendLog(`[Sources] Applied preset '${preset}'${campaignId ? ` to campaign ${campaignId}` : ' globally'}.`);
     return result;
 });
 
-ipcMain.handle('sources-get-details', (_, { category, code }) => {
+secureIpcHandle('sources-get-details', (_, { category, code }) => {
     return sourceManager.getSourceDetails(category, code);
 });
 
-ipcMain.handle('sources-save-details', async (_, data) => {
+secureIpcHandle('sources-save-details', async (_, data) => {
     const result = sourceManager.saveSourceDetails(data);
     if (result.success) {
         await syncSourcesToServer();
@@ -3008,7 +3113,7 @@ ipcMain.handle('sources-save-details', async (_, data) => {
     return result;
 });
 
-ipcMain.handle('sources-add-file', async (_, { category }) => {
+secureIpcHandle('sources-add-file', async (_, { category }) => {
     if (!mainWindow) return { canceled: true };
     const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
         title: `Add Database File for ${category}`,
@@ -3033,7 +3138,7 @@ ipcMain.handle('sources-add-file', async (_, { category }) => {
     return result;
 });
 
-ipcMain.handle('sources-create-custom', async (_, data) => {
+secureIpcHandle('sources-create-custom', async (_, data) => {
     const result = sourceManager.createCustomSource(data);
     if (result.success) {
         await syncSourcesToServer();
@@ -3044,7 +3149,7 @@ ipcMain.handle('sources-create-custom', async (_, data) => {
     return result;
 });
 
-ipcMain.handle('sources-delete-custom', async (_, { category, code }) => {
+secureIpcHandle('sources-delete-custom', async (_, { category, code }) => {
     const result = sourceManager.deleteCustomSource(category, code);
     if (result.success) {
         await syncSourcesToServer();
@@ -3053,23 +3158,23 @@ ipcMain.handle('sources-delete-custom', async (_, { category, code }) => {
     return result;
 });
 
-ipcMain.handle('sources-reveal-file', (_, filePath) => {
-    if (filePath && fs.existsSync(filePath)) {
+secureIpcHandle('sources-reveal-file', (_, filePath) => {
+    if (filePath && isAuthorizedFilesystemPath(filePath, getAllowedDataDirs()) && fs.existsSync(filePath)) {
         shell.showItemInFolder(filePath);
         return { success: true };
     }
-    return { success: false, error: 'File path not found' };
+    return { success: false, error: 'File path not found or unauthorized' };
 });
 
-ipcMain.handle('sources-search-compendium', (_, { category, query, limit }) => {
+secureIpcHandle('sources-search-compendium', (_, { category, query, limit }) => {
     return sourceManager.searchCompendium(category, query, limit || 50);
 });
 
-ipcMain.handle('sources-get-entity-full', (_, { category, name, source }) => {
+secureIpcHandle('sources-get-entity-full', (_, { category, name, source }) => {
     return sourceManager.getEntityFullData(category, name, source);
 });
 
-ipcMain.handle('sources-export', async (_, { category, code }) => {
+secureIpcHandle('sources-export', async (_, { category, code }) => {
     if (!mainWindow) return { canceled: true };
     const cleanCode = (code || 'SOURCE').toUpperCase();
     const defaultFileName = `${cleanCode}-Compendium.json`;
@@ -3084,7 +3189,7 @@ ipcMain.handle('sources-export', async (_, { category, code }) => {
     return sourceManager.exportSource(category, code, filePath);
 });
 
-ipcMain.handle('sources-select-asset', async () => {
+secureIpcHandle('sources-select-asset', async () => {
     if (!mainWindow) return { canceled: true };
     const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
         title: 'Select Token or Artwork Image',
@@ -3106,15 +3211,15 @@ ipcMain.handle('sources-select-asset', async () => {
     };
 });
 
-ipcMain.handle('sources-search-global', (_, { query, category, limit }) => {
+secureIpcHandle('sources-search-global', (_, { query, category, limit }) => {
     return sourceManager.searchAllCompendium(query, { category, limit });
 });
 
-ipcMain.handle('sources-get-preview', (_, { category, name, source }) => {
+secureIpcHandle('sources-get-preview', (_, { category, name, source }) => {
     return sourceManager.getFormattedStatblock(category, name, source);
 });
 
-ipcMain.handle('sources-select-import-files', async () => {
+secureIpcHandle('sources-select-import-files', async () => {
     if (!mainWindow) return { canceled: true };
     const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
         title: 'Select Sourcebook JSON or ZIP Files',
@@ -3130,10 +3235,11 @@ ipcMain.handle('sources-select-import-files', async () => {
     if (canceled || !filePaths || filePaths.length === 0) {
         return { canceled: true };
     }
+    approveDialogPaths(filePaths);
     return { success: true, filePaths };
 });
 
-ipcMain.handle('sources-select-import-folder', async () => {
+secureIpcHandle('sources-select-import-folder', async () => {
     if (!mainWindow) return { canceled: true };
     const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
         title: 'Select Sourcebook Folder',
@@ -3143,15 +3249,26 @@ ipcMain.handle('sources-select-import-folder', async () => {
     if (canceled || !filePaths || filePaths.length === 0) {
         return { canceled: true };
     }
+    approveDialogPaths(filePaths);
     return { success: true, folderPath: filePaths[0] };
 });
 
-ipcMain.handle('sources-inspect-bulk', (_, { paths }) => {
-    return sourceManager.inspectImportFiles(paths);
+secureIpcHandle('sources-inspect-bulk', (_, { paths }) => {
+    const safePaths = Array.isArray(paths)
+        ? paths.filter((p) => isAuthorizedFilesystemPath(p, getAllowedDataDirs()))
+        : [];
+    if (Array.isArray(paths) && paths.length > 0 && safePaths.length === 0) {
+        return { success: false, error: 'Unauthorized source import path.' };
+    }
+    return sourceManager.inspectImportFiles(safePaths);
 });
 
-ipcMain.handle('sources-execute-bulk-import', async (_, { candidates, conflictDecisions }) => {
-    const res = sourceManager.bulkImportSources(candidates, conflictDecisions);
+secureIpcHandle('sources-execute-bulk-import', async (_, { candidates, conflictDecisions }) => {
+    const allowedDirs = getAllowedDataDirs();
+    const safeCandidates = Array.isArray(candidates)
+        ? candidates.filter((c) => !c?.filePath || isAuthorizedFilesystemPath(c.filePath, allowedDirs))
+        : [];
+    const res = sourceManager.bulkImportSources(safeCandidates, conflictDecisions);
     if (res && res.success) {
         // Notify local express server to broadcast sources update to any connected VTTs
         await syncSourcesToServer();
@@ -3160,14 +3277,14 @@ ipcMain.handle('sources-execute-bulk-import', async (_, { candidates, conflictDe
     return res;
 });
 
-ipcMain.handle('sources-reset-campaign', async (_, campaignId) => {
+secureIpcHandle('sources-reset-campaign', async (_, campaignId) => {
     const result = sourceManager.resetCampaignSources(campaignId);
     await syncSourcesToServer();
     appendLog(`[Sources] Reset sourcebook overrides to global defaults for campaign ${campaignId}.`);
     return result;
 });
 
-ipcMain.handle('sources-import-from-url', async (_, payload) => {
+secureIpcHandle('sources-import-from-url', async (_, payload) => {
     const { url, ...metadata } = payload || {};
     const res = await sourceManager.importFromUrl(url, metadata);
     if (res && res.success) {
@@ -3177,7 +3294,7 @@ ipcMain.handle('sources-import-from-url', async (_, payload) => {
     return res;
 });
 
-ipcMain.handle('sources-sync-to-server', async () => {
+secureIpcHandle('sources-sync-to-server', async () => {
     await syncSourcesToServer();
     appendLog('[Sources] Explicitly synchronized source filters and custom homebrew with VTT.');
     return { success: true };

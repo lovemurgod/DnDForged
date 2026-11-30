@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https: http:; media-src 'self' data: blob: https: http:; connect-src 'self' wss: https:; frame-src https://www.youtube.com https://www.youtube-nocookie.com;">
     <!-- Immediate ServiceWorker, Cache Purge & Theme/A11y Bootstrap -->
-    <script src="js/bootstrap/vtt-preboot.js?v=mx1tfdwl"></script>
+    <script src="js/bootstrap/vtt-preboot.js?v=mx341wp5"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>ForgeD VTT - Online &amp; Offline Virtual Tabletop</title>
 
@@ -25,35 +25,35 @@
     <link
         href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700;800&family=Open+Sans:ital,wght@0,300..800;1,300..800&family=Outfit:wght@600;700;900&display=swap"
         rel="stylesheet">
-    <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css?v=mx1tfdwl">
+    <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css?v=mx341wp5">
 
     <!-- ForgeD VTT Custom Premium Stylesheet -->
-    <link rel="stylesheet" href="css/vtt.css?v=mx1tfdwl">
-    <link rel="stylesheet" href="css/vtt-mobile.css?v=mx1tfdwl">
+    <link rel="stylesheet" href="css/vtt.css?v=mx341wp5">
+    <link rel="stylesheet" href="css/vtt-mobile.css?v=mx341wp5">
 
     <!-- 3D WebGL Dice Engine Stylesheet -->
-    <link rel="stylesheet" href="css/dice-3d.css?v=mx1tfdwl">
+    <link rel="stylesheet" href="css/dice-3d.css?v=mx341wp5">
 
     <!-- YouTube IFrame API (non-blocking) -->
     <script async src="https://www.youtube.com/iframe_api"></script>
 
     <!-- Socket.io & P2P WebRTC Adapter (deferred to avoid blocking first paint) -->
     <script defer src="static-flag.js"></script>
-    <script defer src="js/network/vtt-static-shim.js?v=mx1tfdwl"></script>
-    <script defer src="lib/peerjs.min.js?v=mx1tfdwl"></script>
-    <script defer src="js/network/vtt-p2p-host-engine.js?v=mx1tfdwl"></script>
-    <script defer src="js/network/vtt-p2p-adapter.js?v=mx1tfdwl"></script>
+    <script defer src="js/network/vtt-static-shim.js?v=mx341wp5"></script>
+    <script defer src="lib/peerjs.min.js?v=mx341wp5"></script>
+    <script defer src="js/network/vtt-p2p-host-engine.js?v=mx341wp5"></script>
+    <script defer src="js/network/vtt-p2p-adapter.js?v=mx341wp5"></script>
 
     <!-- DOMPurify Standalone Sanitizer (XSS Protection) -->
-    <script defer src="lib/purify.min.js?v=mx1tfdwl"></script>
+    <script defer src="lib/purify.min.js?v=mx341wp5"></script>
 
     <!-- Preload main VTT module entrypoint -->
-    <link rel="modulepreload" href="js/bootstrap/vtt-boot.js?v=mx1tfdwl">
+    <link rel="modulepreload" href="js/bootstrap/vtt-boot.js?v=mx341wp5">
 
     <!-- ForgeDVTT Standalone Parsers & Utilities -->
-    <script type="module" src="js/vtt-dice-parser.js?v=mx1tfdwl"></script>
-    <script type="module" src="js/vtt-entry-resolver.js?v=mx1tfdwl"></script>
-    <script type="module" src="js/vtt-assets.js?v=mx1tfdwl"></script>
+    <script type="module" src="js/vtt-dice-parser.js?v=mx341wp5"></script>
+    <script type="module" src="js/vtt-entry-resolver.js?v=mx341wp5"></script>
+    <script type="module" src="js/vtt-assets.js?v=mx341wp5"></script>
 </head>
 
 <body>
@@ -76,7 +76,7 @@
                     </div>
 
                     <div class="login-body">
-                        <div id="login-error-banner" class="vtt-login-error vtt-hidden">
+                        <div id="login-error-banner" class="vtt-login-error vtt-hidden" role="alert">
                             <i class="fa-solid fa-triangle-exclamation"></i>
                             <span id="login-error-text"></span>
                         </div>
@@ -122,9 +122,9 @@
                                         <input type="text" id="login-p2p-code" placeholder="Auto-generated for Host, or enter ABCD-2345"
                                             style="text-transform: uppercase; flex: 1;">
                                         <button type="button" id="btn-login-p2p-regen" class="btn btn-secondary btn-xs"
-                                            title="Generate New Room Code"><i class="fa-solid fa-rotate"></i></button>
+                                            title="Generate New Room Code" aria-label="Generate New Room Code"><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>
                                         <button type="button" id="btn-login-p2p-copy" class="btn btn-secondary btn-xs"
-                                            title="Copy Player Invite Link"><i class="fa-solid fa-link"></i></button>
+                                            title="Copy Player Invite Link" aria-label="Copy Player Invite Link"><i class="fa-solid fa-link" aria-hidden="true"></i></button>
                                     </div>
                                 </div>
                                 <details style="margin-top: 6px;">
@@ -216,11 +216,11 @@
                             style="width: 100%; padding-right: 36px;">
                         <button type="button" id="btn-toggle-login-pw"
                             style="position: absolute; right: 8px; background: transparent; border: none; color: #aaa; cursor: pointer; font-size: 0.9rem;"
-                            title="Show/Hide Password">
-                            <i class="fa-solid fa-eye"></i>
+                            title="Show/Hide Password" aria-label="Show or hide GM password">
+                            <i class="fa-solid fa-eye" aria-hidden="true"></i>
                         </button>
                     </div>
-                    <div id="gm-password-error" class="text-danger"
+                    <div id="gm-password-error" class="text-danger" role="alert"
                         style="font-size: 0.8rem; margin-top: 6px; display: none; color: #ef4444;"></div>
                 </div>
                 <div style="display: flex; gap: 10px; margin-top: 14px;">
@@ -260,8 +260,8 @@
         <!-- Mobile Interactive Elements (Hidden on Desktop by default) -->
         <div id="vtt-mobile-backdrop"></div>
 
-        <button id="vtt-mobile-tools-fab" title="Tabletop Tools">
-            <i class="fa-solid fa-wand-magic-sparkles"></i>
+        <button id="vtt-mobile-tools-fab" title="Tabletop Tools" aria-label="Tabletop Tools">
+            <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
             <span id="mobile-fab-eco-badge" class="vtt-hidden" title="Eco Mode Active"><i
                     class="fa-solid fa-leaf"></i></span>
         </button>
@@ -384,7 +384,7 @@
         </button>
 
         <!-- Real-Time Connection Status Pill -->
-        <div id="vtt-connection-status-pill" class="vtt-connection-pill vtt-hidden">
+        <div id="vtt-connection-status-pill" class="vtt-connection-pill vtt-hidden" role="status" aria-live="polite">
             <i class="fa-solid fa-spinner fa-spin"></i>
             <span id="vtt-connection-status-text">Reconnecting...</span>
         </div>
@@ -465,7 +465,7 @@
             <div class="vtt-sheet-handle"></div>
             <div class="vtt-sheet-header">
                 <h4><i class="fa-solid fa-shapes text-gradient-gold"></i> Select Shape & Color</h4>
-                <button id="btn-close-shape-sheet" class="vtt-sheet-close"><i class="fa-solid fa-xmark"></i></button>
+                <button id="btn-close-shape-sheet" class="vtt-sheet-close" aria-label="Close shape selector"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
             </div>
             <div class="vtt-sheet-body">
                 <div class="vtt-shape-grid">
@@ -492,17 +492,17 @@
                 </div>
                 <div class="vtt-color-picker-row">
                     <span class="vtt-color-label">Theme Color:</span>
-                    <div class="vtt-color-swatches">
+                    <div class="vtt-color-swatches" role="group" aria-label="Shape theme color">
                         <button class="vtt-color-swatch active" data-color="gold" style="background: #eab308;"
-                            title="Gold"></button>
+                            title="Gold" aria-label="Gold"></button>
                         <button class="vtt-color-swatch" data-color="red" style="background: #ef4444;"
-                            title="Red"></button>
+                            title="Red" aria-label="Red"></button>
                         <button class="vtt-color-swatch" data-color="blue" style="background: #3b82f6;"
-                            title="Blue"></button>
+                            title="Blue" aria-label="Blue"></button>
                         <button class="vtt-color-swatch" data-color="green" style="background: #22c55e;"
-                            title="Green"></button>
+                            title="Green" aria-label="Green"></button>
                         <button class="vtt-color-swatch" data-color="purple" style="background: #a855f7;"
-                            title="Purple"></button>
+                            title="Purple" aria-label="Purple"></button>
                     </div>
                 </div>
             </div>
@@ -514,7 +514,7 @@
             <div class="vtt-sheet-header">
                 <h4><i class="fa-solid fa-dungeon text-gradient-gold"></i> <span id="mobile-maptools-header-title">Map
                         Tools</span></h4>
-                <button id="btn-close-maptools-sheet" class="vtt-sheet-close"><i class="fa-solid fa-xmark"></i></button>
+                <button id="btn-close-maptools-sheet" class="vtt-sheet-close" aria-label="Close map tools"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
             </div>
             <div class="vtt-sheet-body">
                 <div class="mobile-maptools-mode-toggle" style="display: flex; gap: 8px; margin-bottom: 12px;">
@@ -710,76 +710,76 @@
             </div>
         </div>
 
-        <nav id="vtt-mobile-nav"></nav>
+        <nav id="vtt-mobile-nav" aria-label="Mobile navigation"></nav>
 
         <!-- Floating Left Toolbar (GM / Player Controls) -->
-        <nav id="vtt-controls" class="glassmorphism">
-            <button id="tool-select" class="control-btn active" title="Select & Move Tokens (1)">
-                <i class="fa-solid fa-mouse-pointer"></i>
+        <nav id="vtt-controls" class="glassmorphism" aria-label="Tabletop tools">
+            <button id="tool-select" class="control-btn active" title="Select & Move Tokens (1)" aria-label="Select and move tokens">
+                <i class="fa-solid fa-mouse-pointer" aria-hidden="true"></i>
             </button>
-            <button id="tool-measure" class="control-btn" title="Measure Distance (2)">
-                <i class="fa-solid fa-ruler"></i>
+            <button id="tool-measure" class="control-btn" title="Measure Distance (2)" aria-label="Measure distance">
+                <i class="fa-solid fa-ruler" aria-hidden="true"></i>
             </button>
-            <button id="tool-shape" class="control-btn" title="Create Persistent Shape (3)">
-                <i class="fa-solid fa-shapes"></i>
+            <button id="tool-shape" class="control-btn" title="Create Persistent Shape (3)" aria-label="Create persistent shape">
+                <i class="fa-solid fa-shapes" aria-hidden="true"></i>
             </button>
-            <button id="tool-ping" class="control-btn" title="Ping Location (4)">
-                <i class="fa-solid fa-bullseye"></i>
+            <button id="tool-ping" class="control-btn" title="Ping Location (4)" aria-label="Ping location">
+                <i class="fa-solid fa-bullseye" aria-hidden="true"></i>
             </button>
-            <button id="tool-lighting" class="control-btn gm-only" title="Add Lighting Object (5)">
-                <i class="fa-solid fa-lightbulb"></i>
+            <button id="tool-lighting" class="control-btn gm-only" title="Add Lighting Object (5)" aria-label="Add lighting object">
+                <i class="fa-solid fa-lightbulb" aria-hidden="true"></i>
             </button>
-            <button id="tool-paint" class="control-btn" title="Paint Tools (6)">
-                <i class="fa-solid fa-palette"></i>
+            <button id="tool-paint" class="control-btn" title="Paint Tools (6)" aria-label="Paint tools">
+                <i class="fa-solid fa-palette" aria-hidden="true"></i>
             </button>
-            <button id="tool-map-tools" class="control-btn gm-only" title="Map Tools: Traps & Portals (7)">
-                <i class="fa-solid fa-dungeon"></i>
+            <button id="tool-map-tools" class="control-btn gm-only" title="Map Tools: Traps & Portals (7)" aria-label="Map tools: traps and portals">
+                <i class="fa-solid fa-dungeon" aria-hidden="true"></i>
             </button>
             <div class="control-divider gm-only"></div>
-            <button id="btn-change-map" class="control-btn gm-only" title="Upload & Change Map Background">
-                <i class="fa-solid fa-map-location-dot"></i>
+            <button id="btn-change-map" class="control-btn gm-only" title="Upload & Change Map Background" aria-label="Upload and change map background">
+                <i class="fa-solid fa-map-location-dot" aria-hidden="true"></i>
             </button>
-            <button id="btn-toggle-initiative" class="control-btn gm-only" title="Toggle Initiative Tracker">
-                <i class="fa-solid fa-list-ol"></i>
+            <button id="btn-toggle-initiative" class="control-btn gm-only" title="Toggle Initiative Tracker" aria-label="Toggle initiative tracker">
+                <i class="fa-solid fa-list-ol" aria-hidden="true"></i>
             </button>
-            <button id="btn-layers" class="control-btn gm-only" title="Switch Layers (Hold ~ + 1-5)">
-                <i class="fa-solid fa-layer-group"></i>
+            <button id="btn-layers" class="control-btn gm-only" title="Switch Layers (Hold ~ + 1-5)" aria-label="Switch layers">
+                <i class="fa-solid fa-layer-group" aria-hidden="true"></i>
             </button>
             <div style="flex-grow: 1;"></div>
 
             <!-- Left Sidebar Vertical Zoom Controls -->
             <div id="vtt-sidebar-zoom" class="sidebar-zoom-container">
-                <button id="btn-zoom-in" class="control-btn control-btn-sm" title="Zoom In (+10% / Numpad +)">
-                    <i class="fa-solid fa-plus"></i>
+                <button id="btn-zoom-in" class="control-btn control-btn-sm" title="Zoom In (+10% / Numpad +)" aria-label="Zoom in">
+                    <i class="fa-solid fa-plus" aria-hidden="true"></i>
                 </button>
                 <div class="sidebar-slider-wrapper">
                     <input type="range" id="vtt-zoom-slider" min="10" max="500" value="100" step="5"
-                        title="Drag to Zoom" style="writing-mode: vertical-lr; direction: rtl;">
+                        title="Drag to Zoom" aria-label="Canvas zoom percentage" style="writing-mode: vertical-lr; direction: rtl;">
                 </div>
-                <button id="btn-zoom-out" class="control-btn control-btn-sm" title="Zoom Out (-10% / Numpad -)">
-                    <i class="fa-solid fa-minus"></i>
+                <button id="btn-zoom-out" class="control-btn control-btn-sm" title="Zoom Out (-10% / Numpad -)" aria-label="Zoom out">
+                    <i class="fa-solid fa-minus" aria-hidden="true"></i>
                 </button>
                 <div id="vtt-zoom-badge-container" title="Click to edit zoom percentage">
                     <span id="vtt-zoom-badge">100%</span>
-                    <input type="number" id="vtt-zoom-input" class="vtt-hidden" min="10" max="500" step="1" value="100">
+                    <input type="number" id="vtt-zoom-input" class="vtt-hidden" aria-label="Zoom percentage" min="10" max="500" step="1" value="100">
                 </div>
             </div>
 
             <div class="control-divider"></div>
             <!-- Session Controls: GM Play/Pause & Player X-Card -->
-            <button id="btn-game-pause" class="control-btn gm-only" title="Pause Game (GM)">
-                <i class="fa-solid fa-pause"></i>
+            <button id="btn-game-pause" class="control-btn gm-only" title="Pause Game (GM)" aria-label="Pause game">
+                <i class="fa-solid fa-pause" aria-hidden="true"></i>
             </button>
-            <button id="btn-game-xcard" class="control-btn player-only btn-xcard" title="X-Card: Pause Tabletop">
-                <i class="fa-solid fa-circle-xmark"></i>
+            <button id="btn-game-xcard" class="control-btn player-only btn-xcard" title="X-Card: Pause Tabletop" aria-label="X-Card: Pause tabletop">
+                <i class="fa-solid fa-circle-xmark" aria-hidden="true"></i>
             </button>
-            <button id="btn-logout" class="control-btn" title="Exit Game" style="color: var(--color-danger);">
-                <i class="fa-solid fa-right-from-bracket"></i>
+            <button id="btn-logout" class="control-btn" title="Exit Game" aria-label="Exit game" style="color: var(--color-danger);">
+                <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
             </button>
         </nav>
 
         <!-- Creature Sheet Left Side Panel -->
-        <div id="creature-sheet-panel" class="glassmorphism">
+        <div id="creature-sheet-panel" class="glassmorphism minimized">
             <!-- Minimize / Expand Button stuck to right edge of panel -->
             <button id="creature-sheet-minimize-btn" class="cs-minimize-btn" title="Minimize Creature Sheet">
                 <i class="fa-solid fa-chevron-left"></i>
@@ -796,7 +796,7 @@
         </div>
 
         <!-- Player Sheet Left Side Panel -->
-        <div id="player-sheet-panel" class="glassmorphism">
+        <div id="player-sheet-panel" class="glassmorphism minimized">
             <!-- Minimize / Expand Button stuck to right edge of panel -->
             <button id="player-sheet-minimize-btn" class="cs-minimize-btn" title="Minimize Player Sheet">
                 <i class="fa-solid fa-chevron-left"></i>
@@ -830,19 +830,19 @@
                                 title="Whisper rolls from this sheet to GM only"><i class="fa-solid fa-user-secret"></i>
                                 GM</button>
                             <button type="button" class="ps-settings-cog-btn" id="ps-btn-sheet-settings"
-                                title="Sheet Settings"><i class="fa-solid fa-gear"></i></button>
+                                title="Sheet Settings" aria-label="Sheet Settings"><i class="fa-solid fa-gear" aria-hidden="true"></i></button>
                         </div>
                     </div>
                     <!-- Inner Tabs Header -->
-                    <div class="ps-tabs-header"
+                    <div class="ps-tabs-header" role="tablist" aria-label="Character sheet sections"
                         style="display: flex; flex-shrink: 0; background: rgba(0,0,0,0.2); border-bottom: 1px solid var(--color-border-subtle);">
-                        <button class="ps-tab-btn active" data-tab="ps-primary"
+                        <button class="ps-tab-btn active" data-tab="ps-primary" role="tab" aria-selected="true"
                             style="flex:1; padding:10px 0; background:transparent; border:none; color:var(--color-text-primary); cursor:pointer; font-weight:600; border-bottom: 2px solid transparent;">Primary</button>
-                        <button class="ps-tab-btn" data-tab="ps-equipment"
+                        <button class="ps-tab-btn" data-tab="ps-equipment" role="tab" aria-selected="false"
                             style="flex:1; padding:10px 0; background:transparent; border:none; color:var(--color-text-secondary); cursor:pointer; font-weight:600; border-bottom: 2px solid transparent;">Equipment</button>
-                        <button class="ps-tab-btn" data-tab="ps-spells"
+                        <button class="ps-tab-btn" data-tab="ps-spells" role="tab" aria-selected="false"
                             style="flex:1; padding:10px 0; background:transparent; border:none; color:var(--color-text-secondary); cursor:pointer; font-weight:600; border-bottom: 2px solid transparent;">Spells</button>
-                        <button class="ps-tab-btn" data-tab="ps-info"
+                        <button class="ps-tab-btn" data-tab="ps-info" role="tab" aria-selected="false"
                             style="flex:1; padding:10px 0; background:transparent; border:none; color:var(--color-text-secondary); cursor:pointer; font-weight:600; border-bottom: 2px solid transparent;">Abilities</button>
                     </div>
                     <!-- Inner Tabs Content Area -->
@@ -1067,34 +1067,34 @@
 
 
         <!-- Right Panels (Collapsible Vertical Toolbar & Flyout Drawer) -->
-        <aside id="vtt-sidebar" class="glassmorphism">
+        <aside id="vtt-sidebar" class="glassmorphism" aria-label="Tabletop sidebar">
             <!-- Vertical Tab Strip (Mirrors left toolbar) -->
-            <div class="sidebar-tabs">
-                <button class="tab-header control-btn" data-tab="tab-chat" title="Game Chat & Dice Roller">
-                    <i class="fa-solid fa-comments"></i>
+            <div class="sidebar-tabs" role="tablist" aria-label="Sidebar panels">
+                <button class="tab-header control-btn" data-tab="tab-chat" role="tab" aria-selected="false" aria-controls="tab-chat" title="Game Chat & Dice Roller" aria-label="Game Chat & Dice Roller">
+                    <i class="fa-solid fa-comments" aria-hidden="true"></i>
                 </button>
-                <button class="tab-header control-btn" data-tab="tab-characters" title="Player Characters">
-                    <i class="fa-solid fa-users"></i>
+                <button class="tab-header control-btn" data-tab="tab-characters" role="tab" aria-selected="false" aria-controls="tab-characters" title="Player Characters" aria-label="Player Characters">
+                    <i class="fa-solid fa-users" aria-hidden="true"></i>
                 </button>
-                <button class="tab-header control-btn" data-tab="tab-handouts" title="Campaign Handouts">
-                    <i class="fa-solid fa-note-sticky"></i>
+                <button class="tab-header control-btn" data-tab="tab-handouts" role="tab" aria-selected="false" aria-controls="tab-handouts" title="Campaign Handouts" aria-label="Campaign Handouts">
+                    <i class="fa-solid fa-note-sticky" aria-hidden="true"></i>
                 </button>
                 <div class="control-divider gm-only"></div>
-                <button class="tab-header control-btn gm-only" data-tab="tab-library"
-                    title="Bestiary Drawer (Drag & Drop)">
-                    <i class="fa-solid fa-book-skull"></i>
+                <button class="tab-header control-btn gm-only" data-tab="tab-library" role="tab" aria-selected="false" aria-controls="tab-library"
+                    title="Bestiary Drawer (Drag & Drop)" aria-label="Bestiary Drawer">
+                    <i class="fa-solid fa-book-skull" aria-hidden="true"></i>
                 </button>
-                <button class="tab-header control-btn gm-only" data-tab="tab-assets"
-                    title="Asset Gallery (Drag & Drop)">
-                    <i class="fa-solid fa-photo-film"></i>
+                <button class="tab-header control-btn gm-only" data-tab="tab-assets" role="tab" aria-selected="false" aria-controls="tab-assets"
+                    title="Asset Gallery (Drag & Drop)" aria-label="Asset Gallery">
+                    <i class="fa-solid fa-photo-film" aria-hidden="true"></i>
                 </button>
-                <button class="tab-header control-btn gm-only" data-tab="tab-tables" title="Roll Tables & Card Decks">
-                    <i class="fa-solid fa-dice-d20"></i>
+                <button class="tab-header control-btn gm-only" data-tab="tab-tables" role="tab" aria-selected="false" aria-controls="tab-tables" title="Roll Tables & Card Decks" aria-label="Roll Tables & Card Decks">
+                    <i class="fa-solid fa-dice-d20" aria-hidden="true"></i>
                 </button>
                 <div style="flex-grow: 1;"></div>
                 <div class="control-divider"></div>
-                <button class="tab-header control-btn" data-tab="tab-config" title="Settings & Preferences">
-                    <i class="fa-solid fa-gears"></i>
+                <button class="tab-header control-btn" data-tab="tab-config" role="tab" aria-selected="false" aria-controls="tab-config" title="Settings & Preferences" aria-label="Settings & Preferences">
+                    <i class="fa-solid fa-gears" aria-hidden="true"></i>
                 </button>
             </div>
 
@@ -1106,7 +1106,7 @@
                 <!-- Chat Panel -->
                 <div id="tab-chat" class="tab-panel">
 
-                    <div id="chat-messages" class="chat-message-list scroll-styled">
+                    <div id="chat-messages" class="chat-message-list scroll-styled" aria-live="polite" aria-relevant="additions">
                         <!-- Dynamic chat messages go here -->
                         <div class="chat-message system-card">
                             <span class="timestamp">12:00</span>
@@ -1136,9 +1136,10 @@
                         </div>
                         <div class="flex-row">
                             <input type="text" id="chat-input"
+                                aria-label="Chat message or dice roll formula"
                                 placeholder="Type message or roll formula (e.g. /roll 2d6+3)..." autocomplete="off">
-                            <button id="btn-chat-send" class="btn btn-icon btn-primary" title="Send Message (Enter)">
-                                <i class="fa-solid fa-paper-plane"></i>
+                            <button id="btn-chat-send" class="btn btn-icon btn-primary" title="Send Message (Enter)" aria-label="Send message">
+                                <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>
                             </button>
                         </div>
                     </div>
@@ -1265,11 +1266,11 @@
                                 Media Files</h3>
                             <div class="header-actions" style="display: flex; gap: 4px; align-items: center;">
                                 <button id="btn-asset-view-toggle" class="btn btn-xxs btn-secondary"
-                                    title="Toggle Grid / List View">
-                                    <i class="fa-solid fa-list"></i>
+                                    title="Toggle Grid / List View" aria-label="Toggle asset grid or list view">
+                                    <i class="fa-solid fa-list" aria-hidden="true"></i>
                                 </button>
-                                <button id="btn-asset-new-folder" class="btn btn-xxs btn-secondary" title="New Folder">
-                                    <i class="fa-solid fa-folder-plus"></i>
+                                <button id="btn-asset-new-folder" class="btn btn-xxs btn-secondary" title="New Folder" aria-label="Create new asset folder">
+                                    <i class="fa-solid fa-folder-plus" aria-hidden="true"></i>
                                 </button>
                             </div>
                         </div>
@@ -1304,14 +1305,14 @@
                             <!-- Search & Zoom Toolbar -->
                             <div class="flex-row" style="gap: 6px; margin-bottom: 6px; align-items: center;">
                                 <div class="search-box" style="flex: 1;">
-                                    <input type="text" id="asset-search" placeholder="Search assets...">
-                                    <i class="fa-solid fa-magnifying-glass search-icon"></i>
+                                    <input type="text" id="asset-search" aria-label="Search assets" placeholder="Search assets...">
+                                    <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
                                 </div>
                                 <div class="asset-zoom-wrap flex-row"
                                     style="align-items: center; gap: 4px; font-size: 0.7rem; color: var(--color-text-muted); background: rgba(0,0,0,0.25); padding: 4px 6px; border-radius: 4px; border: 1px solid var(--color-border-subtle);"
                                     title="Thumbnail Size">
-                                    <i class="fa-solid fa-image" style="font-size: 0.65rem;"></i>
-                                    <input type="range" id="asset-zoom-slider" min="60" max="140" value="80" step="5"
+                                    <i class="fa-solid fa-image" style="font-size: 0.65rem;" aria-hidden="true"></i>
+                                    <input type="range" id="asset-zoom-slider" aria-label="Asset thumbnail size" min="60" max="140" value="80" step="5"
                                         style="width: 50px; height: 3px; accent-color: var(--color-gold-base); cursor: pointer;">
                                 </div>
                             </div>
@@ -1336,7 +1337,7 @@
                                     <button id="btn-asset-batch-delete" class="btn btn-xxs btn-danger"
                                         title="Delete selected assets"><i class="fa-solid fa-trash"></i> Delete</button>
                                     <button id="btn-asset-batch-clear" class="btn btn-xxs btn-ghost"
-                                        title="Clear selection"><i class="fa-solid fa-xmark"></i></button>
+                                        title="Clear selection" aria-label="Clear asset selection"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
                                 </div>
                             </div>
 
@@ -1363,7 +1364,7 @@
                             </div>
 
                             <!-- Upload Progress Bar Toast -->
-                            <div id="asset-upload-progress" class="asset-upload-progress vtt-hidden"
+                            <div id="asset-upload-progress" class="asset-upload-progress vtt-hidden" role="status" aria-live="polite"
                                 style="margin-top: 6px; background: rgba(18, 22, 33, 0.95); border: 1px solid var(--color-gold-base); border-radius: 6px; padding: 6px 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.5);">
                                 <div class="flex-row"
                                     style="justify-content: space-between; align-items: center; font-size: 0.75rem; margin-bottom: 4px;">
@@ -4828,7 +4829,7 @@
     </div>
 
     <!-- Front-End Code scripts bundle -->
-    <script type="module" src="js/bootstrap/vtt-boot.js?v=mx1tfdwl"></script>
+    <script type="module" src="js/bootstrap/vtt-boot.js?v=mx341wp5"></script>
 
     <!-- Bestiary Advanced Filter Modal -->
     <div id="modal-bestiary-filter" class="vtt-overlay-panel vtt-hidden" style="z-index: 10005;">

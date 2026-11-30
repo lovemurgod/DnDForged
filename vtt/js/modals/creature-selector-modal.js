@@ -159,7 +159,7 @@ export async function openCreatureSelectorModal(options = {}) {
                 <i class="fa-solid ${confirmIcon || 'fa-paw'}"></i>
                 <span>${title}</span>
             </h3>
-            <button id="csm-close-btn" class="btn btn-icon btn-secondary" title="Close"><i class="fa-solid fa-xmark"></i></button>
+            <button id="csm-close-btn" class="btn btn-icon btn-secondary" title="Close" aria-label="Close creature selector"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
 
         <div class="creature-selector-container">
@@ -167,8 +167,8 @@ export async function openCreatureSelectorModal(options = {}) {
             <div class="creature-selector-list-pane">
                 <div class="creature-selector-search-box">
                     <div style="position:relative; flex:1;">
-                        <input type="text" id="csm-search-input" class="vtt-input" placeholder="Search creatures by name, type, source..." autofocus autocomplete="off">
-                        <button id="csm-search-clear" type="button" title="Clear search" style="display:none;" class="csm-input-clear-btn"><i class="fa-solid fa-xmark"></i></button>
+                        <input type="text" id="csm-search-input" class="vtt-input" aria-label="Search creatures" placeholder="Search creatures by name, type, source..." autofocus autocomplete="off">
+                        <button id="csm-search-clear" type="button" title="Clear search" aria-label="Clear creature search" style="display:none;" class="csm-input-clear-btn"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
                     </div>
                     <button id="csm-filter-toggle" class="btn btn-secondary btn-sm" title="Advanced Filters">
                         <i class="fa-solid fa-filter"></i>
@@ -180,7 +180,7 @@ export async function openCreatureSelectorModal(options = {}) {
                 <!-- Quick Filter Toolbar -->
                 <div class="creature-selector-quick-filters">
                     <div class="csm-filter-group">
-                        <label>CR Min</label>
+                        <label for="csm-cr-min">CR Min</label>
                         <select id="csm-cr-min" class="vtt-select">
                             <option value="">Any</option>
                             <option value="0">0</option>
@@ -191,7 +191,7 @@ export async function openCreatureSelectorModal(options = {}) {
                         </select>
                     </div>
                     <div class="csm-filter-group">
-                        <label>CR Max</label>
+                        <label for="csm-cr-max">CR Max</label>
                         <select id="csm-cr-max" class="vtt-select">
                             <option value="">Any</option>
                             <option value="0">0</option>
@@ -202,7 +202,7 @@ export async function openCreatureSelectorModal(options = {}) {
                         </select>
                     </div>
                     <div class="csm-filter-group" style="flex:1;">
-                        <label>Type</label>
+                        <label for="csm-type-sel">Type</label>
                         <select id="csm-type-sel" class="vtt-select">
                             <option value="">All Types</option>
                             ${Array.from(availableTypes)
@@ -457,6 +457,8 @@ export async function openCreatureSelectorModal(options = {}) {
                 state.selectedMonster.name === monster.name;
             row.className = `csm-row ${isSelected ? 'active-row' : ''}`;
             row.dataset.id = monster.id || monster.name;
+            row.setAttribute('role', 'button');
+            row.setAttribute('tabindex', '0');
 
             const crStr = formatCrDisplay(monster.cr);
             const typeStr = monster.type || monster.subtype || '—';
@@ -475,6 +477,12 @@ export async function openCreatureSelectorModal(options = {}) {
 
             row.addEventListener('click', () => {
                 selectMonster(monster);
+            });
+            row.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    selectMonster(monster);
+                }
             });
 
             fragment.appendChild(row);

@@ -43,7 +43,8 @@ sourcesRouter.get('/sources', verifyGmOrSecret, (req, res) => {
         const campaignId = req.query.campaignId ? String(req.query.campaignId) : null;
         res.json(getSourceManager().getAllSources(campaignId));
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Sources] Error:', err);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -54,7 +55,8 @@ sourcesRouter.post('/sources/toggle', verifyGmOrSecret, (req, res) => {
         broadcastSourcesSync();
         res.json(result);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Sources] Error:', err);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -65,7 +67,8 @@ sourcesRouter.post('/sources/batch-toggle', verifyGmOrSecret, (req, res) => {
         broadcastSourcesSync();
         res.json(result);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Sources] Error:', err);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -76,7 +79,8 @@ sourcesRouter.post('/sources/toggle-partnered', verifyGmOrSecret, (req, res) => 
         broadcastSourcesSync();
         res.json(result);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Sources] Error:', err);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -87,7 +91,8 @@ sourcesRouter.post('/sources/toggle-ua', verifyGmOrSecret, (req, res) => {
         broadcastSourcesSync();
         res.json(result);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Sources] Error:', err);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -96,7 +101,8 @@ sourcesRouter.post('/sources/ui-state', verifyGmOrSecret, (req, res) => {
         const result = getSourceManager().saveUiState(req.body || {});
         res.json(result);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Sources] Error:', err);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -107,7 +113,8 @@ sourcesRouter.post('/sources/apply-preset', verifyGmOrSecret, (req, res) => {
         broadcastSourcesSync();
         res.json(result);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Sources] Error:', err);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -118,7 +125,8 @@ sourcesRouter.post('/sources/reset-campaign', verifyGmOrSecret, (req, res) => {
         broadcastSourcesSync();
         res.json(result);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Sources] Error:', err);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -127,7 +135,8 @@ sourcesRouter.get('/sources/details', verifyGmOrSecret, (req, res) => {
         const { category, code } = req.query;
         res.json(getSourceManager().getSourceDetails(String(category || ''), String(code || '')));
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Sources] Error:', err);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -139,7 +148,8 @@ sourcesRouter.post('/sources/details', verifyGmOrSecret, (req, res) => {
         }
         res.json(result);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Sources] Error:', err);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -151,7 +161,8 @@ sourcesRouter.post('/sources/custom', verifyGmOrSecret, (req, res) => {
         }
         res.json(result);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Sources] Error:', err);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -165,7 +176,8 @@ sourcesRouter.delete('/sources/custom', verifyGmOrSecret, (req, res) => {
         }
         res.json(result);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Sources] Error:', err);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -186,7 +198,8 @@ sourcesRouter.post('/sources/add-file', verifyGmOrSecret, (req, res) => {
         }
         res.json(result);
     } catch (err) {
-        res.status(500).json({ success: false, error: err.message });
+        console.error('[Sources] Error:', err);
+        res.status(500).json({ success: false, error: 'Internal server error' });
     } finally {
         try {
             fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -201,7 +214,8 @@ sourcesRouter.get('/sources/search', verifyGmOrSecret, (req, res) => {
         const limit = req.query.limit ? parseInt(String(req.query.limit), 10) : 50;
         res.json(getSourceManager().searchCompendium({ category, query, limit }));
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Sources] Error:', err);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -212,7 +226,8 @@ sourcesRouter.get('/sources/search-global', verifyGmOrSecret, (req, res) => {
         const limit = req.query.limit ? parseInt(String(req.query.limit), 10) : 50;
         res.json(getSourceManager().searchAllCompendium(query, { category, limit }));
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Sources] Error:', err);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -223,7 +238,8 @@ sourcesRouter.get('/sources/entity', verifyGmOrSecret, (req, res) => {
         const source = String(req.query.source || '');
         res.json(getSourceManager().getEntityFullData({ category, name, source }));
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Sources] Error:', err);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -234,7 +250,8 @@ sourcesRouter.get('/sources/preview', verifyGmOrSecret, (req, res) => {
         const source = String(req.query.source || '');
         res.json(getSourceManager().getFormattedStatblock(category, name, source));
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Sources] Error:', err);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -252,7 +269,8 @@ sourcesRouter.get('/sources/export', verifyGmOrSecret, (req, res) => {
         const jsonText = fs.readFileSync(tmpFile, 'utf8');
         res.json({ success: true, fileName: `${safeCode}.json`, content: jsonText });
     } catch (err) {
-        res.status(500).json({ success: false, error: err.message });
+        console.error('[Sources] Error:', err);
+        res.status(500).json({ success: false, error: 'Internal server error' });
     } finally {
         try {
             fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -325,7 +343,8 @@ sourcesRouter.post('/sources/inspect-bulk', verifyGmOrSecret, (req, res) => {
         try {
             fs.rmSync(stageDir, { recursive: true, force: true });
         } catch (_) {}
-        return res.status(500).json({ success: false, error: err.message });
+        console.error('[Sources] Error:', err);
+        return res.status(500).json({ success: false, error: 'Internal server error' });
     }
 });
 
@@ -365,7 +384,8 @@ sourcesRouter.post('/sources/execute-bulk', verifyGmOrSecret, (req, res) => {
         }
         return res.json(result);
     } catch (err) {
-        return res.status(500).json({ success: false, error: err.message });
+        console.error('[Sources] Error:', err);
+        return res.status(500).json({ success: false, error: 'Internal server error' });
     } finally {
         for (const token of consumedTokens) {
             const stage = stagedBulkBatches.get(token);
@@ -388,6 +408,7 @@ sourcesRouter.post('/sources/import-url', verifyGmOrSecret, async (req, res) => 
         }
         res.json(result);
     } catch (err) {
-        res.status(500).json({ success: false, error: err.message });
+        console.error('[Sources] Error:', err);
+        res.status(500).json({ success: false, error: 'Internal server error' });
     }
 });

@@ -163,27 +163,29 @@ test('Static Web P2P Build: docs/play & docs/prep', async (t) => {
         }
     });
 
-    await t.test('1:1 CC0 SVG token integrity across all SRD creatures in docs/play', () => {
+    await t.test('1:1 token integrity across all SRD creatures in docs/play', () => {
         const catalogPath = path.join(rootDir, 'docs', 'play', 'data', 'bestiary-catalog.json');
         const creatures = JSON.parse(fs.readFileSync(catalogPath, 'utf8'));
         assert.ok(Array.isArray(creatures) && creatures.length > 0, 'bestiary-catalog.json must be non-empty');
 
         const tokenDir = path.join(rootDir, 'docs', 'play', 'img', 'bestiary', 'tokens');
-        const filesInTokenDir = fs.readdirSync(tokenDir);
-        const webpFiles = filesInTokenDir.filter((f) => f.toLowerCase().endsWith('.webp'));
-        assert.strictEqual(webpFiles.length, 0, 'Static SRD token directory must not contain .webp files');
+        assert.ok(fs.existsSync(tokenDir), 'docs/play/img/bestiary/tokens must exist');
 
         for (const creature of creatures) {
             assert.ok(creature.tokenUrl, `Creature ${creature.name} must define tokenUrl`);
             assert.ok(
-                creature.tokenUrl.endsWith('.svg'),
-                `Creature ${creature.name} tokenUrl (${creature.tokenUrl}) must use .svg in static SRD build`
+                creature.tokenUrl.endsWith('.svg') || creature.tokenUrl.endsWith('.webp'),
+                `Creature ${creature.name} tokenUrl (${creature.tokenUrl}) must use .webp or .svg in static SRD build`
             );
             const relTokenPath = creature.tokenUrl.replace(/^\/+/, '');
             const fullTokenPath = path.join(rootDir, 'docs', 'play', relTokenPath);
-            assert.ok(fs.existsSync(fullTokenPath), `Missing SVG token file ${fullTokenPath} for ${creature.name}`);
-            const svgHeader = fs.readFileSync(fullTokenPath, 'utf8').slice(0, 200);
-            assert.ok(svgHeader.includes('<svg'), `Token ${fullTokenPath} must be valid SVG XML`);
+            assert.ok(fs.existsSync(fullTokenPath), `Missing token file ${fullTokenPath} for ${creature.name}`);
+            if (creature.tokenUrl.endsWith('.svg')) {
+                const svgHeader = fs.readFileSync(fullTokenPath, 'utf8').slice(0, 200);
+                assert.ok(svgHeader.includes('<svg'), `Token ${fullTokenPath} must be valid SVG XML`);
+            } else {
+                assert.ok(fs.statSync(fullTokenPath).size > 0, `Token ${fullTokenPath} must be non-empty .webp`);
+            }
         }
     });
 
@@ -324,7 +326,7 @@ test('Static Web P2P Build: docs/play & docs/prep', async (t) => {
             const sheetJsRes = await fetch(`http://127.0.0.1:${port}/play/js/vtt-sheet-popout.js`);
             assert.strictEqual(sheetJsRes.status, 200);
 
-            const uploadRes = await fetch(`http://127.0.0.1:${port}/vtt-uploads/hello.txt`);
+            const uploadRes = await fetch(`http://127.0.0.1:${port}/vtt-uploads/hello.txt?campaignId=camp_alpha`);
             assert.strictEqual(uploadRes.status, 200);
             assert.strictEqual(await uploadRes.text(), 'upload-ok');
             assert.ok(uploadRes.headers.get('content-security-policy')?.includes('sandbox'));

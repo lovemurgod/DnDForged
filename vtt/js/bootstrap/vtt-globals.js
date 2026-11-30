@@ -5,6 +5,8 @@
  */
 
 import { generateArcaneTokenDataUrl } from '../creature-sheet/creature-renderer.js';
+import { vttEventBus } from '../vtt-event-bus.js';
+import { initToastSystem } from '../vtt-toast.js';
 
 export function initVttGlobals() {
     if (typeof window === 'undefined') return;
@@ -29,6 +31,7 @@ export function initVttGlobals() {
     if (!window.VTT.generateArcaneToken) {
         window.VTT.generateArcaneToken = generateArcaneTokenDataUrl;
     }
+    initToastSystem({ vtt: window.VTT, eventBus: vttEventBus, globalObj: window });
     window.vttSanitizeHtml = vttSanitizeHtml;
     window.vttAuthHeaders = vttAuthHeaders;
 }

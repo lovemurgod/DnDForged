@@ -3,6 +3,8 @@ import { initVttCreatureSheet } from '../vtt-creature-sheet.js';
 import { generateArcaneTokenDataUrl } from '../creature-sheet/creature-renderer.js';
 import { initVttSpellManager } from '../vtt-spell-manager.js';
 import { initVttPlayerSheet } from '../vtt-player-sheet.js';
+import { vttEventBus } from '../vtt-event-bus.js';
+import { initToastSystem } from '../vtt-toast.js';
 
 document.querySelectorAll('.standalone-logo').forEach((img) => {
     img.addEventListener('error', () => {
@@ -53,6 +55,28 @@ window.VTT = {
     sheetWindowManager: SheetWindowManager,
     generateArcaneToken: generateArcaneTokenDataUrl
 };
+initToastSystem({ vtt: window.VTT, eventBus: vttEventBus, globalObj: window });
+
+if (typeof BroadcastChannel !== 'undefined') {
+    try {
+        const themeBc = new BroadcastChannel('forgedvtt_theme_sync');
+        themeBc.onmessage = (ev) => {
+            if (ev?.data?.type === 'vtt:theme-change') {
+                if (ev.data.themeId) document.documentElement.setAttribute('data-theme', ev.data.themeId);
+                if (ev.data.colorblindMode) {
+                    document.documentElement.setAttribute('data-colorblind', ev.data.colorblindMode);
+                }
+            }
+        };
+    } catch (_) {}
+}
+window.addEventListener('storage', (ev) => {
+    if (ev.key === 'vtt_theme' && ev.newValue) {
+        document.documentElement.setAttribute('data-theme', ev.newValue);
+    } else if (ev.key === 'vtt_colorblind_mode' && ev.newValue) {
+        document.documentElement.setAttribute('data-colorblind', ev.newValue);
+    }
+});
 
 const titleEl = document.getElementById('header-sheet-title');
 const campBadge = document.getElementById('header-campaign-badge');

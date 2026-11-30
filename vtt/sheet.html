@@ -101,15 +101,15 @@
                         </div>
                         <div class="ps-actions-group">
                             <button type="button" class="ps-whisper-btn" id="ps-btn-gm-whisper" title="Whisper rolls from this sheet to GM only"><i class="fa-solid fa-user-secret"></i> GM</button>
-                            <button type="button" class="ps-settings-cog-btn" id="ps-btn-sheet-settings" title="Sheet Settings"><i class="fa-solid fa-gear"></i></button>
+                            <button type="button" class="ps-settings-cog-btn" id="ps-btn-sheet-settings" title="Sheet Settings" aria-label="Sheet Settings"><i class="fa-solid fa-gear" aria-hidden="true"></i></button>
                         </div>
                     </div>
                     <!-- Inner Tabs Header -->
-                    <div class="ps-tabs-header" style="display: flex; flex-shrink: 0; background: rgba(0,0,0,0.2); border-bottom: 1px solid var(--color-border-subtle);">
-                        <button class="ps-tab-btn active" data-tab="ps-primary" style="flex:1; padding:10px 0; background:transparent; border:none; color:var(--color-text-primary); cursor:pointer; font-weight:600; border-bottom: 2px solid transparent;">Primary</button>
-                        <button class="ps-tab-btn" data-tab="ps-equipment" style="flex:1; padding:10px 0; background:transparent; border:none; color:var(--color-text-secondary); cursor:pointer; font-weight:600; border-bottom: 2px solid transparent;">Equipment</button>
-                        <button class="ps-tab-btn" data-tab="ps-spells" style="flex:1; padding:10px 0; background:transparent; border:none; color:var(--color-text-secondary); cursor:pointer; font-weight:600; border-bottom: 2px solid transparent;">Spells</button>
-                        <button class="ps-tab-btn" data-tab="ps-info" style="flex:1; padding:10px 0; background:transparent; border:none; color:var(--color-text-secondary); cursor:pointer; font-weight:600; border-bottom: 2px solid transparent;">Abilities</button>
+                    <div class="ps-tabs-header" role="tablist" aria-label="Character sheet sections" style="display: flex; flex-shrink: 0; background: rgba(0,0,0,0.2); border-bottom: 1px solid var(--color-border-subtle);">
+                        <button class="ps-tab-btn active" data-tab="ps-primary" role="tab" aria-selected="true" style="flex:1; padding:10px 0; background:transparent; border:none; color:var(--color-text-primary); cursor:pointer; font-weight:600; border-bottom: 2px solid transparent;">Primary</button>
+                        <button class="ps-tab-btn" data-tab="ps-equipment" role="tab" aria-selected="false" style="flex:1; padding:10px 0; background:transparent; border:none; color:var(--color-text-secondary); cursor:pointer; font-weight:600; border-bottom: 2px solid transparent;">Equipment</button>
+                        <button class="ps-tab-btn" data-tab="ps-spells" role="tab" aria-selected="false" style="flex:1; padding:10px 0; background:transparent; border:none; color:var(--color-text-secondary); cursor:pointer; font-weight:600; border-bottom: 2px solid transparent;">Spells</button>
+                        <button class="ps-tab-btn" data-tab="ps-info" role="tab" aria-selected="false" style="flex:1; padding:10px 0; background:transparent; border:none; color:var(--color-text-secondary); cursor:pointer; font-weight:600; border-bottom: 2px solid transparent;">Abilities</button>
                     </div>
                     <!-- Inner Tabs Content Area -->
                     <div class="ps-tabs-body scroll-styled" style="flex: 1; position: relative; overflow-y: auto;">

@@ -406,6 +406,7 @@ test('Comprehensive Audit Remediation Suite', async (t) => {
             vm.runInNewContext(p2pCode, {
                 window: mockWindow,
                 localStorage: { getItem: () => null },
+                URL,
                 setTimeout,
                 clearTimeout
             });

@@ -928,19 +928,27 @@
                     {
                         name: 'PBKDF2',
                         salt: new TextEncoder().encode(salt),
-                        iterations: 100000,
+                        iterations: 600000,
                         hash: 'SHA-256'
                     },
                     keyMaterial,
                     256
                 );
                 pbkdf2Hash = Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, '0')).join('');
-                hashAlgo = 'pbkdf2-sha256-100k';
+                hashAlgo = 'pbkdf2-sha256-600k';
                 sha256Hash = '';
                 hasPassword = true;
             }
 
-            this.gmCredentials = { username: cleanUser, salt, pbkdf2Hash, hashAlgo, sha256Hash, hasPassword };
+            this.gmCredentials = {
+                username: cleanUser,
+                salt,
+                pbkdf2Hash,
+                hashAlgo,
+                iterations: hashAlgo === 'pbkdf2-sha256-600k' ? 600000 : 100000,
+                sha256Hash,
+                hasPassword
+            };
             await idbSet('gmCredentials', this.gmCredentials);
             if (this.dirHandle) {
                 await this._writeJsonToDir('gm-credentials.json', this.gmCredentials);
@@ -1019,8 +1027,13 @@
             };
         }
 
-        _importSingleEntity(camp, campaignId, entityType, item) {
-            if (!item || typeof item !== 'object') return false;
+        _importSingleEntity(camp, campaignId, entityType, rawItem) {
+            if (!rawItem || typeof rawItem !== 'object') return false;
+            const item = JSON.parse(
+                JSON.stringify(rawItem, (k, v) =>
+                    k === '__proto__' || k === 'constructor' || k === 'prototype' ? undefined : v
+                )
+            );
             camp.maps = camp.maps || {};
             camp.characters = camp.characters || {};
             camp.rollTables = camp.rollTables || { tables: [], assetTables: [], decks: [] };

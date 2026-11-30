@@ -2705,6 +2705,13 @@ i[class*="fa-regular"] {
     font-weight: 800;
 }
 
+.hero-prep {
+    padding: 13px 20px;
+    font-family: var(--font-primary);
+    font-size: 0.96rem;
+    font-weight: 700;
+}
+
 .text-link,
 .role-block a,
 .start-note a,
@@ -3557,7 +3564,8 @@ i[class*="fa-regular"] {
     }
 
     .hero-actions .btn-vtt-gold,
-    .hero-actions .btn-vtt-itch {
+    .hero-actions .btn-vtt-itch,
+    .hero-actions .btn-vtt-outline {
         width: 100%;
         justify-content: center;
     }

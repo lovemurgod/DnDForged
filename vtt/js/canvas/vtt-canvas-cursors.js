@@ -222,7 +222,10 @@ function encodeSvgCursor(svgBody, key) {
     return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${hx} ${hy}, ${fallback}`;
 }
 
-function renderLucideDualLayer(iconSvg, { fill, stroke, outline, strokeWidth = 2, haloWidth = 4.2, fillOpacity = 0.28 }) {
+function renderLucideDualLayer(
+    iconSvg,
+    { fill, stroke, outline, strokeWidth = 2, haloWidth = 4.2, fillOpacity = 0.28 }
+) {
     return (
         `<g fill="${fill}" fill-opacity="${fillOpacity}" stroke="${outline}" stroke-width="${haloWidth}" stroke-linecap="round" stroke-linejoin="round">${iconSvg}</g>` +
         `<g fill="none" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round">${iconSvg}</g>`

@@ -182,10 +182,12 @@ export function initVttChat(vtt, chatHistory) {
         }
     }
 
+    const MAX_CHAT_DOM_MESSAGES = 500;
+
     // Load initial chat history
     if (chatHistory && chatHistory.length > 0) {
         chatMessages.innerHTML = '';
-        chatHistory.forEach((msg) => appendMessageToDom(msg, true));
+        chatHistory.slice(-MAX_CHAT_DOM_MESSAGES).forEach((msg) => appendMessageToDom(msg, true));
     }
 
     // Connect WebSocket hooks
@@ -779,47 +781,61 @@ export function initVttChat(vtt, chatHistory) {
 
         let tooltipHoverTimer;
 
+        const showTooltipPopover = (target) => {
+            clearTimeout(tooltipHoverTimer);
+            const text = target.getAttribute('data-tooltip');
+            if (!text) return;
+
+            if (typeof window !== 'undefined' && typeof window.vttSanitizeHtml === 'function') {
+                popoverEl.innerHTML = window.vttSanitizeHtml(text);
+            } else {
+                popoverEl.textContent = text;
+            }
+
+            // Show popover to compute its dimensions
+            popoverEl.showPopover();
+
+            const rect = target.getBoundingClientRect();
+            const popRect = popoverEl.getBoundingClientRect();
+
+            let top = rect.top - popRect.height - 8;
+            let left = rect.left + rect.width / 2 - popRect.width / 2;
+
+            // boundary checks
+            if (top < 0) top = rect.bottom + 8; // flip to bottom
+            if (left < 0) left = 8;
+            if (left + popRect.width > window.innerWidth) left = window.innerWidth - popRect.width - 8;
+
+            popoverEl.style.top = top + 'px';
+            popoverEl.style.left = left + 'px';
+        };
+
+        const hideTooltipPopover = (target, relatedTarget) => {
+            if (!relatedTarget || !target.contains(relatedTarget)) {
+                tooltipHoverTimer = setTimeout(() => {
+                    popoverEl.hidePopover();
+                }, 50);
+            }
+        };
+
         chatMessages.addEventListener('mouseover', (e) => {
             const target = e.target.closest('[data-tooltip]');
-            if (target) {
-                clearTimeout(tooltipHoverTimer);
-                const text = target.getAttribute('data-tooltip');
-                if (!text) return;
-
-                if (typeof window !== 'undefined' && typeof window.vttSanitizeHtml === 'function') {
-                    popoverEl.innerHTML = window.vttSanitizeHtml(text);
-                } else {
-                    popoverEl.textContent = text;
-                }
-
-                // Show popover to compute its dimensions
-                popoverEl.showPopover();
-
-                const rect = target.getBoundingClientRect();
-                const popRect = popoverEl.getBoundingClientRect();
-
-                let top = rect.top - popRect.height - 8;
-                let left = rect.left + rect.width / 2 - popRect.width / 2;
-
-                // boundary checks
-                if (top < 0) top = rect.bottom + 8; // flip to bottom
-                if (left < 0) left = 8;
-                if (left + popRect.width > window.innerWidth) left = window.innerWidth - popRect.width - 8;
-
-                popoverEl.style.top = top + 'px';
-                popoverEl.style.left = left + 'px';
-            }
+            if (target) showTooltipPopover(target);
         });
 
         chatMessages.addEventListener('mouseout', (e) => {
             const target = e.target.closest('[data-tooltip]');
-            if (target) {
-                if (!e.relatedTarget || !target.contains(e.relatedTarget)) {
-                    tooltipHoverTimer = setTimeout(() => {
-                        popoverEl.hidePopover();
-                    }, 50);
-                }
-            }
+            if (target) hideTooltipPopover(target, e.relatedTarget);
+        });
+
+        chatMessages.addEventListener('focusin', (e) => {
+            const target = e.target.closest('[data-tooltip]');
+            if (target) showTooltipPopover(target);
+        });
+
+        chatMessages.addEventListener('focusout', (e) => {
+            const target = e.target.closest('[data-tooltip]');
+            if (target) hideTooltipPopover(target, e.relatedTarget);
         });
     }
 
@@ -1964,6 +1980,9 @@ export function initVttChat(vtt, chatHistory) {
             messageDiv.textContent = stripAllHtmlFallback(rawCardHtml);
         }
         chatMessages.appendChild(messageDiv);
+        while (chatMessages.children.length > MAX_CHAT_DOM_MESSAGES && chatMessages.firstElementChild) {
+            chatMessages.firstElementChild.remove();
+        }
 
         // Auto scroll to bottom
         chatMessages.scrollTop = chatMessages.scrollHeight;
@@ -3373,7 +3392,7 @@ export function initVttChat(vtt, chatHistory) {
         syncChatHistory: (newHistory) => {
             if (chatMessages && Array.isArray(newHistory)) {
                 chatMessages.innerHTML = '';
-                newHistory.forEach((msg) => appendMessageToDom(msg, true));
+                newHistory.slice(-MAX_CHAT_DOM_MESSAGES).forEach((msg) => appendMessageToDom(msg, true));
             }
             renderInitiativeList();
             if (!window.__vttChatAssetsReadyBound) {

@@ -24,10 +24,14 @@ import {
     extractSubdomain,
     getOrCreateCampaign,
     isAuthorizedGmOrSecret,
+    isValidPlayerToken,
+    verifyPlayerOrGmSession,
+    extractCookieValue,
     isLocalOriginUrl,
     isValidAssetPath,
     isLoopbackRequest,
     SERVER_INTERNAL_SECRET,
+    safeTokenEquals,
     saveCampaigns,
     saveChat
 } from './server/state.js';
@@ -83,7 +87,8 @@ const io = new Server(httpServer, {
         methods: ['GET', 'POST']
     },
     allowRequest: (req, cb) => {
-        const allowed = isAllowedWebOrigin(req.headers.origin, req.headers.host);
+        const origin = req.headers.origin;
+        const allowed = isAllowedWebOrigin(origin, req.headers.host) || isAllowedTunnelOrigin(origin);
         cb(null, allowed);
     },
     perMessageDeflate: { threshold: 1024 },
@@ -101,7 +106,12 @@ process.on('unhandledRejection', (reason, promise) => {
     console.error('[Server Error] Unhandled Rejection at:', promise, 'reason:', reason);
 });
 
-// Performance & Parsing Middleware
+// Performance, Security Headers & Parsing Middleware
+app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    next();
+});
 app.use(compression());
 app.use((req, res, next) => {
     cors({
@@ -171,8 +181,8 @@ app.get(['/download/installer', '/download/latest', '/download/setup', '/downloa
     return res.redirect('https://github.com/lovemurgod/DnDForged/releases/download/1.5.0/ForgeDVTT-Setup-1.5.0.exe');
 });
 
-// Uploads with per-campaign subdomain isolation, strict path validation & legacy fallbacks
-app.use('/vtt-uploads', (req, res, next) => {
+// Uploads with per-campaign subdomain isolation, strict path validation & session authorization
+app.use('/vtt-uploads', verifyPlayerOrGmSession, (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self'; media-src 'self'");
     let decodedPath = '';
@@ -197,10 +207,20 @@ app.use('/vtt-uploads', (req, res, next) => {
     const rawCamp = extractSubdomain(req.headers.host) || req.query.campaignId || req.headers['x-campaign-id'];
     const sub = typeof rawCamp === 'string' ? rawCamp.replace(/[^a-zA-Z0-9_-]/g, '').trim() : '';
 
+    // Enforce campaign scope for non-GM player sessions
+    const playerToken =
+        req.headers?.['x-player-token'] || extractCookieValue(req.headers?.cookie, 'forgedvtt_player_token');
+    const playerSession = !isAuthorizedGmOrSecret(req) && playerToken ? isValidPlayerToken(playerToken) : null;
+    if (playerSession && sub && playerSession.campaignId && sub !== playerSession.campaignId) {
+        return res.status(403).send('Forbidden: Cross-campaign upload access denied');
+    }
+
+    const effectiveCampaign = sub || playerSession?.campaignId || '';
+
     // 1. Check campaign-specific uploads directory if campaign or subdomain is active
     const campaignsRoot = path.resolve(DATA_DIR, 'campaigns');
-    if (sub) {
-        const subDir = path.resolve(campaignsRoot, sub, 'uploads');
+    if (effectiveCampaign) {
+        const subDir = path.resolve(campaignsRoot, effectiveCampaign, 'uploads');
         const subFilePath = path.resolve(subDir, relPath);
         if (
             isValidAssetPath(subDir, campaignsRoot) &&
@@ -212,7 +232,7 @@ app.use('/vtt-uploads', (req, res, next) => {
         }
     }
 
-    // 2. Check root UPLOADS_DIR (and campaign uploads folders safely when no explicit campaign was specified)
+    // 2. Check root UPLOADS_DIR (and default campaign uploads only when no campaign scope is set)
     const globalFilePath = path.resolve(UPLOADS_DIR, relPath);
     if (
         isValidAssetPath(globalFilePath, UPLOADS_DIR) &&
@@ -222,7 +242,7 @@ app.use('/vtt-uploads', (req, res, next) => {
         return res.sendFile(globalFilePath);
     }
 
-    if (!sub) {
+    if (!effectiveCampaign) {
         const defaultUploadsDir = path.join(campaignsRoot, 'default', 'uploads');
         const defaultFilePath = path.resolve(defaultUploadsDir, relPath);
         if (
@@ -232,30 +252,21 @@ app.use('/vtt-uploads', (req, res, next) => {
         ) {
             return res.sendFile(defaultFilePath);
         }
-        if (fs.existsSync(campaignsRoot)) {
-            try {
-                for (const entry of fs.readdirSync(campaignsRoot, { withFileTypes: true })) {
-                    if (!entry.isDirectory() || entry.name === 'default') continue;
-                    const campUploadsDir = path.resolve(campaignsRoot, entry.name, 'uploads');
-                    const campFilePath = path.resolve(campUploadsDir, relPath);
-                    if (
-                        isValidAssetPath(campFilePath, campUploadsDir) &&
-                        fs.existsSync(campFilePath) &&
-                        fs.statSync(campFilePath).isFile()
-                    ) {
-                        return res.sendFile(campFilePath);
-                    }
-                }
-            } catch (err) {
-                console.warn('[Uploads] Failed scanning campaign upload folders:', err.message);
-            }
-        }
     }
 
     res.status(404).send('Upload file not found');
 });
 
-// Static assets directory (enforce nosniff and sandbox player uploads against active HTML/SVG script execution)
+// Static assets directory (enforce session auth, nosniff, and sandbox against active HTML/SVG script execution)
+app.use('/assets/campaigns/:campId', verifyPlayerOrGmSession, (req, res, next) => {
+    const playerToken =
+        req.headers?.['x-player-token'] || extractCookieValue(req.headers?.cookie, 'forgedvtt_player_token');
+    const playerSession = !isAuthorizedGmOrSecret(req) && playerToken ? isValidPlayerToken(playerToken) : null;
+    if (playerSession && playerSession.campaignId && req.params.campId !== playerSession.campaignId) {
+        return res.status(403).send('Forbidden: Cross-campaign asset access denied');
+    }
+    next();
+});
 app.use('/assets/players', (req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self'; media-src 'self'");
@@ -263,7 +274,7 @@ app.use('/assets/players', (req, res, next) => {
 });
 let cachedAssetsDir = null;
 let cachedAssetsStatic = null;
-app.use('/assets', (req, res, next) => {
+app.use('/assets', verifyPlayerOrGmSession, (req, res, next) => {
     if (cachedAssetsDir !== ASSETS_DIR || !cachedAssetsStatic) {
         cachedAssetsDir = ASSETS_DIR;
         cachedAssetsStatic = express.static(ASSETS_DIR, {
@@ -420,7 +431,7 @@ initSocketServer(io);
 // Graceful shutdown endpoint (local loopback and internal secret only)
 app.post('/api/server/shutdown', (req, res) => {
     const secret = req.headers['x-server-secret'];
-    if (!isLoopbackRequest(req) || !secret || secret !== SERVER_INTERNAL_SECRET) {
+    if (!isLoopbackRequest(req) || !secret || !safeTokenEquals(secret, SERVER_INTERNAL_SECRET)) {
         return res.status(403).json({ error: 'Unauthorized shutdown request' });
     }
     console.log('[Server] Authorized shutdown request received from local manager. Flushing state...');

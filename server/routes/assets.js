@@ -52,7 +52,16 @@ const assetStorage = multer.diskStorage({
         if (isGm && (req.query.relativePath || (req.body && req.body.relativePath))) {
             originalName = path.basename(req.query.relativePath || req.body.relativePath);
         }
-        const safeName = originalName.replace(/[\/\\?%*:|"<>]/g, '_');
+        let safeName = originalName.replace(/[\/\\?%*:|"<>]/g, '_');
+        if (!isGm) {
+            const targetDir = path.resolve(ASSETS_DIR, 'players');
+            const candidate = path.resolve(targetDir, safeName);
+            if (fs.existsSync(candidate)) {
+                const ext = path.extname(safeName);
+                const base = path.basename(safeName, ext);
+                safeName = `${base}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}${ext}`;
+            }
+        }
         cb(null, safeName);
     }
 });
@@ -85,15 +94,14 @@ const assetUpload = multer({
         const mime = String(file.mimetype || '').toLowerCase();
         const allowedExts = isGm ? ALLOWED_GM_ASSET_MEDIA_EXTS : ALLOWED_ASSET_MEDIA_EXTS;
         const isSafeMime =
-            !mime ||
-            mime === 'application/octet-stream' ||
             mime === 'image/png' ||
             mime === 'image/jpeg' ||
             mime === 'image/webp' ||
             mime === 'image/gif' ||
             mime === 'video/webm' ||
             mime === 'video/mp4' ||
-            (isGm && mime === 'image/svg+xml');
+            (isGm && mime === 'image/svg+xml') ||
+            ((!mime || mime === 'application/octet-stream') && ALLOWED_ASSET_MEDIA_EXTS.has(ext));
         if (!allowedExts.has(ext) || !isSafeMime) {
             return cb(new Error('Invalid file type: only supported image/video media files are allowed'));
         }
@@ -168,7 +176,8 @@ assetsRouter.get('/assets', verifyPlayerOrGmSession, (req, res) => {
         assetTreeDirty = false;
         res.json(cachedAssetTree);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Assets] Failed listing assets:', err);
+        res.status(500).json({ error: 'Failed to load asset tree' });
     }
 });
 
@@ -291,7 +300,8 @@ assetsRouter.post('/assets/delete', verifyGmOrSecret, (req, res) => {
         invalidateAssetTree();
         return res.json({ success: true });
     } catch (err) {
-        return res.status(500).json({ error: err.message });
+        console.error('[Assets] Delete error:', err);
+        return res.status(500).json({ error: 'Failed to delete asset' });
     }
 });
 
@@ -334,7 +344,8 @@ assetsRouter.post('/assets/edit', verifyGmOrSecret, (req, res) => {
             return res.json({ success: true });
         }
     } catch (err) {
-        return res.status(500).json({ error: err.message });
+        console.error('[Assets] Delete error:', err);
+        return res.status(500).json({ error: 'Failed to delete asset' });
     }
 });
 
@@ -405,6 +416,6 @@ assetsRouter.post('/assets/move', verifyGmOrSecret, (req, res) => {
         res.json({ success: true });
     } catch (err) {
         console.error('Asset move error:', err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: 'Failed to move assets' });
     }
 });

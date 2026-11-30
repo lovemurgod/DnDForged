@@ -154,6 +154,10 @@ export function isValidPlayerToken(token) {
     return rec;
 }
 
+export function revokePlayerSessionToken(token) {
+    if (token) activePlayerTokens.delete(token);
+}
+
 export function isLocalOriginUrl(rawOrigin) {
     if (!rawOrigin || typeof rawOrigin !== 'string') return false;
     if (rawOrigin.startsWith('file://')) return true;
@@ -187,9 +191,11 @@ export function isLoopbackRequest(req) {
     // Check if request was forwarded through proxy / tunnel from a remote address
     const forwarded =
         req.headers?.['x-forwarded-for'] ||
+        req.headers?.['x-forwarded-host'] ||
         req.headers?.forwarded ||
         req.headers?.['cf-connecting-ip'] ||
-        req.headers?.['x-real-ip'];
+        req.headers?.['x-real-ip'] ||
+        req.headers?.via;
     return isLocalIp && !forwarded;
 }
 
@@ -306,13 +312,35 @@ export function isAllowedMediaUrl(rawUrl) {
 }
 
 // --- Sources & Homebrew Configuration Manager ---
+const SOURCES_CONFIG_STAT_TTL_MS = 2000;
 let sourcesConfigFileMtime = 0;
+let lastSourcesConfigCheckAt = 0;
+let sourcesConfigStatCount = 0;
 export let sourcesConfig = {
     disabledSources: { global: [], campaigns: {} },
     customSources: []
 };
 
+export function invalidateSourcesConfigCache() {
+    lastSourcesConfigCheckAt = 0;
+    sourcesConfigFileMtime = 0;
+}
+
+export function getSourcesConfigCacheStats() {
+    return {
+        statCount: sourcesConfigStatCount,
+        lastCheckAt: lastSourcesConfigCheckAt,
+        ttlMs: SOURCES_CONFIG_STAT_TTL_MS
+    };
+}
+
 export function loadSourcesConfig(force = false) {
+    const now = Date.now();
+    if (!force && lastSourcesConfigCheckAt > 0 && now - lastSourcesConfigCheckAt < SOURCES_CONFIG_STAT_TTL_MS) {
+        return;
+    }
+    lastSourcesConfigCheckAt = now;
+    sourcesConfigStatCount++;
     try {
         const p = path.join(DATA_DIR, 'sources-config.json');
         if (fs.existsSync(p)) {
@@ -662,7 +690,7 @@ export function setDatabaseDirectory(newDir) {
         ensureDirectories();
     }
     loadDatabase();
-    loadSourcesConfig();
+    loadSourcesConfig(true);
     for (const cb of dataDirChangeCallbacks) {
         try {
             cb(DATA_DIR);

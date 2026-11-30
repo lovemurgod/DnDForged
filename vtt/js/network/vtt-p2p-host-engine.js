@@ -38,6 +38,18 @@
         'drawings:update': { prop: 'drawings', outEvent: 'drawings:updated', key: 'drawings', allowPlayerOwned: true }
     };
 
+    function fastDeepClone(val) {
+        if (val === null || typeof val !== 'object') return val;
+        if (typeof structuredClone === 'function') {
+            try {
+                return structuredClone(val);
+            } catch (_) {
+                // Fallback for objects containing non-cloneable transient values
+            }
+        }
+        return JSON.parse(JSON.stringify(val));
+    }
+
     function sanitizeObject(obj) {
         if (!obj || typeof obj !== 'object') return obj;
         if (Array.isArray(obj)) return obj.map(sanitizeObject);
@@ -86,6 +98,28 @@
             return camp?.activeGMMapId || camp?.activeMapId || Object.keys(camp?.maps || {})[0];
         }
         return getPlayerMapOverride(camp, senderUsername) || camp?.activeMapId || Object.keys(camp?.maps || {})[0];
+    }
+
+    function isMapAccessibleToPlayer(campObj, mapId, username) {
+        if (!campObj || !mapId || !campObj.maps?.[mapId]) return false;
+        const targetMap = campObj.maps[mapId];
+        const currentOverride = getPlayerMapOverride(campObj, username);
+        const hasTokenOnTarget = Object.values(targetMap?.tokens || {}).some((t) =>
+            isTokenControlled(t, campObj, 'Player', username)
+        );
+        return (
+            mapId === campObj.activeMapId ||
+            mapId === currentOverride ||
+            hasTokenOnTarget ||
+            targetMap.isPublic === true
+        );
+    }
+
+    function isPeerViewingMap(campObj, peer, mapId) {
+        if (!peer) return false;
+        if (peer.role === 'GM') return true;
+        const peerMap = getPlayerMapOverride(campObj, peer.username) || campObj?.activeMapId;
+        return !peerMap || peerMap === mapId;
     }
 
     function isCharacterControlled(char, senderRole, senderUsername) {
@@ -187,7 +221,7 @@
     function emitCampaignSyncToAll(adapter, camp) {
         const rawCamp = camp || global.VTT?.campaignState;
         if (!rawCamp) return;
-        const hostClone = JSON.parse(JSON.stringify(rawCamp));
+        const hostClone = fastDeepClone(rawCamp);
         if (!hostClone.mapOrder && hostClone.maps) hostClone.mapOrder = Object.keys(hostClone.maps);
         if (!hostClone.mapFolders) hostClone.mapFolders = [];
         hostClone.onlinePlayers = Array.from(adapter.peers.values())
@@ -203,6 +237,33 @@
             sanitized._syncSeq = hostClone._syncSeq;
             sendPacket(adapter, peer, 'campaign:state-sync', [sanitized], adapter.username, 'GM');
         }
+    }
+
+    function sanitizeMapForP2PPlayer(mapObj, username) {
+        if (!mapObj) return null;
+        const playerMap = fastDeepClone(mapObj);
+        if (playerMap.tokens && typeof playerMap.tokens === 'object') {
+            const safeTokens = {};
+            for (const [tId, tok] of Object.entries(playerMap.tokens)) {
+                if (!isTokenVisibleToPlayers(tok)) continue;
+                if (tok.gmNotes !== undefined) {
+                    const clone = { ...tok };
+                    delete clone.gmNotes;
+                    safeTokens[tId] = clone;
+                } else {
+                    safeTokens[tId] = tok;
+                }
+            }
+            playerMap.tokens = safeTokens;
+        }
+        playerMap.traps = filterMapCollectionForPlayer('traps', playerMap.traps, username);
+        if (Array.isArray(playerMap.notes)) {
+            playerMap.notes = filterMapCollectionForPlayer('notes', playerMap.notes, username);
+        }
+        if (Array.isArray(playerMap.portals)) {
+            playerMap.portals = filterMapCollectionForPlayer('portals', playerMap.portals, username);
+        }
+        return playerMap;
     }
 
     function filterMapCollectionForPlayer(propKey, items, username) {
@@ -407,10 +468,11 @@
         if (event === 'deck:state_update' && camp && data?.deckId) {
             const deck = (camp.rollTables?.decks || []).find((d) => d.id === data.deckId);
             if (!deck || (senderRole !== 'GM' && !deck.allowPlayers)) return true;
-            if (data.state) {
-                deck.state = data.state;
+            if (data.state && typeof data.state === 'object') {
+                const cleanState = sanitizeObject(data.state);
+                deck.state = cleanState;
                 persist();
-                emitToAll(adapter, 'deck:state_updated', [{ deckId: data.deckId, state: data.state }], {
+                emitToAll(adapter, 'deck:state_updated', [{ deckId: data.deckId, state: cleanState }], {
                     senderName,
                     senderRole
                 });
@@ -452,12 +514,17 @@
                 ) {
                     return true;
                 }
-                if (data.token?.characterId) {
-                    const ch = camp.characters?.[data.token.characterId];
+                const linkedCharId = data.token?.characterId || data.token?.sourceCharacterId;
+                if (linkedCharId) {
+                    const ch = camp.characters?.[linkedCharId];
                     if (ch && !isCharacterControlled(ch, senderRole, senderName)) return true;
                 }
+                const ownedOnMap = Object.values(targetMap.tokens).filter((t) =>
+                    isTokenControlled(t, camp, senderRole, senderName)
+                ).length;
+                if (ownedOnMap >= 25) return true;
             }
-            const cloned = sanitizeObject(JSON.parse(JSON.stringify(data.token || {})));
+            const cloned = sanitizeObject(fastDeepClone(data.token || {}));
             if (!cloned.id) cloned.id = data.tokenId;
             delete cloned._animReq;
             targetMap.tokens[data.tokenId] = cloned;
@@ -467,7 +534,7 @@
             adapter._dispatch('token:added', { mapId, tokenId: data.tokenId, token: cloned, origin: originId });
             if (visible) {
                 for (const [, peer] of adapter.peers.entries()) {
-                    if (!peer.joined) continue;
+                    if (!peer.joined || !isPeerViewingMap(camp, peer, mapId)) continue;
                     sendPacket(
                         adapter,
                         peer,
@@ -495,7 +562,7 @@
                     return true;
                 }
                 const wasVis = isTokenVisibleToPlayers(oldTok);
-                const rawCloned = JSON.parse(JSON.stringify(data.token));
+                const rawCloned = fastDeepClone(data.token);
                 const cloned =
                     senderRole === 'GM' ? sanitizeObject(rawCloned) : filterPlayerTokenFields(rawCloned, oldTok);
                 if (!cloned.id) cloned.id = tokId;
@@ -540,7 +607,7 @@
             }
 
             if (data?.tokens && typeof data.tokens === 'object') {
-                const incoming = sanitizeObject(JSON.parse(JSON.stringify(data.tokens)));
+                const incoming = sanitizeObject(fastDeepClone(data.tokens));
                 for (const id in incoming) {
                     const oldTok = targetMap.tokens[id];
                     if (senderRole !== 'GM') {
@@ -590,7 +657,7 @@
             if (!existingToken.id) existingToken.id = data.tokenId;
             delete existingToken._animReq;
             const nowVis = isTokenVisibleToPlayers(existingToken);
-            const snapshot = JSON.parse(JSON.stringify(existingToken));
+            const snapshot = fastDeepClone(existingToken);
             persist();
 
             adapter._dispatch('token:updated_delta', {
@@ -702,9 +769,11 @@
         if (MAP_PROPERTY_EVENTS[event] && camp) {
             const spec = MAP_PROPERTY_EVENTS[event];
             if (senderRole !== 'GM' && !spec.allowPlayerOwned) return true;
+            if (senderRole !== 'GM' && camp.isPaused) return true;
             const mapId = resolveTargetMapId(camp, data?.mapId, senderRole, senderName);
             const targetMap = camp.maps?.[mapId];
             if (!targetMap) return true;
+            if (senderRole !== 'GM' && !isMapAccessibleToPlayer(camp, mapId, senderName)) return true;
             let nextVal = data?.[spec.key];
             if (senderRole !== 'GM' && spec.allowPlayerOwned) {
                 nextVal = mergePlayerOwnedMapDict(targetMap[spec.prop], nextVal, senderName);
@@ -714,7 +783,7 @@
 
             adapter._dispatch(spec.outEvent, { mapId, [spec.key]: nextVal, origin: originId });
             for (const [, peer] of adapter.peers.entries()) {
-                if (!peer.joined) continue;
+                if (!peer.joined || !isPeerViewingMap(camp, peer, mapId)) continue;
                 const peerVal = spec.playerFilter
                     ? filterMapCollectionForPlayer(spec.prop, nextVal, peer.username)
                     : nextVal;
@@ -731,25 +800,33 @@
         }
 
         if (event === 'door:toggle' && camp && data) {
+            if (senderRole !== 'GM' && camp.isPaused) return true;
             const mapId = resolveTargetMapId(camp, data.mapId, senderRole, senderName);
             const targetMap = camp.maps?.[mapId];
             if (!targetMap || !Array.isArray(targetMap.walls)) return true;
+            if (senderRole !== 'GM' && !isMapAccessibleToPlayer(camp, mapId, senderName)) return true;
             let targetWall = data.wallId ? targetMap.walls.find((w) => w && w.id === data.wallId) : null;
             if (!targetWall && typeof data.wallIdx === 'number') targetWall = targetMap.walls[data.wallIdx];
             if (!targetWall || (targetWall.type !== 'door' && targetWall.type !== 'window')) return true;
             if (targetWall.isLocked && senderRole !== 'GM') return true;
             targetWall.isOpen = !targetWall.isOpen;
             persist();
-            emitToAll(adapter, 'walls:updated', [{ mapId, walls: targetMap.walls }], { senderName, senderRole });
+            adapter._dispatch('walls:updated', { mapId, walls: targetMap.walls });
+            for (const [, peer] of adapter.peers.entries()) {
+                if (!peer.joined || !isPeerViewingMap(camp, peer, mapId)) continue;
+                sendPacket(adapter, peer, 'walls:updated', [{ mapId, walls: targetMap.walls }], senderName, senderRole);
+            }
             return true;
         }
 
         if (event === 'trap:trigger' && camp && data) {
-            const mapId = resolveTargetMapId(camp, data.mapId, senderRole, senderName);
+            if (senderRole !== 'GM' && camp.isPaused) return true;
+            const cleanData = sanitizeObject(data);
+            const mapId = resolveTargetMapId(camp, cleanData.mapId, senderRole, senderName);
             const targetMap = camp.maps?.[mapId];
-            const tr = Array.isArray(targetMap?.traps) ? targetMap.traps.find((t) => t.id === data.trapId) : null;
+            const tr = Array.isArray(targetMap?.traps) ? targetMap.traps.find((t) => t.id === cleanData.trapId) : null;
             if (!tr) return true;
-            const trigTok = data.tokenId ? targetMap.tokens?.[data.tokenId] : null;
+            const trigTok = cleanData.tokenId ? targetMap.tokens?.[cleanData.tokenId] : null;
             if (senderRole !== 'GM' && (!trigTok || !isTokenControlled(trigTok, camp, senderRole, senderName)))
                 return true;
             tr.isRevealed = true;
@@ -772,14 +849,14 @@
                 'trap:triggered',
                 [
                     {
-                        ...data,
+                        ...cleanData,
                         trapName: tr.name || 'A concealed trap',
-                        tokenName: trigTok?.name || data.tokenName || 'A creature',
-                        saveAbility: tr.saveAbility || data.saveAbility || 'DEX',
-                        saveDc: tr.saveDc || data.saveDc || 15,
-                        damage: tr.damage || data.damage || '',
-                        damageType: tr.damageType || data.damageType || 'piercing',
-                        flavor: tr.flavor || data.flavor
+                        tokenName: trigTok?.name || cleanData.tokenName || 'A creature',
+                        saveAbility: tr.saveAbility || cleanData.saveAbility || 'DEX',
+                        saveDc: tr.saveDc || cleanData.saveDc || 15,
+                        damage: tr.damage || cleanData.damage || '',
+                        damageType: tr.damageType || cleanData.damageType || 'piercing',
+                        flavor: tr.flavor || cleanData.flavor
                     }
                 ],
                 { senderName, senderRole }
@@ -802,6 +879,7 @@
                         : []
                     : [data];
             const moved = [];
+            const affectedOwners = new Set();
             for (const tr of transitions) {
                 const tok = sMap.tokens[tr.tokenId];
                 if (!tok) continue;
@@ -858,9 +936,16 @@
                 tok.x = destX;
                 tok.y = destY;
                 tMap.tokens[tr.tokenId] = tok;
-                if (senderRole !== 'GM' && !RESERVED_KEYS.has(senderName))
+                if (senderRole !== 'GM' && !RESERVED_KEYS.has(senderName)) {
                     camp.playerMapOverrides[senderName] = targetMapId;
-                else if (tok.owner || tr.username) camp.playerMapOverrides[tok.owner || tr.username] = targetMapId;
+                    affectedOwners.add(senderName);
+                } else if (tok.owner || tr.username) {
+                    const ownerKey = tok.owner || tr.username;
+                    if (!RESERVED_KEYS.has(ownerKey)) {
+                        camp.playerMapOverrides[ownerKey] = targetMapId;
+                        affectedOwners.add(ownerKey);
+                    }
+                }
                 moved.push({
                     tokenId: tr.tokenId,
                     token: tok,
@@ -892,7 +977,40 @@
             }
             if (moved.length > 0) {
                 persist();
-                emitCampaignSyncToAll(adapter, camp);
+                if (affectedOwners.size > 0) {
+                    adapter._dispatch('campaign:patch', {
+                        scope: 'player_map_overrides',
+                        playerMapOverrides: { ...camp.playerMapOverrides }
+                    });
+                    const affectedLower = new Set(Array.from(affectedOwners).map((u) => String(u).toLowerCase()));
+                    for (const [, peer] of adapter.peers.entries()) {
+                        if (!peer.joined || peer.role === 'GM' || !peer.username) continue;
+                        if (!affectedLower.has(String(peer.username).toLowerCase())) continue;
+                        sendPacket(
+                            adapter,
+                            peer,
+                            'map:full_data',
+                            [{ mapId: targetMapId, map: sanitizeMapForP2PPlayer(tMap, peer.username) }],
+                            adapter.username,
+                            'GM'
+                        );
+                        sendPacket(
+                            adapter,
+                            peer,
+                            'map:activated',
+                            [
+                                {
+                                    mapId: targetMapId,
+                                    mapName: tMap.name || 'New Map',
+                                    targetPlayers: [peer.username],
+                                    activeMapId: camp.activeMapId
+                                }
+                            ],
+                            adapter.username,
+                            'GM'
+                        );
+                    }
+                }
                 if (event === 'portal:teleport_inter_map_batch') {
                     emitToAll(
                         adapter,
@@ -1027,14 +1145,42 @@
                 camp.characters[charId] = sanitizeObject(data.character);
             }
             persist();
-            emitToAll(adapter, 'character:updated', [{ character: camp.characters[charId], origin: originId }], {
-                senderName,
-                senderRole
-            });
+            const fullChar = camp.characters[charId];
+            adapter._dispatch('character:updated', { character: fullChar, origin: originId });
+            for (const [, peer] of adapter.peers.entries()) {
+                if (!peer.joined) continue;
+                if (peer.role === 'GM') {
+                    sendPacket(
+                        adapter,
+                        peer,
+                        'character:updated',
+                        [{ character: fullChar, origin: originId }],
+                        senderName,
+                        senderRole
+                    );
+                    continue;
+                }
+                const canSee =
+                    fullChar.isPublic === true ||
+                    (Array.isArray(fullChar.players) && fullChar.players.includes('*')) ||
+                    isCharacterControlled(fullChar, 'Player', peer.username);
+                if (!canSee) continue;
+                const safeChar = fastDeepClone(fullChar);
+                delete safeChar.gmNotes;
+                sendPacket(
+                    adapter,
+                    peer,
+                    'character:updated',
+                    [{ character: safeChar, origin: originId }],
+                    senderName,
+                    senderRole
+                );
+            }
             return true;
         }
 
         if (event === 'character:delete' && camp && data?.id && camp.characters?.[data.id]) {
+            if (senderRole !== 'GM' && camp.isPaused) return true;
             if (senderRole !== 'GM' && !isCharacterControlled(camp.characters[data.id], senderRole, senderName))
                 return true;
             delete camp.characters[data.id];
@@ -1128,7 +1274,7 @@
         if (event === 'map:duplicate' && senderRole === 'GM' && camp && data?.mapId && camp.maps?.[data.mapId]) {
             const src = camp.maps[data.mapId];
             const newMapId = `map_${camp.id || 'default'}_${Date.now()}`;
-            const cloned = JSON.parse(JSON.stringify(src));
+            const cloned = fastDeepClone(src);
             cloned.id = newMapId;
             cloned.name = `${src.name || 'Map'} (Copy)`;
             camp.maps[newMapId] = cloned;
@@ -1223,7 +1369,7 @@
         ) {
             camp.activeGMMapId = data.mapId;
             persist();
-            adapter._dispatch('campaign:state-sync', JSON.parse(JSON.stringify(camp)));
+            adapter._dispatch('campaign:state-sync', fastDeepClone(camp));
             return true;
         }
 
@@ -1235,18 +1381,8 @@
             !RESERVED_KEYS.has(senderName) &&
             camp.maps?.[data.mapId]
         ) {
-            if (senderRole !== 'GM') {
-                const targetMap = camp.maps[data.mapId];
-                const currentOverride = getPlayerMapOverride(camp, senderName);
-                const hasTokenOnTarget = Object.values(targetMap?.tokens || {}).some((t) =>
-                    isTokenControlled(t, camp, senderRole, senderName)
-                );
-                const isAllowedMap =
-                    data.mapId === camp.activeMapId ||
-                    data.mapId === currentOverride ||
-                    hasTokenOnTarget ||
-                    targetMap.isPublic === true;
-                if (!isAllowedMap) return true;
+            if (senderRole !== 'GM' && !isMapAccessibleToPlayer(camp, data.mapId, senderName)) {
+                return true;
             }
             if (!camp.playerMapOverrides) camp.playerMapOverrides = {};
             camp.playerMapOverrides[senderName] = data.mapId;
@@ -1259,7 +1395,7 @@
             if (data?.activeGMMapId && camp.maps?.[data.activeGMMapId]) {
                 camp.activeGMMapId = data.activeGMMapId;
                 persist();
-                adapter._dispatch('campaign:state-sync', JSON.parse(JSON.stringify(camp)));
+                adapter._dispatch('campaign:state-sync', fastDeepClone(camp));
             }
             return true;
         }
@@ -1300,9 +1436,16 @@
             const targetMapId = resolveTargetMapId(camp, data?.mapId, senderRole, senderName);
             const rawMap = camp.maps?.[targetMapId];
             if (rawMap) {
+                if (senderRole !== 'GM' && !isMapAccessibleToPlayer(camp, targetMapId, senderName)) {
+                    return true;
+                }
                 if (senderPeer) {
                     const sanitized = adapter._sanitizeCampaignStateForPlayer(
-                        { maps: { [targetMapId]: rawMap } },
+                        {
+                            activeMapId: camp.activeMapId,
+                            playerMapOverrides: camp.playerMapOverrides,
+                            maps: { [targetMapId]: rawMap }
+                        },
                         senderName
                     ).maps[targetMapId];
                     sendPacket(
@@ -1322,6 +1465,7 @@
 
         if (event === 'token:request_sync' && camp && data?.tokenId) {
             const targetMapId = resolveTargetMapId(camp, data?.mapId, senderRole, senderName);
+            if (senderRole !== 'GM' && !isMapAccessibleToPlayer(camp, targetMapId, senderName)) return true;
             const tok = camp.maps?.[targetMapId]?.tokens?.[data.tokenId];
             if (tok && (senderRole === 'GM' || isTokenVisibleToPlayers(tok))) {
                 const payload = { mapId: targetMapId, tokenId: data.tokenId, token: tok, origin: 'server_sync' };
@@ -1364,6 +1508,7 @@
             return true;
         }
         if (event === 'token:force_select_gm') {
+            if (senderRole !== 'GM') return true;
             adapter._dispatch('token:force_selected_gm', { tokenId: data?.tokenId, username: senderName });
             return true;
         }

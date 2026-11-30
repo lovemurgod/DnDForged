@@ -6,6 +6,7 @@ import {
     isValidGmToken,
     generateGmSessionToken,
     generatePlayerSessionToken,
+    revokePlayerSessionToken,
     saveCampaigns,
     saveChat,
     extractSubdomain,
@@ -39,6 +40,41 @@ export function broadcastCampaignPatch(campaignId, patch) {
     activeIo.to(campaignId).emit('campaign:patch', patch);
 }
 
+function syncPortalTeleportationRecipients({ campaignId, camp, targetMapId, targetMap, affectedOwners }) {
+    if (!activeIo || !campaignId || !camp || !targetMap) return;
+    const room = activeIo.sockets.adapter.rooms.get(campaignId);
+    if (!room) return;
+    const affectedLower = new Set(
+        Array.from(affectedOwners || [])
+            .filter(Boolean)
+            .map((u) => String(u).toLowerCase())
+    );
+    const hasOverrides = affectedLower.size > 0;
+    for (const socketId of room) {
+        const s = activeIo.sockets.sockets.get(socketId);
+        if (!s) continue;
+        if (s.role === 'GM') {
+            if (hasOverrides && camp.playerMapOverrides) {
+                s.emit('campaign:patch', {
+                    scope: 'player_map_overrides',
+                    playerMapOverrides: { ...camp.playerMapOverrides }
+                });
+            }
+        } else if (s.username && affectedLower.has(String(s.username).toLowerCase())) {
+            s.emit('map:full_data', {
+                mapId: targetMapId,
+                map: sanitizeMapForPlayer(targetMap, s.username)
+            });
+            s.emit('map:activated', {
+                mapId: targetMapId,
+                mapName: targetMap.name || 'New Map',
+                targetPlayers: [s.username],
+                activeMapId: camp.activeMapId
+            });
+        }
+    }
+}
+
 function getOnlinePlayersList(campaignId) {
     if (!activeIo) return [];
     const room = activeIo.sockets.adapter.rooms.get(campaignId);
@@ -60,27 +96,62 @@ function broadcastPresence(campaignId) {
     });
 }
 
+function filterNotesForPlayer(notes, username) {
+    return Array.isArray(notes) ? notes.filter((n) => n && (n.isPublic || n.author === username)) : [];
+}
+
+function filterTrapsForPlayer(traps) {
+    return Array.isArray(traps) ? traps.filter((t) => t && !t.hidden && !t.isSecret && t.layer !== 'gm') : [];
+}
+
+function filterPortalsForPlayer(portals) {
+    return Array.isArray(portals) ? portals.filter((p) => p && !p.isSecret) : [];
+}
+
+function emitToCampaignSockets(campaignId, event, buildPayloadForSocket) {
+    if (!activeIo || !campaignId) return;
+    const room = activeIo.sockets.adapter.rooms.get(campaignId);
+    if (!room) return;
+    for (const socketId of room) {
+        const s = activeIo.sockets.sockets.get(socketId);
+        if (s) {
+            const payload = buildPayloadForSocket(s);
+            if (payload !== undefined) {
+                s.emit(event, payload);
+            }
+        }
+    }
+}
+
+function sanitizeTokenForPlayer(tok) {
+    if (!tok || tok.layer === 'gm' || tok.isVisible === false || tok.hidden) return null;
+    if (tok.gmNotes !== undefined) {
+        const clone = { ...tok };
+        delete clone.gmNotes;
+        return clone;
+    }
+    return tok;
+}
+
 function sanitizeMapForPlayer(mapObj, username) {
     if (!mapObj) return null;
     const playerMap = structuredClone(mapObj);
     if (playerMap.tokens) {
         const safeTokens = {};
         for (const tId in playerMap.tokens) {
-            const tok = playerMap.tokens[tId];
-            if (tok && tok.layer !== 'gm' && tok.isVisible !== false && !tok.hidden) {
-                safeTokens[tId] = tok;
+            const safeTok = sanitizeTokenForPlayer(playerMap.tokens[tId]);
+            if (safeTok) {
+                safeTokens[tId] = safeTok;
             }
         }
         playerMap.tokens = safeTokens;
     }
-    playerMap.traps = Array.isArray(mapObj.traps)
-        ? mapObj.traps.filter((t) => t && !t.hidden && !t.isSecret && t.layer !== 'gm')
-        : [];
+    playerMap.traps = filterTrapsForPlayer(mapObj.traps);
     if (Array.isArray(playerMap.notes)) {
-        playerMap.notes = playerMap.notes.filter((n) => n && (n.isPublic || n.author === username));
+        playerMap.notes = filterNotesForPlayer(playerMap.notes, username);
     }
     if (Array.isArray(playerMap.portals)) {
-        playerMap.portals = playerMap.portals.filter((p) => p && !p.isSecret);
+        playerMap.portals = filterPortalsForPlayer(playerMap.portals);
     }
     return playerMap;
 }
@@ -105,7 +176,48 @@ function getSanitizedCampaignSync(camp, role, username, campaignId = null) {
     if (!cloned.mapFolders) {
         cloned.mapFolders = camp.mapFolders || [];
     }
-    if (cloned.playerMapOverrides) {
+    if (role !== 'GM') {
+        delete cloned.gmCredentials;
+        delete cloned.gmPasswordHash;
+        delete cloned.activeGMMapId;
+        delete cloned.allowedUsers;
+        delete cloned.knownPlayers;
+        delete cloned.gmUsername;
+        const ownOverride = getPlayerMapOverride(camp, username);
+        cloned.playerMapOverrides = ownOverride && username ? { [username]: ownOverride } : {};
+
+        if (camp.characters && typeof camp.characters === 'object') {
+            const safeChars = {};
+            const uLower = String(username || '').toLowerCase();
+            for (const cId in camp.characters) {
+                const ch = camp.characters[cId];
+                if (!ch) continue;
+                const isShared =
+                    ch.isPublic === true ||
+                    (Array.isArray(ch.players) && ch.players.includes('*')) ||
+                    (uLower &&
+                        (String(ch.owner || '').toLowerCase() === uLower ||
+                            String(ch.ownerUsername || '').toLowerCase() === uLower ||
+                            (Array.isArray(ch.assignedPlayers) &&
+                                ch.assignedPlayers.some((p) => String(p || '').toLowerCase() === uLower)) ||
+                            (Array.isArray(ch.players) &&
+                                ch.players.some((p) => String(p || '').toLowerCase() === uLower))));
+                if (!isShared) continue;
+                const cClone = { ...ch };
+                delete cClone.gmNotes;
+                safeChars[cId] = cClone;
+            }
+            cloned.characters = safeChars;
+        }
+        if (Array.isArray(camp.handouts)) {
+            cloned.handouts = camp.handouts.filter(
+                (h) => h && !h.hidden && !h.isGmOnly && h.visibleToPlayers !== false
+            );
+        }
+        if (Array.isArray(camp.rollTables)) {
+            cloned.rollTables = camp.rollTables.filter((t) => t && !t.gmOnly && !t.hidden);
+        }
+    } else if (cloned.playerMapOverrides) {
         cloned.playerMapOverrides = { ...camp.playerMapOverrides };
     }
 
@@ -140,15 +252,6 @@ function getSanitizedCampaignSync(camp, role, username, campaignId = null) {
             if (!m) continue;
             if (!activeIds.has(mapId)) {
                 if (role !== 'GM') {
-                    const safeInactiveTokens = {};
-                    if (m.tokens) {
-                        for (const tId in m.tokens) {
-                            const tok = m.tokens[tId];
-                            if (tok && tok.layer !== 'gm' && tok.isVisible !== false && !tok.hidden) {
-                                safeInactiveTokens[tId] = tok;
-                            }
-                        }
-                    }
                     cloned.maps[mapId] = {
                         id: m.id,
                         name: m.name,
@@ -160,7 +263,7 @@ function getSanitizedCampaignSync(camp, role, username, campaignId = null) {
                         grid: m.grid ? { ...m.grid } : undefined,
                         lightingSettings: m.lightingSettings,
                         weather: m.weather || null,
-                        tokens: safeInactiveTokens,
+                        tokens: {},
                         walls: [],
                         notes: [],
                         lights: [],
@@ -295,9 +398,22 @@ export function initSocketServer(io) {
             } = {}) => {
                 const isLocal = isLoopbackRequest(socket.handshake);
                 let targetCampaignId = campaignId || socketSubdomain || 'default';
+                if (RESERVED_OBJECT_KEYS.has(String(targetCampaignId))) {
+                    socket.emit('join_rejected', { reason: 'Invalid campaign ID.' });
+                    socket.disconnect(true);
+                    return;
+                }
+
+                // Normalize omitted role to 'Player'; reject any unexpected role value
+                const normalizedRole = role === undefined || role === null || role === '' ? 'Player' : role;
+                if (normalizedRole !== 'GM' && normalizedRole !== 'Player') {
+                    socket.emit('join_rejected', { reason: 'Invalid role specified.', code: 'INVALID_ROLE' });
+                    socket.disconnect(true);
+                    return;
+                }
 
                 if (!campaigns[targetCampaignId]) {
-                    if (role !== 'GM' && !isLocal && targetCampaignId !== 'default') {
+                    if (normalizedRole !== 'GM' && !isLocal && targetCampaignId !== 'default') {
                         socket.emit('join_rejected', { reason: 'Campaign not found on this server.' });
                         socket.disconnect(true);
                         return;
@@ -310,7 +426,7 @@ export function initSocketServer(io) {
                 const hasGlobalGm = !!globalGmUser;
 
                 // GM Role verification
-                if (role === 'GM') {
+                if (normalizedRole === 'GM') {
                     const hasPasswordHash = !!serverConfig.gmCredentials?.hash;
                     const hasValidSubToken = Boolean(
                         isSubWindow && providedGmSessionToken && isValidGmToken(providedGmSessionToken)
@@ -373,7 +489,26 @@ export function initSocketServer(io) {
                             saveCampaigns();
                         }
                     } else {
-                        // 2. Local loopback connection: allow convenient local login
+                        // 2. Local loopback connection: still enforce configured GM password
+                        if (hasPasswordHash) {
+                            const isValid =
+                                hasValidSubToken ||
+                                (await verifyPasswordAsync(
+                                    gmPassword || '',
+                                    serverConfig.gmCredentials.salt,
+                                    serverConfig.gmCredentials.hash
+                                ));
+                            if (!isValid) {
+                                checkAndRecordGmAuthFailure(socket.handshake);
+                                socket.emit('join_rejected', {
+                                    reason: 'Incorrect GM Password.',
+                                    code: 'INVALID_PASSWORD'
+                                });
+                                socket.disconnect(true);
+                                return;
+                            }
+                            clearGmAuthFailures(socket.handshake);
+                        }
                         if (hasGlobalGm) {
                             if (
                                 String(username || '')
@@ -386,25 +521,6 @@ export function initSocketServer(io) {
                                 });
                                 socket.disconnect(true);
                                 return;
-                            }
-                            if (hasPasswordHash) {
-                                const isValid =
-                                    hasValidSubToken ||
-                                    (await verifyPasswordAsync(
-                                        gmPassword || '',
-                                        serverConfig.gmCredentials.salt,
-                                        serverConfig.gmCredentials.hash
-                                    ));
-                                if (!isValid) {
-                                    checkAndRecordGmAuthFailure(socket.handshake);
-                                    socket.emit('join_rejected', {
-                                        reason: 'Incorrect GM Password.',
-                                        code: 'INVALID_PASSWORD'
-                                    });
-                                    socket.disconnect(true);
-                                    return;
-                                }
-                                clearGmAuthFailures(socket.handshake);
                             }
                             if (campaigns[activeCampId].gmUsername !== username) {
                                 campaigns[activeCampId].gmUsername = username;
@@ -437,7 +553,7 @@ export function initSocketServer(io) {
                 const cleanJoinUser = String(username || '')
                     .trim()
                     .toLowerCase();
-                if (role === 'Player') {
+                if (normalizedRole === 'Player') {
                     if (hasGlobalGm && cleanJoinUser === globalGmUser.toLowerCase()) {
                         socket.emit('join_rejected', { reason: 'That username is reserved for the Game Master.' });
                         socket.disconnect(true);
@@ -453,7 +569,7 @@ export function initSocketServer(io) {
                     }
                 }
 
-                let finalRole = role;
+                let finalRole = normalizedRole;
                 if (finalRole === 'Player') {
                     // Enforce allowlist if populated (Presentation Display exemption applies ONLY to local loopback)
                     const allowed = campaigns[activeCampId].allowedUsers || [];
@@ -469,7 +585,9 @@ export function initSocketServer(io) {
                 socket.campaignId = activeCampId;
                 socket.username = username;
                 socket.role = finalRole;
-                socket.isSubWindow = !!isSubWindow;
+                socket.isSubWindow = Boolean(
+                    isSubWindow && (finalRole === 'GM' || (isLocal && username === 'Presentation Display'))
+                );
 
                 if (!campaigns[activeCampId].knownPlayers) {
                     campaigns[activeCampId].knownPlayers = [];
@@ -855,22 +973,40 @@ export function initSocketServer(io) {
         // Add new token
         socket.on('token:add', (data) => {
             const { campaignId } = socket;
-            if (!campaignId || !campaigns[campaignId]) return;
+            if (!campaignId || !campaigns[campaignId] || !data || !data.tokenId) return;
+            if (RESERVED_OBJECT_KEYS.has(String(data.tokenId))) return;
             if (socket.role !== 'GM' && campaigns[campaignId].isPaused) {
                 console.warn(`[Pause] Blocked token:add from player ${socket.username} during active pause`);
                 return;
             }
 
+            const camp = campaigns[campaignId];
             const mapId =
                 data.mapId ||
                 (socket.role === 'GM'
-                    ? campaigns[campaignId].activeGMMapId || campaigns[campaignId].activeMapId
-                    : getPlayerMapOverride(campaigns[campaignId], socket.username) ||
-                      campaigns[campaignId].activeMapId);
+                    ? camp.activeGMMapId || camp.activeMapId
+                    : getPlayerMapOverride(camp, socket.username) || camp.activeMapId);
+            if (!mapId || RESERVED_OBJECT_KEYS.has(String(mapId)) || !camp.maps?.[mapId]) return;
 
-            // Security check: Players may only add new tokens they control (cannot overwrite existing tokens or spawn on GM layer)
+            // Security check: Players may only add new tokens they control on accessible maps (cannot overwrite existing tokens or spawn on GM layer)
             if (socket.role !== 'GM') {
-                const existingTarget = campaigns[campaignId].maps?.[mapId]?.tokens?.[data.tokenId];
+                const targetMap = camp.maps[mapId];
+                const playerOverride = getPlayerMapOverride(camp, socket.username);
+                const hasControlledTokenOnMap = Object.values(targetMap.tokens || {}).some((t) =>
+                    isTokenControlledBySocket(t, socket, camp)
+                );
+                const isAllowedMap =
+                    mapId === camp.activeMapId ||
+                    mapId === playerOverride ||
+                    hasControlledTokenOnMap ||
+                    targetMap.isPublic === true;
+                if (!isAllowedMap) {
+                    console.warn(
+                        `[Security] Player ${socket.username} attempted token:add on unauthorized map ${mapId}`
+                    );
+                    return;
+                }
+                const existingTarget = targetMap.tokens?.[data.tokenId];
                 if (existingTarget) {
                     console.warn(
                         `[Security] Player ${socket.username} attempted token:add overwrite on existing token ${data.tokenId}`
@@ -881,14 +1017,24 @@ export function initSocketServer(io) {
                     console.warn(`[Security] Player ${socket.username} attempted to add hidden/GM token`);
                     return;
                 }
-                const isAllowed = isTokenControlledBySocket(data.token, socket, campaigns[campaignId]);
-                if (!isAllowed) {
-                    console.warn(`[Security] Player ${socket.username} attempted to add unauthorized token`);
-                    return;
+                const linkedCharId = data.token?.characterId || data.token?.sourceCharacterId;
+                if (linkedCharId) {
+                    const linkedChar = camp.characters?.[linkedCharId];
+                    if (!linkedChar || !isCharacterControlledBySocket(linkedChar, socket)) {
+                        console.warn(
+                            `[Security] Player ${socket.username} attempted token:add linked to unowned character ${linkedCharId}`
+                        );
+                        return;
+                    }
                 }
-                if (!data.token.owner) data.token.owner = socket.username;
-                if (!data.token.playerOwner) data.token.playerOwner = socket.username;
-                if (!data.token.ownerUsername) data.token.ownerUsername = socket.username;
+                if (data.token && typeof data.token === 'object') {
+                    data.token.owner = socket.username;
+                    data.token.playerOwner = socket.username;
+                    data.token.ownerUsername = socket.username;
+                    if (Array.isArray(data.token.players)) {
+                        data.token.players = [socket.username];
+                    }
+                }
             }
 
             if (campaigns[campaignId].maps && campaigns[campaignId].maps[mapId]) {
@@ -1319,44 +1465,50 @@ export function initSocketServer(io) {
 
         socket.on('notes:update', (data) => {
             const { campaignId } = socket;
-            if (!campaignId || !campaigns[campaignId]) return;
+            if (!campaignId || !campaigns[campaignId] || !data) return;
             if (socket.role !== 'GM') return;
 
-            const targetMapId = updateMapProperty(campaigns, campaignId, data.mapId, 'notes', data.notes || []);
+            const notesList = data.notes || [];
+            const targetMapId = updateMapProperty(campaigns, campaignId, data.mapId, 'notes', notesList);
             if (targetMapId) saveCampaigns();
 
-            io.to(campaignId).emit('notes:updated', {
-                mapId: targetMapId || data.mapId || campaigns[campaignId].activeMapId,
-                notes: data.notes || []
-            });
+            const outMapId = targetMapId || data.mapId || campaigns[campaignId].activeMapId;
+            emitToCampaignSockets(campaignId, 'notes:updated', (s) => ({
+                mapId: outMapId,
+                notes: s.role === 'GM' ? notesList : filterNotesForPlayer(notesList, s.username)
+            }));
         });
 
         socket.on('traps:update', (data) => {
             const { campaignId } = socket;
-            if (!campaignId || !campaigns[campaignId]) return;
+            if (!campaignId || !campaigns[campaignId] || !data) return;
             if (socket.role !== 'GM') return;
 
-            const targetMapId = updateMapProperty(campaigns, campaignId, data.mapId, 'traps', data.traps || []);
+            const trapsList = data.traps || [];
+            const targetMapId = updateMapProperty(campaigns, campaignId, data.mapId, 'traps', trapsList);
             if (targetMapId) saveCampaigns();
 
-            io.to(campaignId).emit('traps:updated', {
-                mapId: targetMapId || data.mapId || campaigns[campaignId].activeMapId,
-                traps: data.traps || []
-            });
+            const outMapId = targetMapId || data.mapId || campaigns[campaignId].activeMapId;
+            emitToCampaignSockets(campaignId, 'traps:updated', (s) => ({
+                mapId: outMapId,
+                traps: s.role === 'GM' ? trapsList : filterTrapsForPlayer(trapsList)
+            }));
         });
 
         socket.on('portals:update', (data) => {
             const { campaignId } = socket;
-            if (!campaignId || !campaigns[campaignId]) return;
+            if (!campaignId || !campaigns[campaignId] || !data) return;
             if (socket.role !== 'GM') return;
 
-            const targetMapId = updateMapProperty(campaigns, campaignId, data.mapId, 'portals', data.portals || []);
+            const portalsList = data.portals || [];
+            const targetMapId = updateMapProperty(campaigns, campaignId, data.mapId, 'portals', portalsList);
             if (targetMapId) saveCampaigns();
 
-            io.to(campaignId).emit('portals:updated', {
-                mapId: targetMapId || data.mapId || campaigns[campaignId].activeMapId,
-                portals: data.portals || []
-            });
+            const outMapId = targetMapId || data.mapId || campaigns[campaignId].activeMapId;
+            emitToCampaignSockets(campaignId, 'portals:updated', (s) => ({
+                mapId: outMapId,
+                portals: s.role === 'GM' ? portalsList : filterPortalsForPlayer(portalsList)
+            }));
         });
 
         socket.on('maptools:update', (data) => {
@@ -1368,14 +1520,20 @@ export function initSocketServer(io) {
                 const mapId = updateMapProperty(campaigns, campaignId, data.mapId, 'traps', data.traps);
                 if (mapId) {
                     saved = true;
-                    io.to(campaignId).emit('traps:updated', { mapId, traps: data.traps });
+                    emitToCampaignSockets(campaignId, 'traps:updated', (s) => ({
+                        mapId,
+                        traps: s.role === 'GM' ? data.traps : filterTrapsForPlayer(data.traps)
+                    }));
                 }
             }
             if (Array.isArray(data.portals)) {
                 const mapId = updateMapProperty(campaigns, campaignId, data.mapId, 'portals', data.portals);
                 if (mapId) {
                     saved = true;
-                    io.to(campaignId).emit('portals:updated', { mapId, portals: data.portals });
+                    emitToCampaignSockets(campaignId, 'portals:updated', (s) => ({
+                        mapId,
+                        portals: s.role === 'GM' ? data.portals : filterPortalsForPlayer(data.portals)
+                    }));
                 }
             }
             if (saved) saveCampaigns();
@@ -1413,7 +1571,10 @@ export function initSocketServer(io) {
             tr.isRevealed = true;
             if (!tr.repeatTrigger) tr.isSpent = true;
             saveCampaigns();
-            io.to(campaignId).emit('traps:updated', { mapId, traps: camp.maps[mapId].traps });
+            emitToCampaignSockets(campaignId, 'traps:updated', (s) => ({
+                mapId,
+                traps: s.role === 'GM' ? camp.maps[mapId].traps : filterTrapsForPlayer(camp.maps[mapId].traps)
+            }));
 
             const tokenName =
                 (triggeringToken && triggeringToken.name) ||
@@ -1489,6 +1650,7 @@ export function initSocketServer(io) {
 
         function validatePortalTransition(camp, sourceMap, targetMapId, token, targetPortalId, socket) {
             if (socket.role === 'GM') return true;
+            if (camp.isPaused) return false;
             // Token must be controlled by player
             if (!isTokenControlledBySocket(token, socket, camp)) {
                 console.warn(
@@ -1496,10 +1658,10 @@ export function initSocketServer(io) {
                 );
                 return false;
             }
-            // Must have a valid connecting portal on source map targeting targetMapId
+            // Must have a valid non-secret connecting portal on source map targeting targetMapId
             const portals = sourceMap.portals || [];
             const matchingPortal = portals.find((p) => {
-                if (p.disabled || p.isLocked || p.locked) return false;
+                if (!p || p.disabled || p.isLocked || p.locked || p.isSecret) return false;
                 const matchesMap = p.targetMapId === targetMapId;
                 const matchesPortal = !targetPortalId || !p.targetPortalId || p.targetPortalId === targetPortalId;
                 return matchesMap && matchesPortal;
@@ -1549,31 +1711,54 @@ export function initSocketServer(io) {
 
                 if (!camp.playerMapOverrides) camp.playerMapOverrides = {};
                 const tokenOwner = resolveTokenPlayerUsername(camp, token);
+                const affectedOwners = new Set();
                 if (socket.role === 'GM') {
                     if (tokenOwner) {
                         camp.playerMapOverrides[tokenOwner] = targetMapId;
+                        affectedOwners.add(tokenOwner);
                     } else if (username && username !== 'GM') {
                         camp.playerMapOverrides[username] = targetMapId;
+                        affectedOwners.add(username);
                     }
                 } else if (socket.username) {
                     // Non-GM players can only override their own view
                     camp.playerMapOverrides[socket.username] = targetMapId;
+                    affectedOwners.add(socket.username);
                 }
 
                 saveCampaigns();
-                broadcastCampaignSync(campaignId);
+                const isTokenVisibleToPlayers = token.layer !== 'gm' && token.isVisible !== false && !token.hidden;
+                const safeTokForPlayer = sanitizeTokenForPlayer(token);
                 io.to(campaignId).emit('token:deleted', { mapId: sourceMapId, tokenId, origin: socket.id });
-                io.to(campaignId).emit('token:added', { mapId: targetMapId, tokenId, token, origin: socket.id });
-                io.to(campaignId).emit('portal:teleported', {
-                    tokenId,
-                    tokenName: token.name || 'Token',
-                    sourceMapId,
+                emitToCampaignSockets(campaignId, 'token:added', (s) => {
+                    if (s.role !== 'GM' && !isTokenVisibleToPlayers) return undefined;
+                    return {
+                        mapId: targetMapId,
+                        tokenId,
+                        token: s.role === 'GM' ? token : safeTokForPlayer,
+                        origin: socket.id
+                    };
+                });
+                syncPortalTeleportationRecipients({
+                    campaignId,
+                    camp,
                     targetMapId,
-                    targetPortalId: targetPortalId || null,
-                    targetMapName: targetMap.name || 'New Map',
-                    targetX,
-                    targetY,
-                    username: socket.role === 'GM' ? tokenOwner || username : socket.username
+                    targetMap,
+                    affectedOwners
+                });
+                emitToCampaignSockets(campaignId, 'portal:teleported', (s) => {
+                    if (s.role !== 'GM' && !isTokenVisibleToPlayers) return undefined;
+                    return {
+                        tokenId,
+                        tokenName: token.name || 'Token',
+                        sourceMapId,
+                        targetMapId,
+                        targetPortalId: targetPortalId || null,
+                        targetMapName: targetMap.name || 'New Map',
+                        targetX,
+                        targetY,
+                        username: socket.role === 'GM' ? tokenOwner || username : socket.username
+                    };
                 });
             }
         });
@@ -1632,9 +1817,11 @@ export function initSocketServer(io) {
                         affectedOwners.add(socket.username);
                     }
 
+                    const isVisibleToPlayers = token.layer !== 'gm' && token.isVisible !== false && !token.hidden;
                     movedTokens.push({
                         tokenId,
                         token,
+                        isVisibleToPlayers,
                         tokenName: token.name || 'Token',
                         targetPortalId: trPortalId || targetPortalId || null,
                         targetX,
@@ -1643,32 +1830,58 @@ export function initSocketServer(io) {
                     });
 
                     io.to(campaignId).emit('token:deleted', { mapId: sourceMapId, tokenId, origin: socket.id });
-                    io.to(campaignId).emit('token:added', { mapId: targetMapId, tokenId, token, origin: socket.id });
+                    emitToCampaignSockets(campaignId, 'token:added', (s) => {
+                        if (s.role !== 'GM' && !isVisibleToPlayers) return undefined;
+                        return {
+                            mapId: targetMapId,
+                            tokenId,
+                            token: s.role === 'GM' ? token : sanitizeTokenForPlayer(token),
+                            origin: socket.id
+                        };
+                    });
                 }
             });
 
             if (movedTokens.length > 0) {
                 saveCampaigns();
-                broadcastCampaignSync(campaignId);
-                io.to(campaignId).emit('portal:teleported_batch', {
-                    sourceMapId,
+                syncPortalTeleportationRecipients({
+                    campaignId,
+                    camp,
                     targetMapId,
-                    targetPortalId: targetPortalId || null,
-                    targetMapName: targetMap.name || 'New Map',
-                    tokens: movedTokens
+                    targetMap,
+                    affectedOwners
+                });
+                emitToCampaignSockets(campaignId, 'portal:teleported_batch', (s) => {
+                    const filtered =
+                        s.role === 'GM'
+                            ? movedTokens
+                            : movedTokens
+                                  .filter((mt) => mt.isVisibleToPlayers)
+                                  .map((mt) => ({ ...mt, token: sanitizeTokenForPlayer(mt.token) }));
+                    if (filtered.length === 0) return undefined;
+                    return {
+                        sourceMapId,
+                        targetMapId,
+                        targetPortalId: targetPortalId || null,
+                        targetMapName: targetMap.name || 'New Map',
+                        tokens: filtered
+                    };
                 });
                 // Also emit individual notifications for compatibility with toast banners
                 movedTokens.forEach((mt) => {
-                    io.to(campaignId).emit('portal:teleported', {
-                        tokenId: mt.tokenId,
-                        tokenName: mt.tokenName,
-                        sourceMapId,
-                        targetMapId,
-                        targetPortalId: mt.targetPortalId || targetPortalId || null,
-                        targetMapName: targetMap.name || 'New Map',
-                        targetX: mt.targetX,
-                        targetY: mt.targetY,
-                        username: mt.owner || socket.username
+                    emitToCampaignSockets(campaignId, 'portal:teleported', (s) => {
+                        if (s.role !== 'GM' && !mt.isVisibleToPlayers) return undefined;
+                        return {
+                            tokenId: mt.tokenId,
+                            tokenName: mt.tokenName,
+                            sourceMapId,
+                            targetMapId,
+                            targetPortalId: mt.targetPortalId || targetPortalId || null,
+                            targetMapName: targetMap.name || 'New Map',
+                            targetX: mt.targetX,
+                            targetY: mt.targetY,
+                            username: mt.owner || socket.username
+                        };
                     });
                 });
             }
@@ -1684,6 +1897,7 @@ export function initSocketServer(io) {
                 if (role === 'GM') {
                     camp.initiative = data.initiative;
                 } else {
+                    if (camp.isPaused) return;
                     const currentInit = camp.initiative || {
                         combatants: [],
                         currentRound: 1,
@@ -1745,9 +1959,15 @@ export function initSocketServer(io) {
                     };
 
                     // Upsert allowed combatants into existing combatants list without touching others
-                    allowedNewCombatants.forEach((allowed) => {
+                    allowedNewCombatants.forEach((rawAllowed) => {
+                        const allowed = sanitizeImportedObject(rawAllowed);
+                        if (!allowed || typeof allowed !== 'object') return;
                         if (typeof allowed.name === 'string') {
-                            allowed.name = allowed.name.slice(0, 100);
+                            allowed.name = stripTags(allowed.name).slice(0, 100);
+                        }
+                        if (allowed.score !== undefined) {
+                            const numScore = parseFloat(allowed.score);
+                            allowed.score = Number.isFinite(numScore) ? Math.max(-100, Math.min(1000, numScore)) : 0;
                         }
                         const allowedNameLower = typeof allowed.name === 'string' ? allowed.name.toLowerCase() : null;
 
@@ -1955,9 +2175,10 @@ export function initSocketServer(io) {
 
             const sanitizedCharacter = sanitizeImportedObject(data.character);
             const charId = sanitizedCharacter?.id;
-            if (!charId) return;
+            if (!charId || RESERVED_OBJECT_KEYS.has(String(charId))) return;
 
             if (socket.role !== 'GM') {
+                if (campaigns[campaignId].isPaused) return;
                 const existing = campaigns[campaignId].characters[charId];
                 if (existing) {
                     const isOwner = isCharacterControlledBySocket(existing, socket);
@@ -1967,6 +2188,10 @@ export function initSocketServer(io) {
                         );
                         return;
                     }
+                    sanitizedCharacter.owner = existing.owner;
+                    sanitizedCharacter.ownerUsername = existing.ownerUsername;
+                    sanitizedCharacter.assignedPlayers = existing.assignedPlayers;
+                    sanitizedCharacter.players = existing.players;
                     if (existing.isCompanion) {
                         sanitizedCharacter.isCompanion = true;
                     } else {
@@ -1977,41 +2202,60 @@ export function initSocketServer(io) {
                     } else {
                         delete sanitizedCharacter.isCustomNpc;
                     }
-                    if (!existing.isCompanion && !existing.isCustomNpc && existing.monsterData === undefined) {
+                    if (existing.monsterData !== undefined) {
+                        sanitizedCharacter.monsterData = existing.monsterData;
+                    } else {
                         delete sanitizedCharacter.monsterData;
                     }
                 } else {
+                    const ownedCount = Object.values(campaigns[campaignId].characters).filter((ch) =>
+                        isCharacterControlledBySocket(ch, socket)
+                    ).length;
+                    if (ownedCount >= 10) return;
                     if (sanitizedCharacter.isCompanion || sanitizedCharacter.isCustomNpc) {
                         console.warn(
                             `[Security] Non-GM user ${socket.username} attempted to create companion/NPC ${charId}`
                         );
-                        delete sanitizedCharacter.isCompanion;
-                        delete sanitizedCharacter.isCustomNpc;
-                        delete sanitizedCharacter.monsterData;
                     }
+                    delete sanitizedCharacter.isCompanion;
+                    delete sanitizedCharacter.isCustomNpc;
+                    delete sanitizedCharacter.monsterData;
                     sanitizedCharacter.owner = socket.username;
                     sanitizedCharacter.ownerUsername = socket.username;
-                    if (!sanitizedCharacter.assignedPlayers) sanitizedCharacter.assignedPlayers = [socket.username];
-                    if (!sanitizedCharacter.players) sanitizedCharacter.players = [socket.username];
+                    sanitizedCharacter.assignedPlayers = [socket.username];
+                    sanitizedCharacter.players = [socket.username];
                 }
             }
 
             campaigns[campaignId].characters[charId] = sanitizedCharacter;
             saveCampaigns();
 
-            // Broadcast update to everyone
-            io.to(campaignId).emit('character:updated', { character: sanitizedCharacter, origin: socket.id });
+            emitToCampaignSockets(campaignId, 'character:updated', (s) => {
+                if (s.role === 'GM') {
+                    return { character: sanitizedCharacter, origin: socket.id };
+                }
+                const canSee =
+                    sanitizedCharacter.isPublic === true ||
+                    (Array.isArray(sanitizedCharacter.players) && sanitizedCharacter.players.includes('*')) ||
+                    isCharacterControlledBySocket(sanitizedCharacter, s);
+                if (!canSee) return undefined;
+                const safeChar = { ...sanitizedCharacter };
+                delete safeChar.gmNotes;
+                return { character: safeChar, origin: socket.id };
+            });
         });
 
         // Delete a character
         socket.on('character:delete', (data) => {
             const { campaignId } = socket;
             if (!campaignId || !campaigns[campaignId] || !campaigns[campaignId].characters || !data || !data.id) return;
+            if (RESERVED_OBJECT_KEYS.has(String(data.id))) return;
 
             const existing = campaigns[campaignId].characters[data.id];
             if (!existing) return;
 
             if (socket.role !== 'GM') {
+                if (campaigns[campaignId].isPaused) return;
                 const isOwner = isCharacterControlledBySocket(existing, socket);
                 if (!isOwner) {
                     console.warn(
@@ -2704,8 +2948,9 @@ export function initSocketServer(io) {
         socket.on('measure:update', (data) => {
             const { campaignId } = socket;
             if (!campaignId) return;
+            const cleanData = data && typeof data === 'object' ? sanitizeImportedObject(data) : {};
             socket.to(campaignId).emit('measure:updated', {
-                ...data,
+                ...cleanData,
                 socketId: socket.id,
                 username: socket.username,
                 role: socket.role
@@ -2720,10 +2965,10 @@ export function initSocketServer(io) {
             });
         });
 
-        // Sync token force select event (player forces GM to select token)
+        // Sync token force select event (GM only)
         socket.on('token:force_select_gm', (data) => {
             const { campaignId } = socket;
-            if (!campaignId || !data || !data.tokenId) return;
+            if (!campaignId || socket.role !== 'GM' || !data || !data.tokenId) return;
             socket.to(campaignId).emit('token:force_selected_gm', {
                 tokenId: data.tokenId,
                 username: socket.username
@@ -2776,6 +3021,12 @@ export function initSocketServer(io) {
                 const tokenToPurge = socket.gmSessionToken;
                 setTimeout(() => {
                     activeGmTokens.delete(tokenToPurge);
+                }, 60000);
+            }
+            if (socket.playerSessionToken) {
+                const pTokenToPurge = socket.playerSessionToken;
+                setTimeout(() => {
+                    revokePlayerSessionToken(pTokenToPurge);
                 }, 60000);
             }
             console.log(`User disconnected: ${socket.id}${socket.isSubWindow ? ' (Sub-Window)' : ''}`);

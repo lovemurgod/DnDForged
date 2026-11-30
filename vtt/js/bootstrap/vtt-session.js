@@ -81,7 +81,25 @@ export function updateConnectionStatus(status, text) {
     connectionPill.classList.remove('vtt-hidden');
     if (status === 'reconnecting') {
         connectionPill.classList.remove('connected');
-        connectionPill.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>${text || 'Reconnecting to server...'}</span>`;
+        connectionPill.innerHTML = `<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> <span>${text || 'Reconnecting to server...'}</span>`;
+    } else if (status === 'disconnected') {
+        connectionPill.classList.remove('connected');
+        connectionPill.replaceChildren();
+        const icon = document.createElement('i');
+        icon.className = 'fa-solid fa-triangle-exclamation';
+        icon.setAttribute('aria-hidden', 'true');
+        const msg = document.createElement('span');
+        msg.textContent = text || 'Disconnected — Check host or refresh';
+        const reloadBtn = document.createElement('button');
+        reloadBtn.type = 'button';
+        reloadBtn.className = 'btn btn-xxs btn-secondary';
+        reloadBtn.style.marginLeft = '8px';
+        reloadBtn.textContent = 'Reload';
+        reloadBtn.addEventListener('click', () => window.location.reload());
+        connectionPill.appendChild(icon);
+        connectionPill.appendChild(document.createTextNode(' '));
+        connectionPill.appendChild(msg);
+        connectionPill.appendChild(reloadBtn);
     } else if (status === 'connected') {
         connectionPill.classList.add('connected');
         connectionPill.innerHTML = `<i class="fa-solid fa-check"></i> <span>${text || 'Connected!'}</span>`;
@@ -246,12 +264,10 @@ export function startSocketConnection(campaignId, username, role, gmPassword = n
                     .then((offerStr) => {
                         if (offerOut) offerOut.value = offerStr;
                         navigator.clipboard?.writeText(offerStr).catch(() => {});
-                        if (typeof JqueryUtil !== 'undefined' && JqueryUtil.doToast) {
-                            JqueryUtil.doToast({
-                                type: 'info',
-                                content: 'P2P Host Invite ready! Share it from Settings -> Manual WebRTC Pair.'
-                            });
-                        }
+                        globalThis.VTT?.toast?.(
+                            'P2P Host Invite ready! Share it from Settings -> Manual WebRTC Pair.',
+                            'info'
+                        );
                     })
                     .catch((err) => {
                         console.error('[P2P] Host offer generation failed:', err);
@@ -268,12 +284,7 @@ export function startSocketConnection(campaignId, username, role, gmPassword = n
                     try {
                         await socket.applyHostManualAnswer(rawAns);
                         ansInput.value = '';
-                        if (typeof JqueryUtil !== 'undefined' && JqueryUtil.doToast) {
-                            JqueryUtil.doToast({
-                                type: 'success',
-                                content: 'Peer Answer applied! Connecting player...'
-                            });
-                        }
+                        globalThis.VTT?.toast?.('Peer Answer applied! Connecting player...', 'success');
                     } catch (err) {
                         alert(`Invalid Player Answer: ${err.message}`);
                     }
@@ -334,12 +345,10 @@ export function startSocketConnection(campaignId, username, role, gmPassword = n
                     console.warn('[P2P] Room code connection failed:', err);
                     if (isHost) {
                         // Allow GM to enter tabletop solo/offline even if public broker is unreachable
-                        if (typeof JqueryUtil !== 'undefined' && JqueryUtil.doToast) {
-                            JqueryUtil.doToast({
-                                type: 'warning',
-                                content: `P2P Broker unavailable (${err.message}). Entered local/solo GM mode; use Manual WebRTC Pair in Settings if needed.`
-                            });
-                        }
+                        globalThis.VTT?.toast?.(
+                            `P2P Broker unavailable (${err.message}). Entered local/solo GM mode; use Manual WebRTC Pair in Settings if needed.`,
+                            'warning'
+                        );
                         socket.connected = true;
                         socket._dispatch('connect');
                     } else {
@@ -410,43 +419,41 @@ export function startSocketConnection(campaignId, username, role, gmPassword = n
         if (ctx.isP2P && ctx.p2pCode) {
             const inv = new URL(currentPlayBase);
             inv.searchParams.set('p2p', ctx.p2pCode);
+            if (ctx.hostKey) inv.searchParams.set('pk', ctx.hostKey);
+            else if (ctx.expectedHostKey) inv.searchParams.set('pk', ctx.expectedHostKey);
             elRemoteUrl.value = inv.href;
         } else {
             elRemoteUrl.value = currentPlayBase;
         }
     }
 
-    let connTimeout = setTimeout(() => {
-        if (ctx.isP2P && ctx.p2pMode === 'manual' && role !== 'GM') {
-            // Player is waiting for GM to apply manual WebRTC answer
-            return;
-        }
-        if (!socket.connected && !hasJoinedSession) {
-            resetBtnJoin();
-            if (ctx.isP2P) {
-                try {
-                    socket.disconnect();
-                } catch (_) {}
-                const msg = window.__FORGEDVTT_STATIC_WEB__
-                    ? 'Direct P2P connection timed out (Symmetric NAT / firewall). Use Serverless Invite Text or a custom TURN relay.'
-                    : 'Direct P2P connection timed out (Symmetric NAT restriction). Switch to the Web Server tab to connect via Cloudflare/LAN.';
-                if (typeof JqueryUtil !== 'undefined' && JqueryUtil.doToast) {
-                    JqueryUtil.doToast({
-                        type: 'warning',
-                        content: msg
-                    });
-                }
-                showLoginError(msg);
-            } else {
-                if (typeof JqueryUtil !== 'undefined' && JqueryUtil.doToast) {
-                    JqueryUtil.doToast({
-                        type: 'warning',
-                        content: `Connecting is taking longer than usual. Still attempting to reach server at ${absoluteHost}...`
-                    });
+    let connTimeout = setTimeout(
+        () => {
+            if (ctx.isP2P && ctx.p2pMode === 'manual' && role !== 'GM') {
+                // Player is waiting for GM to apply manual WebRTC answer
+                return;
+            }
+            if (!socket.connected && !hasJoinedSession) {
+                resetBtnJoin();
+                if (ctx.isP2P) {
+                    try {
+                        socket.disconnect();
+                    } catch (_) {}
+                    const msg = window.__FORGEDVTT_STATIC_WEB__
+                        ? 'Direct P2P connection timed out (Symmetric NAT / firewall). Use Serverless Invite Text or a custom TURN relay.'
+                        : 'Direct P2P connection timed out (Symmetric NAT restriction). Switch to the Web Server tab to connect via Cloudflare/LAN.';
+                    globalThis.VTT?.toast?.(msg, 'warning');
+                    showLoginError(msg);
+                } else {
+                    globalThis.VTT?.toast?.(
+                        `Connecting is taking longer than usual. Still attempting to reach server at ${absoluteHost}...`,
+                        'warning'
+                    );
                 }
             }
-        }
-    }, ctx.isP2P ? 11000 : 8000);
+        },
+        ctx.isP2P ? 11000 : 8000
+    );
 
     socket.on('disconnect', (reason) => {
         console.warn('[Socket] Disconnected from server:', reason);
@@ -471,7 +478,7 @@ export function startSocketConnection(campaignId, username, role, gmPassword = n
 
         socket.io.on('reconnect_failed', () => {
             if (!isCancelled && hasJoinedSession) {
-                updateConnectionStatus('reconnecting', 'Disconnected — Refresh or check host');
+                updateConnectionStatus('disconnected', 'Disconnected — Refresh or check host');
             }
         });
     }
@@ -550,7 +557,13 @@ export function startSocketConnection(campaignId, username, role, gmPassword = n
                 showLoginError('Connected to host, but session initialization timed out. Please try again.');
             }, 10000);
         }
-        socket.emit('join', { campaignId, username, role, gmPassword });
+        let savedPlayerToken = window.VTT?.playerSessionToken || null;
+        if (!savedPlayerToken) {
+            try {
+                savedPlayerToken = sessionStorage.getItem('forgedvtt_player_token') || null;
+            } catch (_) {}
+        }
+        socket.emit('join', { campaignId, username, role, gmPassword, playerSessionToken: savedPlayerToken });
     });
 
     socket.on('join_rejected', handleJoinRejected);

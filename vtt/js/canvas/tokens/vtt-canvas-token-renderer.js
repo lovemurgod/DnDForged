@@ -35,6 +35,54 @@ import {
     resetProceduralFxQueue
 } from './vtt-canvas-procedural-fx.js';
 
+// Module-level DOM reference caches for token overlays (invalidated on teardown/deletion/replacement)
+let cachedGlobalTokenHudLayer = null;
+let cachedHtmlOverlayLayer = null;
+let cachedUnderGridOverlayLayer = null;
+const tokenDomCache = new Map(); // tokenId -> { assetNode, uiNode, frameNode }
+
+export function invalidateTokenDomCache(tokenId = null) {
+    if (tokenId) {
+        tokenDomCache.delete(tokenId);
+        return;
+    }
+    cachedGlobalTokenHudLayer = null;
+    cachedHtmlOverlayLayer = null;
+    cachedUnderGridOverlayLayer = null;
+    tokenDomCache.clear();
+}
+
+function getConnectedOverlayEl(cached, id) {
+    if (cached && cached.isConnected) return cached;
+    return typeof document !== 'undefined' ? document.getElementById(id) : null;
+}
+
+function getCachedTokenNode(tokenId, field, domId) {
+    let entry = tokenDomCache.get(tokenId);
+    const cached = entry?.[field];
+    if (cached && cached.isConnected) return cached;
+    const found = typeof document !== 'undefined' ? document.getElementById(domId) : null;
+    if (found) {
+        if (!entry) {
+            entry = { assetNode: null, uiNode: null, frameNode: null };
+            tokenDomCache.set(tokenId, entry);
+        }
+        entry[field] = found;
+    } else if (entry) {
+        entry[field] = null;
+    }
+    return found;
+}
+
+function setCachedTokenNode(tokenId, field, node) {
+    let entry = tokenDomCache.get(tokenId);
+    if (!entry) {
+        entry = { assetNode: null, uiNode: null, frameNode: null };
+        tokenDomCache.set(tokenId, entry);
+    }
+    entry[field] = node;
+}
+
 // Module-level context for animation loops and renderer utilities
 const tokenRendererContext = {
     renderAll: () => {},
@@ -104,6 +152,9 @@ function cleanupYouTubePingPongForId(id) {
 function cleanupMediaElement(node) {
     if (!node) return;
     const id = node.id?.startsWith('asset_node_') ? node.id.substring(11) : null;
+    if (id) {
+        invalidateTokenDomCache(id);
+    }
     if (id && typeof cleanupYouTubePingPongForId === 'function') {
         cleanupYouTubePingPongForId(id);
     }
@@ -630,7 +681,8 @@ export function renderTokensLayer(context = {}) {
         context.playerTokenPrefs || (typeof loadPlayerTokenPrefs === 'function' ? loadPlayerTokenPrefs() : {});
     const gmTokenPrefs = context.gmTokenPrefs || (typeof loadGmTokenPrefs === 'function' ? loadGmTokenPrefs() : {});
 
-    const globalTokenHudLayer = typeof document !== 'undefined' ? document.getElementById('vtt-token-hud-layer') : null;
+    cachedGlobalTokenHudLayer = getConnectedOverlayEl(cachedGlobalTokenHudLayer, 'vtt-token-hud-layer');
+    const globalTokenHudLayer = cachedGlobalTokenHudLayer;
     if (globalTokenHudLayer && !context.isPanning && globalTokenHudLayer.style.transform) {
         globalTokenHudLayer.style.transform = '';
     }
@@ -650,9 +702,9 @@ export function renderTokensLayer(context = {}) {
         const isInteracting =
             selectedTokenIds.has(id) || id === activeDragTokenId || id === dragTargetId || id === hoverTokenId;
         if (!isInteracting && !isRectInViewport(renderPos.x, renderPos.y, drawW, drawH, 200)) {
-            const offNode = document.getElementById('asset_node_' + id);
+            const offNode = getCachedTokenNode(id, 'assetNode', 'asset_node_' + id);
             if (offNode) {
-                offNode.style.display = 'none';
+                if (offNode.style.display !== 'none') offNode.style.display = 'none';
                 if (offNode.tagName === 'VIDEO' && !offNode.paused) {
                     try {
                         offNode.pause();
@@ -664,10 +716,10 @@ export function renderTokensLayer(context = {}) {
                     } catch (e) {}
                 }
             }
-            const offUiNode = document.getElementById('token_ui_' + id);
-            if (offUiNode) offUiNode.style.display = 'none';
-            const offFrameNode = document.getElementById('token_frame_' + id);
-            if (offFrameNode) offFrameNode.style.display = 'none';
+            const offUiNode = getCachedTokenNode(id, 'uiNode', 'token_ui_' + id);
+            if (offUiNode && offUiNode.style.display !== 'none') offUiNode.style.display = 'none';
+            const offFrameNode = getCachedTokenNode(id, 'frameNode', 'token_frame_' + id);
+            if (offFrameNode && offFrameNode.style.display !== 'none') offFrameNode.style.display = 'none';
             continue;
         }
 
@@ -695,14 +747,16 @@ export function renderTokensLayer(context = {}) {
                     (cleanImgUrl && cleanImgUrl.match(/\.(mp4|webm|ogg|m4v|mov)$/i)) ||
                     (token.img && token.img.includes('pinimg.com/videos')));
 
-            const htmlOverlayLayer = document.getElementById('vtt-html-overlays');
-            const underGridOverlayLayer = document.getElementById('vtt-map-html-overlays');
+            cachedHtmlOverlayLayer = getConnectedOverlayEl(cachedHtmlOverlayLayer, 'vtt-html-overlays');
+            cachedUnderGridOverlayLayer = getConnectedOverlayEl(cachedUnderGridOverlayLayer, 'vtt-map-html-overlays');
+            const htmlOverlayLayer = cachedHtmlOverlayLayer;
+            const underGridOverlayLayer = cachedUnderGridOverlayLayer;
 
             // Map layer assets ALWAYS go to under-grid container, other tokens go to main overlay
             const targetOverlay = tokenLayer === 'map' ? underGridOverlayLayer : htmlOverlayLayer;
 
             if (targetOverlay) {
-                let node = document.getElementById('asset_node_' + id);
+                let node = getCachedTokenNode(id, 'assetNode', 'asset_node_' + id);
 
                 const needsImg = token.img && !isYoutube && !needsIframe && !isActuallyVideo;
                 const needsVideo = token.img && !isYoutube && !needsIframe && isActuallyVideo;
@@ -782,6 +836,7 @@ export function renderTokensLayer(context = {}) {
                     node.style.position = 'absolute';
                     node.style.pointerEvents = 'none';
                     if (!isYoutube) targetOverlay.appendChild(node);
+                    setCachedTokenNode(id, 'assetNode', node);
                     if (needsVideo) {
                         const isHiddenFromPlayer =
                             (tokenLayer === 'gm' && vtt.role !== 'GM') ||
@@ -860,13 +915,17 @@ export function renderTokensLayer(context = {}) {
                     node.style.backgroundColor = token.color || '#333333';
                 }
 
-                // Sync position and size, ensuring display is restored if previously culled
-                node.style.display = 'block';
-                node.style.left = `${renderPos.x}px`;
-                node.style.top = `${renderPos.y}px`;
-                node.style.width = `${drawW}px`;
-                node.style.height = `${drawH}px`;
-                node.style.zIndex = sortedIndex;
+                // Sync position and size only when geometry or visibility changed
+                const geomKey = `${renderPos.x}|${renderPos.y}|${drawW}|${drawH}|${sortedIndex}`;
+                if (node.dataset.geomKey !== geomKey || node.style.display !== 'block') {
+                    node.dataset.geomKey = geomKey;
+                    node.style.display = 'block';
+                    node.style.left = `${renderPos.x}px`;
+                    node.style.top = `${renderPos.y}px`;
+                    node.style.width = `${drawW}px`;
+                    node.style.height = `${drawH}px`;
+                    node.style.zIndex = sortedIndex;
+                }
 
                 // Apply shape clipping and border style if it is a standard Token
                 if (!token.isAsset) {
@@ -894,7 +953,7 @@ export function renderTokensLayer(context = {}) {
 
                     // Dedicated SVG Frame Overlay element (handles all shapes, styles, and thematic frames)
                     const frameId = 'token_frame_' + id;
-                    let frameNode = document.getElementById(frameId);
+                    let frameNode = getCachedTokenNode(id, 'frameNode', frameId);
                     if (bStyle !== 'none') {
                         if (!frameNode) {
                             frameNode = document.createElement('div');
@@ -902,13 +961,18 @@ export function renderTokensLayer(context = {}) {
                             frameNode.style.position = 'absolute';
                             frameNode.style.pointerEvents = 'none';
                             targetOverlay.appendChild(frameNode);
+                            setCachedTokenNode(id, 'frameNode', frameNode);
                         }
-                        frameNode.style.display = 'block';
-                        frameNode.style.left = `${renderPos.x}px`;
-                        frameNode.style.top = `${renderPos.y}px`;
-                        frameNode.style.width = `${drawW}px`;
-                        frameNode.style.height = `${drawH}px`;
-                        frameNode.style.zIndex = sortedIndex + 1;
+                        const frameGeomKey = `${renderPos.x}|${renderPos.y}|${drawW}|${drawH}|${sortedIndex + 1}`;
+                        if (frameNode.dataset.geomKey !== frameGeomKey || frameNode.style.display !== 'block') {
+                            frameNode.dataset.geomKey = frameGeomKey;
+                            frameNode.style.display = 'block';
+                            frameNode.style.left = `${renderPos.x}px`;
+                            frameNode.style.top = `${renderPos.y}px`;
+                            frameNode.style.width = `${drawW}px`;
+                            frameNode.style.height = `${drawH}px`;
+                            frameNode.style.zIndex = sortedIndex + 1;
+                        }
 
                         const borderCacheKey = `${bShape}_${bStyle}_${bFrame}_${bColor}_${bWidth}_${drawW}`;
                         if (frameNode.dataset.lastKey !== borderCacheKey) {
@@ -940,8 +1004,8 @@ export function renderTokensLayer(context = {}) {
                     node.style.objectFit = 'fill';
                     node.style.border = 'none';
                     node.style.boxShadow = 'none';
-                    const frameNode = document.getElementById('token_frame_' + id);
-                    if (frameNode) frameNode.style.display = 'none';
+                    const frameNode = getCachedTokenNode(id, 'frameNode', 'token_frame_' + id);
+                    if (frameNode && frameNode.style.display !== 'none') frameNode.style.display = 'none';
                 }
 
                 // Apply flip and rotation transform
@@ -949,12 +1013,14 @@ export function renderTokensLayer(context = {}) {
                 if (token.rotation) transformStr += `rotate(${token.rotation}deg) `;
                 if (token.flipX) transformStr += 'scaleX(-1) ';
                 if (token.flipY) transformStr += 'scaleY(-1)';
-                transformStr = transformStr.trim();
-                node.style.transform = transformStr || 'none';
+                transformStr = transformStr.trim() || 'none';
+                if (node.style.transform !== transformStr) {
+                    node.style.transform = transformStr;
+                }
 
-                const frameNode = document.getElementById('token_frame_' + id);
-                if (frameNode) {
-                    frameNode.style.transform = transformStr || 'none';
+                const frameNode = getCachedTokenNode(id, 'frameNode', 'token_frame_' + id);
+                if (frameNode && frameNode.style.transform !== transformStr) {
+                    frameNode.style.transform = transformStr;
                 }
 
                 // Render customizable Floor Shadow via CSS
@@ -1018,15 +1084,15 @@ export function renderTokensLayer(context = {}) {
                     ctxInteraction.strokeRect(token.x - 2, token.y - 2, drawW + 4, drawH + 4);
                     ctxInteraction.restore();
                 }
-                const uiNode = document.getElementById('token_ui_' + id);
-                if (uiNode) uiNode.style.display = 'none';
+                const uiNode = getCachedTokenNode(id, 'uiNode', 'token_ui_' + id);
+                if (uiNode && uiNode.style.display !== 'none') uiNode.style.display = 'none';
                 return;
             }
 
             // GM Layer tokens and invisible tokens are hidden from players
             if ((tokenLayer === 'gm' || token.isVisible === false || token.hidden) && vtt.role !== 'GM') {
-                const uiNode = document.getElementById('token_ui_' + id);
-                if (uiNode) uiNode.style.display = 'none';
+                const uiNode = getCachedTokenNode(id, 'uiNode', 'token_ui_' + id);
+                if (uiNode && uiNode.style.display !== 'none') uiNode.style.display = 'none';
                 return;
             }
 
@@ -1273,12 +1339,10 @@ export function renderTokensLayer(context = {}) {
             }
 
             // --- DOM Overlay Sync for Token UI ---
-            const tokenHudLayer =
-                (typeof document !== 'undefined' ? document.getElementById('vtt-token-hud-layer') : null) ||
-                htmlOverlayLayer;
+            const tokenHudLayer = globalTokenHudLayer || htmlOverlayLayer;
             if (tokenHudLayer) {
                 const uiNodeId = 'token_ui_' + id;
-                let uiNode = document.getElementById(uiNodeId);
+                let uiNode = getCachedTokenNode(id, 'uiNode', uiNodeId);
 
                 const { drawW, drawH } = getTokenDrawDimensions(token);
                 // Only render UI if the token is visible (visibility by fog handled via CSS z-index)
@@ -1297,6 +1361,7 @@ export function renderTokensLayer(context = {}) {
                         uiNode.style.overflow = 'visible';
                         uiNode.style.transformOrigin = 'top left';
                         uiNode.style.zIndex = '1000';
+                        setCachedTokenNode(id, 'uiNode', uiNode);
 
                         // Internal structure
                         uiNode.innerHTML = `
@@ -1324,7 +1389,7 @@ export function renderTokensLayer(context = {}) {
                     // 1. Position Container using hardware-accelerated transform
                     const { drawW, drawH } = getTokenDrawDimensions(token);
                     const currentZoom = Math.max(0.05, zoom || 1);
-                    const isScreenProjected = Boolean(document.getElementById('vtt-token-hud-layer'));
+                    const isScreenProjected = Boolean(globalTokenHudLayer);
 
                     // Screen resolution scale based on 1080p (1920x1080) baseline
                     const screenResScale =
@@ -2070,6 +2135,7 @@ export function cleanupOrphanedTokenOverlays(tokens = {}, force = false) {
             else if (node.id.startsWith('token_ui_')) tokenId = node.id.substring(9);
             else if (node.id.startsWith('token_frame_')) tokenId = node.id.substring(12);
             if (tokenId && !validTokenIds.has(tokenId)) {
+                invalidateTokenDomCache(tokenId);
                 cleanupMediaElement(node);
                 try {
                     node.remove();

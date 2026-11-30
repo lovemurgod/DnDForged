@@ -396,10 +396,16 @@ export function initVttCanvas(vtt) {
         renderAll: () => renderAll()
     });
 
-    // Render coalescing scheduler (initialized early to avoid TDZ ReferenceError on early calls)
+    // Render coalescing schedulers (initialized early to avoid TDZ ReferenceError on early calls)
     let renderScheduler = null;
+    let interactionScheduler = null;
     try {
         renderScheduler = createRenderScheduler(() => performRenderAll());
+        interactionScheduler = createRenderScheduler(() => {
+            if (renderScheduler?.isScheduled?.()) return;
+            renderInteractionLayer();
+            requestVisualFxUpdate();
+        });
     } catch (e) {
         console.warn('[VTT] Render scheduler fallback:', e);
     }
@@ -2168,6 +2174,7 @@ export function initVttCanvas(vtt) {
                     cancelAnimationFrame(tokenAnimFrame);
                     tokenAnimFrame = null;
                 }
+                interactionScheduler?.cancelPendingRender();
             }
         });
         if (typeof drawingImageCache?.clear === 'function') drawingImageCache.clear();
@@ -2508,14 +2515,25 @@ export function initVttCanvas(vtt) {
         updateCoordinateDisplayExt(mouse, grid);
     }
 
+    let cachedBgContainer = null;
+    let cachedUnderGridOverlay = null;
+    let lastLayoutWidth = -1;
+    let lastLayoutHeight = -1;
+
     function performRenderAll() {
         const isGmViewing = vtt.role === 'GM';
         let width = 2000;
         let height = 1500;
         const currentMap = vtt.campaignState?.maps?.[currentMapId];
 
-        const bgContainer = document.getElementById('vtt-map-bg-container');
-        const underGridOverlay = document.getElementById('vtt-map-html-overlays');
+        if (!cachedBgContainer || !cachedBgContainer.isConnected) {
+            cachedBgContainer = document.getElementById('vtt-map-bg-container');
+        }
+        if (!cachedUnderGridOverlay || !cachedUnderGridOverlay.isConnected) {
+            cachedUnderGridOverlay = document.getElementById('vtt-map-html-overlays');
+        }
+        const bgContainer = cachedBgContainer;
+        const underGridOverlay = cachedUnderGridOverlay;
 
         if (currentMap?.gridWidth) {
             width = currentMap.gridWidth * grid.size * (grid.scale || 1.0);
@@ -2535,22 +2553,26 @@ export function initVttCanvas(vtt) {
             if (mapAsset && mapAsset.pixelHeight) height = mapAsset.pixelHeight;
         }
 
-        if (bgContainer) {
-            bgContainer.style.width = `${width}px`;
-            bgContainer.style.height = `${height}px`;
-        }
-        if (underGridOverlay) {
-            underGridOverlay.style.width = `${width}px`;
-            underGridOverlay.style.height = `${height}px`;
-        }
+        if (lastLayoutWidth !== width || lastLayoutHeight !== height) {
+            lastLayoutWidth = width;
+            lastLayoutHeight = height;
+            if (bgContainer) {
+                bgContainer.style.width = `${width}px`;
+                bgContainer.style.height = `${height}px`;
+            }
+            if (underGridOverlay) {
+                underGridOverlay.style.width = `${width}px`;
+                underGridOverlay.style.height = `${height}px`;
+            }
 
-        // Resize the main draggable #canvas-container so it doesn't clip the map bounds
-        if (container) {
-            container.style.width = `${width}px`;
-            container.style.height = `${height}px`;
-        }
-        if (vtt.weatherEngine) {
-            vtt.weatherEngine.resize(width, height);
+            // Resize the main draggable #canvas-container so it doesn't clip the map bounds
+            if (container) {
+                container.style.width = `${width}px`;
+                container.style.height = `${height}px`;
+            }
+            if (vtt.weatherEngine) {
+                vtt.weatherEngine.resize(width, height);
+            }
         }
 
         // Size canvases to match map dimensions
@@ -2610,8 +2632,13 @@ export function initVttCanvas(vtt) {
     }
 
     function renderInteractionOnly() {
-        renderInteractionLayer();
-        requestVisualFxUpdate();
+        if (renderScheduler?.isScheduled?.()) return;
+        if (interactionScheduler) {
+            interactionScheduler.requestRender();
+        } else {
+            renderInteractionLayer();
+            requestVisualFxUpdate();
+        }
     }
 
     function renderFloorEffectsLayer(width, height) {
@@ -2754,11 +2781,17 @@ export function initVttCanvas(vtt) {
         if (canvasHud && ctxHud) {
             const vW = viewport ? viewport.clientWidth || window.innerWidth : window.innerWidth;
             const vH = viewport ? viewport.clientHeight || window.innerHeight : window.innerHeight;
-            if (canvasHud.width !== vW || canvasHud.height !== vH) {
-                canvasHud.width = vW;
-                canvasHud.height = vH;
+            const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2);
+            const targetW = Math.round(vW * dpr);
+            const targetH = Math.round(vH * dpr);
+            if (canvasHud.width !== targetW || canvasHud.height !== targetH) {
+                canvasHud.width = targetW;
+                canvasHud.height = targetH;
+                canvasHud.style.width = `${vW}px`;
+                canvasHud.style.height = `${vH}px`;
             }
-            ctxHud.clearRect(0, 0, canvasHud.width, canvasHud.height);
+            ctxHud.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctxHud.clearRect(0, 0, vW, vH);
         }
 
         // 1.9 Active Initiative Token Highlight removed (handled via DOM in animateVisualFx)
@@ -3650,6 +3683,11 @@ export function initVttCanvas(vtt) {
         isDraggingToken: () => !!dragTargetId,
         openTokenEditModal,
         renderAll,
+        handleResize: () => {
+            renderInteractionLayer();
+            renderAll();
+            updateContainerTransform();
+        },
         isPointVisible: (...args) => isPointVisible(...args),
         getVisionPolygons: () => visionPolygons,
         refreshAssetUrl: (rawUrl) => {

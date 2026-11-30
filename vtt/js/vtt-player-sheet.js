@@ -706,30 +706,32 @@ export function initVttPlayerSheet(vtt) {
 
         metaHtml = '<div class="spell-meta" style="margin-bottom: 8px;">';
         if (level !== undefined && level !== '')
-            metaHtml += `<div><i class="fa-solid fa-layer-group" style="width: 16px; text-align: center; margin-right: 4px;" title="Level"></i> <strong>Level:</strong> ${level}</div>`;
+            metaHtml += `<div><i class="fa-solid fa-layer-group" style="width: 16px; text-align: center; margin-right: 4px;" title="Level"></i> <strong>Level:</strong> ${escapeHtml(level)}</div>`;
         if (school)
-            metaHtml += `<div><i class="fa-solid fa-graduation-cap" style="width: 16px; text-align: center; margin-right: 4px;" title="School"></i> <strong>School:</strong> ${school}</div>`;
+            metaHtml += `<div><i class="fa-solid fa-graduation-cap" style="width: 16px; text-align: center; margin-right: 4px;" title="School"></i> <strong>School:</strong> ${escapeHtml(school)}</div>`;
         if (time)
-            metaHtml += `<div><i class="fa-solid fa-clock" style="width: 16px; text-align: center; margin-right: 4px;" title="Casting Time"></i> <strong>Casting Time:</strong> ${time}</div>`;
+            metaHtml += `<div><i class="fa-solid fa-clock" style="width: 16px; text-align: center; margin-right: 4px;" title="Casting Time"></i> <strong>Casting Time:</strong> ${escapeHtml(time)}</div>`;
         if (range)
-            metaHtml += `<div><i class="fa-solid fa-ruler" style="width: 16px; text-align: center; margin-right: 4px;" title="Range"></i> <strong>Range:</strong> ${range}</div>`;
+            metaHtml += `<div><i class="fa-solid fa-ruler" style="width: 16px; text-align: center; margin-right: 4px;" title="Range"></i> <strong>Range:</strong> ${escapeHtml(range)}</div>`;
         if (components)
-            metaHtml += `<div><i class="fa-solid fa-hand-sparkles" style="width: 16px; text-align: center; margin-right: 4px;" title="Components"></i> <strong>Components:</strong> ${components}</div>`;
+            metaHtml += `<div><i class="fa-solid fa-hand-sparkles" style="width: 16px; text-align: center; margin-right: 4px;" title="Components"></i> <strong>Components:</strong> ${escapeHtml(components)}</div>`;
         if (duration)
-            metaHtml += `<div><i class="fa-solid fa-stopwatch" style="width: 16px; text-align: center; margin-right: 4px;" title="Duration"></i> <strong>Duration:</strong> ${duration}</div>`;
+            metaHtml += `<div><i class="fa-solid fa-stopwatch" style="width: 16px; text-align: center; margin-right: 4px;" title="Duration"></i> <strong>Duration:</strong> ${escapeHtml(duration)}</div>`;
         metaHtml += '</div>';
 
         let rawBody = sp?.description || fallbackDesc || '';
         if (typeof injectDiceChips === 'function') {
             rawBody = injectDiceChips(rawBody);
         }
+        const sanitizeFn = typeof window !== 'undefined' ? window.vttSanitizeHtml || window.DOMPurify?.sanitize : null;
+        const safeBody = rawBody ? (typeof sanitizeFn === 'function' ? sanitizeFn(rawBody) : escapeHtml(rawBody)) : '';
 
-        if (!rawBody && !metaHtml) {
+        if (!safeBody && !metaHtml) {
             containerEl.innerHTML = fallbackDesc
-                ? `<div>${fallbackDesc.replace(/\n/g, '<br>')}</div>`
-                : `<em>Could not find full text for ${spellName}</em>`;
+                ? `<div>${escapeHtml(fallbackDesc).replace(/\n/g, '<br>')}</div>`
+                : `<em>Could not find full text for ${escapeHtml(spellName)}</em>`;
         } else {
-            containerEl.innerHTML = metaHtml + rawBody;
+            containerEl.innerHTML = metaHtml + safeBody;
         }
     }
 
@@ -4700,7 +4702,7 @@ export function initVttPlayerSheet(vtt) {
         const cat = list.find((c) => c.id === catId);
         const catName = cat ? cat.name : 'this category';
 
-        msgEl.innerHTML = `Are you sure you want to delete <b>"${catName}"</b>?<br><br><span style="font-size:0.8rem; color:var(--color-text-muted);">Contained items will return to <i>Uncategorized</i>.</span>`;
+        msgEl.innerHTML = `Are you sure you want to delete <b>"${escapeHtml(catName)}"</b>?<br><br><span style="font-size:0.8rem; color:var(--color-text-muted);">Contained items will return to <i>Uncategorized</i>.</span>`;
 
         modal.classList.remove('vtt-hidden');
         overlay.classList.remove('vtt-hidden');

@@ -25,13 +25,25 @@ export function getSafeVttUrl(url) {
     if (schemeMatch) {
         const scheme = schemeMatch[1].toLowerCase();
         if (scheme === 'data') {
+            const dangerousSvgRe = /<script[\s>]|<foreignObject[\s>]|javascript:|on[a-z]+\s*=/i;
             if (SAFE_DATA_SVG_UTF8_RE.test(cleaned)) {
                 let decodedSvg = cleaned;
                 try {
                     decodedSvg = decodeURIComponent(cleaned);
                 } catch {}
-                if (/<script[\s>]|javascript:|on[a-z]+\s*=/i.test(decodedSvg)) return '';
-            } else if (!SAFE_DATA_IMAGE_RE.test(cleaned)) {
+                if (dangerousSvgRe.test(decodedSvg)) return '';
+            } else if (SAFE_DATA_IMAGE_RE.test(cleaned)) {
+                if (/^data:image\/svg\+xml;base64,/i.test(cleaned)) {
+                    try {
+                        const b64 = cleaned.split(',')[1] || '';
+                        const decoded =
+                            typeof atob === 'function' ? atob(b64) : Buffer.from(b64, 'base64').toString('utf8');
+                        if (dangerousSvgRe.test(decoded)) return '';
+                    } catch {
+                        return '';
+                    }
+                }
+            } else {
                 return '';
             }
         } else if (scheme !== 'http' && scheme !== 'https' && scheme !== 'blob' && scheme !== 'forgedvtt-asset') {

@@ -1769,6 +1769,13 @@ export class SourceManager {
 
         const cleanName = (rawName || '').toLowerCase().trim();
         const cleanSource = (rawSource || '').toLowerCase().trim();
+        if (cleanSource && !/^[a-z0-9._-]+$/i.test(cleanSource)) {
+            return { success: false, error: 'Invalid source identifier' };
+        }
+        const safeCategory = this.assertSafeSourceCategory ? category : category;
+        if (!/^[a-z0-9_-]+$/i.test(String(safeCategory || ''))) {
+            return { success: false, error: 'Invalid category identifier' };
+        }
         const vttDataDir = this.getVttDataDir();
 
         try {
@@ -2408,7 +2415,7 @@ export class SourceManager {
                         continue;
                     } else if (decision === 'rename') {
                         const ext = path.extname(item.fileName);
-                        const base = path.basename(item.fileName, ext);
+                        const base = path.basename(item.fileName, ext).replace(/[^a-z0-9._-]/gi, '_') || 'source';
                         let counter = 1;
                         while (fs.existsSync(destPath)) {
                             finalFileName = `${base}_copy${counter > 1 ? counter : ''}${ext}`;
@@ -2418,6 +2425,9 @@ export class SourceManager {
                     }
                 }
 
+                if (!isValidAssetPath(destPath, targetDir)) {
+                    throw new Error(`Invalid destination path for ${item.fileName}`);
+                }
                 fs.copyFileSync(srcPath, destPath);
 
                 const code = (item.sourceCode || item.detectedSource || 'CUSTOM').toUpperCase();

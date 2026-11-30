@@ -15,11 +15,19 @@ class SheetWindowManagerClass {
         this.isStandalone = false;
         this.currentSheetKey = null;
         this.heartbeatTimer = null;
+        this.staleSheetTimer = null;
+        this._notifyCloseHandler = null;
 
         this.initChannel();
     }
 
     initChannel() {
+        if (this.channel) {
+            try {
+                this.channel.close();
+            } catch (_) {}
+            this.channel = null;
+        }
         if (typeof BroadcastChannel !== 'undefined') {
             try {
                 this.channel = new BroadcastChannel('forgedvtt_sheet_sync');
@@ -29,10 +37,18 @@ class SheetWindowManagerClass {
                 console.warn('[SheetWindowManager] BroadcastChannel not supported or failed:', e);
             }
         }
+    }
 
-        // Periodically ping to verify which windows are still alive
-        if (typeof window !== 'undefined') {
-            setInterval(() => this.cleanStaleSheets(), 2000);
+    ensureStaleSheetSweep() {
+        if (this.staleSheetTimer || typeof window === 'undefined') return;
+        if (this.openWindows.size === 0 && this.remoteActiveSheets.size === 0) return;
+        this.staleSheetTimer = setInterval(() => this.cleanStaleSheets(), 2000);
+    }
+
+    stopStaleSheetSweep() {
+        if (this.staleSheetTimer) {
+            clearInterval(this.staleSheetTimer);
+            this.staleSheetTimer = null;
         }
     }
 
@@ -55,6 +71,7 @@ class SheetWindowManagerClass {
             case 'HEARTBEAT_PONG':
                 if (typeof data.sheetKey === 'string' && data.sheetKey) {
                     this.remoteActiveSheets.set(data.sheetKey, Date.now());
+                    this.ensureStaleSheetSweep();
                 }
                 break;
 
@@ -62,6 +79,9 @@ class SheetWindowManagerClass {
                 if (typeof data.sheetKey === 'string' && data.sheetKey) {
                     this.remoteActiveSheets.delete(data.sheetKey);
                     this.openWindows.delete(data.sheetKey);
+                    if (this.openWindows.size === 0 && this.remoteActiveSheets.size === 0) {
+                        this.stopStaleSheetSweep();
+                    }
                 }
                 break;
 
@@ -85,6 +105,9 @@ class SheetWindowManagerClass {
                 if (!this.isStandalone && data.sheetData && typeof data.sheetData === 'object') {
                     this.remoteActiveSheets.delete(data.sheetKey);
                     this.openWindows.delete(data.sheetKey);
+                    if (this.openWindows.size === 0 && this.remoteActiveSheets.size === 0) {
+                        this.stopStaleSheetSweep();
+                    }
                     this.dockCallbacks.forEach((cb) => cb(data.sheetData));
                 }
                 break;
@@ -120,6 +143,11 @@ class SheetWindowManagerClass {
 
     cleanStaleSheets() {
         const now = Date.now();
+        for (const [key, win] of this.openWindows.entries()) {
+            if (!win || win.closed) {
+                this.openWindows.delete(key);
+            }
+        }
         for (const [key, ts] of this.remoteActiveSheets.entries()) {
             if (now - ts > 3000) {
                 this.remoteActiveSheets.delete(key);
@@ -129,6 +157,12 @@ class SheetWindowManagerClass {
                 } catch (e) {}
             }
         }
+        if (this.openWindows.size === 0 && this.remoteActiveSheets.size === 0) {
+            this.stopStaleSheetSweep();
+            return;
+        }
+        // Skip ping broadcasts when tab is hidden
+        if (typeof document !== 'undefined' && document.hidden) return;
         // Also ping active sheets
         this.broadcast({ action: 'HEARTBEAT_PING' });
     }
@@ -245,11 +279,13 @@ class SheetWindowManagerClass {
         const url = `sheet.html?${params.toString()}`;
         const windowTarget = sheetKey;
 
-        // Calculate window dimensions and centered position
-        const width = 880;
-        const height = 960;
-        const left = Math.max(0, (window.screen.availWidth - width) / 2);
-        const top = Math.max(0, (window.screen.availHeight - height) / 2);
+        // Calculate window dimensions and centered position (clamped to screen workArea)
+        const availW = window.screen?.availWidth || 1280;
+        const availH = window.screen?.availHeight || 800;
+        const width = Math.min(880, Math.max(480, availW - 40));
+        const height = Math.min(960, Math.max(480, availH - 40));
+        const left = Math.max(0, Math.round((availW - width) / 2));
+        const top = Math.max(0, Math.round((availH - height) / 2));
         const windowFeatures = `width=${width},height=${height},top=${top},left=${left},resizable=yes,scrollbars=yes,status=no,toolbar=no,menubar=no,location=no`;
 
         const newWin = window.open(url, windowTarget, windowFeatures);
@@ -259,6 +295,7 @@ class SheetWindowManagerClass {
             } catch (e) {}
             this.openWindows.set(sheetKey, newWin);
             this.remoteActiveSheets.set(sheetKey, Date.now());
+            this.ensureStaleSheetSweep();
             this.broadcast({
                 action: 'SHEET_OPENED',
                 sheetKey: sheetKey
@@ -316,9 +353,38 @@ class SheetWindowManagerClass {
             });
         };
 
+        if (this._notifyCloseHandler && typeof window !== 'undefined') {
+            window.removeEventListener('beforeunload', this._notifyCloseHandler);
+            window.removeEventListener('unload', this._notifyCloseHandler);
+            window.removeEventListener('pagehide', this._notifyCloseHandler);
+        }
+        this._notifyCloseHandler = notifyClose;
         window.addEventListener('beforeunload', notifyClose);
         window.addEventListener('unload', notifyClose);
         window.addEventListener('pagehide', notifyClose);
+    }
+
+    destroy() {
+        this.stopStaleSheetSweep();
+        if (this.heartbeatTimer) {
+            clearInterval(this.heartbeatTimer);
+            this.heartbeatTimer = null;
+        }
+        if (this._notifyCloseHandler && typeof window !== 'undefined') {
+            window.removeEventListener('beforeunload', this._notifyCloseHandler);
+            window.removeEventListener('unload', this._notifyCloseHandler);
+            window.removeEventListener('pagehide', this._notifyCloseHandler);
+            this._notifyCloseHandler = null;
+        }
+        if (this.channel) {
+            try {
+                this.channel.close();
+            } catch (_) {}
+            this.channel = null;
+        }
+        this.openWindows.clear();
+        this.remoteActiveSheets.clear();
+        this._registered = false;
     }
 
     /**

@@ -10,8 +10,15 @@
     "screenName": "Player Character Sheet",
     "deviceName": "iPhone 14 / Mobile (Portrait)",
     "viewport": "390x844",
-    "defectsCount": 0,
-    "defects": []
+    "defectsCount": 1,
+    "defects": [
+      {
+        "type": "TINY_TOUCH_TARGET",
+        "severity": "HIGH",
+        "element": "input#pc-name",
+        "details": "Touch size is 248x27px. Standard finger tap size is 44x44px. Tough to tap with a thumb."
+      }
+    ]
   },
   {
     "screenName": "Creature Statblock Sheet",
@@ -22,6 +29,20 @@
   },
   {
     "screenName": "Chat Dock & Right Sidebar",
+    "deviceName": "iPhone 14 / Mobile (Portrait)",
+    "viewport": "390x844",
+    "defectsCount": 0,
+    "defects": []
+  },
+  {
+    "screenName": "Mobile More Hub",
+    "deviceName": "iPhone 14 / Mobile (Portrait)",
+    "viewport": "390x844",
+    "defectsCount": 0,
+    "defects": []
+  },
+  {
+    "screenName": "Mobile Settings Drawer",
     "deviceName": "iPhone 14 / Mobile (Portrait)",
     "viewport": "390x844",
     "defectsCount": 0,
@@ -66,8 +87,15 @@
     "screenName": "Player Character Sheet",
     "deviceName": "Compact Android (Portrait)",
     "viewport": "360x800",
-    "defectsCount": 0,
-    "defects": []
+    "defectsCount": 1,
+    "defects": [
+      {
+        "type": "TINY_TOUCH_TARGET",
+        "severity": "HIGH",
+        "element": "input#pc-name",
+        "details": "Touch size is 218x27px. Standard finger tap size is 44x44px. Tough to tap with a thumb."
+      }
+    ]
   },
   {
     "screenName": "Creature Statblock Sheet",
@@ -78,6 +106,20 @@
   },
   {
     "screenName": "Chat Dock & Right Sidebar",
+    "deviceName": "Compact Android (Portrait)",
+    "viewport": "360x800",
+    "defectsCount": 0,
+    "defects": []
+  },
+  {
+    "screenName": "Mobile More Hub",
+    "deviceName": "Compact Android (Portrait)",
+    "viewport": "360x800",
+    "defectsCount": 0,
+    "defects": []
+  },
+  {
+    "screenName": "Mobile Settings Drawer",
     "deviceName": "Compact Android (Portrait)",
     "viewport": "360x800",
     "defectsCount": 0,
@@ -122,8 +164,15 @@
     "screenName": "Player Character Sheet",
     "deviceName": "Phone Landscape",
     "viewport": "800x360",
-    "defectsCount": 0,
-    "defects": []
+    "defectsCount": 1,
+    "defects": [
+      {
+        "type": "TINY_TOUCH_TARGET",
+        "severity": "HIGH",
+        "element": "input#pc-name",
+        "details": "Touch size is 658x27px. Standard finger tap size is 44x44px. Tough to tap with a thumb."
+      }
+    ]
   },
   {
     "screenName": "Creature Statblock Sheet",
@@ -134,6 +183,20 @@
   },
   {
     "screenName": "Chat Dock & Right Sidebar",
+    "deviceName": "Phone Landscape",
+    "viewport": "800x360",
+    "defectsCount": 0,
+    "defects": []
+  },
+  {
+    "screenName": "Mobile More Hub",
+    "deviceName": "Phone Landscape",
+    "viewport": "800x360",
+    "defectsCount": 0,
+    "defects": []
+  },
+  {
+    "screenName": "Mobile Settings Drawer",
     "deviceName": "Phone Landscape",
     "viewport": "800x360",
     "defectsCount": 0,
@@ -178,8 +241,15 @@
     "screenName": "Player Character Sheet",
     "deviceName": "iPad / Tablet (Portrait)",
     "viewport": "820x1180",
-    "defectsCount": 0,
-    "defects": []
+    "defectsCount": 1,
+    "defects": [
+      {
+        "type": "TINY_TOUCH_TARGET",
+        "severity": "HIGH",
+        "element": "input#pc-name",
+        "details": "Touch size is 678x27px. Standard finger tap size is 44x44px. Tough to tap with a thumb."
+      }
+    ]
   },
   {
     "screenName": "Creature Statblock Sheet",
@@ -190,6 +260,20 @@
   },
   {
     "screenName": "Chat Dock & Right Sidebar",
+    "deviceName": "iPad / Tablet (Portrait)",
+    "viewport": "820x1180",
+    "defectsCount": 0,
+    "defects": []
+  },
+  {
+    "screenName": "Mobile More Hub",
+    "deviceName": "iPad / Tablet (Portrait)",
+    "viewport": "820x1180",
+    "defectsCount": 0,
+    "defects": []
+  },
+  {
+    "screenName": "Mobile Settings Drawer",
     "deviceName": "iPad / Tablet (Portrait)",
     "viewport": "820x1180",
     "defectsCount": 0,
@@ -234,8 +318,15 @@
     "screenName": "Player Character Sheet",
     "deviceName": "Tablet Landscape",
     "viewport": "1180x820",
-    "defectsCount": 0,
-    "defects": []
+    "defectsCount": 1,
+    "defects": [
+      {
+        "type": "TINY_TOUCH_TARGET",
+        "severity": "HIGH",
+        "element": "input#pc-name",
+        "details": "Touch size is 1038x27px. Standard finger tap size is 44x44px. Tough to tap with a thumb."
+      }
+    ]
   },
   {
     "screenName": "Creature Statblock Sheet",
@@ -246,6 +337,20 @@
   },
   {
     "screenName": "Chat Dock & Right Sidebar",
+    "deviceName": "Tablet Landscape",
+    "viewport": "1180x820",
+    "defectsCount": 0,
+    "defects": []
+  },
+  {
+    "screenName": "Mobile More Hub",
+    "deviceName": "Tablet Landscape",
+    "viewport": "1180x820",
+    "defectsCount": 0,
+    "defects": []
+  },
+  {
+    "screenName": "Mobile Settings Drawer",
     "deviceName": "Tablet Landscape",
     "viewport": "1180x820",
     "defectsCount": 0,

@@ -693,12 +693,20 @@ export class SheetDockManager {
                 name: tab.name
             };
 
+            let opened = false;
             if (typeof mgr.openPopout === 'function') {
-                mgr.openPopout(options);
+                opened = mgr.openPopout(options);
             } else if (typeof mgr.popOutSheet === 'function') {
-                mgr.popOutSheet(options);
+                opened = mgr.popOutSheet(options);
             }
-            this.closeTab(tabKey);
+            if (opened !== false) {
+                this.closeTab(tabKey);
+            } else {
+                globalThis.VTT?.toast?.(
+                    'Popout window was blocked by your browser. Allow popups to detach sheets.',
+                    'warning'
+                );
+            }
         }
     }
 

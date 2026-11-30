@@ -237,7 +237,9 @@ function initPresentationClient(vtt = {}) {
     if (typeof window !== 'undefined') {
         window.addEventListener('resize', () => {
             const canvasEngine = vtt.canvasEngine || window.VTT?.canvasEngine;
-            if (canvasEngine?.renderAll) {
+            if (typeof canvasEngine?.handleResize === 'function') {
+                canvasEngine.handleResize();
+            } else if (canvasEngine?.renderAll) {
                 canvasEngine.renderAll();
             }
         });
@@ -440,6 +442,13 @@ function initGmPresentationHost(vtt = {}) {
                 try {
                     popupRef.focus();
                 } catch (_) {}
+            } else {
+                globalThis.VTT?.toast?.(
+                    'Presentation window was blocked by your browser. Allow popups for this site and try again.',
+                    'warning'
+                );
+                updateUiState(false);
+                return;
             }
         }
 

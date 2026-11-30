@@ -30,14 +30,14 @@
       </div>
 
       <!-- Navigation Tabs -->
-      <nav class="nav-tabs">
-        <button class="nav-tab active" id="tab-btn-hosting" data-target="view-hosting">
+      <nav class="nav-tabs" aria-label="Primary sections" role="tablist">
+        <button class="nav-tab active" id="tab-btn-hosting" data-target="view-hosting" role="tab" aria-selected="true" aria-controls="view-hosting">
           <span class="tab-icon"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i></span> Hosting &amp; Server
         </button>
-        <button class="nav-tab" id="tab-btn-gm" data-target="view-gm">
+        <button class="nav-tab" id="tab-btn-gm" data-target="view-gm" role="tab" aria-selected="false" aria-controls="view-gm">
           <span class="tab-icon"><i class="fa-solid fa-crown" aria-hidden="true"></i></span> GM Dashboard
         </button>
-        <button class="nav-tab" id="tab-btn-sources" data-target="view-sources">
+        <button class="nav-tab" id="tab-btn-sources" data-target="view-sources" role="tab" aria-selected="false" aria-controls="view-sources">
           <span class="tab-icon"><i class="fa-solid fa-book-open" aria-hidden="true"></i></span> Database Sources
         </button>
       </nav>
@@ -51,8 +51,8 @@
           title="Open App &amp; Homebrew Guide">
           <i class="fa-solid fa-book" aria-hidden="true"></i> App Guide
         </button>
-        <div class="status-badge" id="overall-status-badge">
-          <span class="status-dot"></span>
+        <div class="status-badge" id="overall-status-badge" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
           <span id="overall-status-text">Initializing...</span>
         </div>
         <button type="button" class="btn btn-sm btn-outline prep-only vtt-hidden" id="btn-prep-logout"
@@ -62,8 +62,9 @@
       </div>
     </header>
 
+    <main class="dashboard-main">
     <!-- VIEW 1: HOSTING & SERVER -->
-    <main class="dashboard-view active" id="view-hosting">
+    <section class="dashboard-view active" id="view-hosting" role="tabpanel" aria-labelledby="tab-btn-hosting">
       <div class="dashboard-grid">
         <!-- Status & Server Controls Card -->
         <section class="card status-card">
@@ -201,9 +202,9 @@
             <details style="margin-top: 10px; padding: 8px 12px; background: rgba(0,0,0,0.2); border-radius: 6px; border: 1px solid var(--border-color);">
               <summary style="cursor: pointer; font-size: 12px; color: var(--text-dim); user-select: none;">⚙️ Optional Custom TURN / STUN Relay (for strict 4G/5G NATs)</summary>
               <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin-top: 10px;">
-                <input type="text" id="input-custom-turn-url" class="form-control" placeholder="turn:turn.example.com:3478" style="font-size: 12px;" />
-                <input type="text" id="input-custom-turn-user" class="form-control" placeholder="TURN username (optional)" style="font-size: 12px;" />
-                <input type="password" id="input-custom-turn-pass" class="form-control" placeholder="TURN credential (optional)" style="font-size: 12px;" />
+                <input type="text" id="input-custom-turn-url" class="form-control" aria-label="Custom TURN or STUN server URL" placeholder="turn:turn.example.com:3478" style="font-size: 12px;" />
+                <input type="text" id="input-custom-turn-user" class="form-control" aria-label="TURN username" placeholder="TURN username (optional)" style="font-size: 12px;" />
+                <input type="password" id="input-custom-turn-pass" class="form-control" aria-label="TURN credential" placeholder="TURN credential (optional)" style="font-size: 12px;" />
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-save-ice-config">💾 Save ICE Config</button>
               </div>
             </details>
@@ -228,7 +229,7 @@
           <div class="card-body">
             <div class="share-banner">
               <div class="share-url-container">
-                <span class="share-label">Player URL:</span>
+                <label class="share-label" for="share-url-input">Player URL:</label>
                 <input type="text" readonly id="share-url-input" value="https://mygame.forgedvtt.com/play" />
               </div>
               <button class="btn btn-secondary" id="btn-copy-url">
@@ -313,10 +314,10 @@
           </div>
         </section>
       </div>
-    </main>
+    </section>
 
     <!-- VIEW 2: GM DASHBOARD -->
-    <main class="dashboard-view" id="view-gm">
+    <section class="dashboard-view" id="view-gm" role="tabpanel" aria-labelledby="tab-btn-gm">
       <div class="gm-grid">
         <!-- Master GM Login & Server Security Credentials Card -->
         <section class="card gm-credentials-card">
@@ -339,7 +340,7 @@
                   <input type="password" id="gm-password-input"
                     placeholder="Enter new password (or leave blank to keep)" />
                   <button type="button" class="btn-toggle-pw" id="btn-toggle-pw-visibility"
-                    title="Show/Hide Password">👁️</button>
+                    title="Show/Hide Password" aria-label="Show or hide GM password">👁️</button>
                 </div>
               </div>
               <div class="cred-actions" style="display: flex; gap: 8px;">
@@ -430,7 +431,7 @@
             <div class="campaign-sidebar">
               <div class="sidebar-header">
                 <span>Select Campaign:</span>
-                <button class="btn btn-xs btn-outline" id="btn-refresh-campaigns" title="Refresh Campaigns"><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>
+                <button class="btn btn-xs btn-outline" id="btn-refresh-campaigns" title="Refresh Campaigns" aria-label="Refresh Campaigns"><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>
               </div>
               <div class="campaign-list" id="gm-campaign-list">
                 <!-- Dynamically populated campaign items -->
@@ -478,7 +479,7 @@
                   <small class="field-hint">If empty, any player name may join. Add player usernames to restrict who
                     can enter as a player.</small>
                   <div class="allowlist-add-row">
-                    <input type="text" id="editor-new-player-name" placeholder="Add player username..." />
+                    <input type="text" id="editor-new-player-name" aria-label="Allowed player username" placeholder="Add player username..." />
                     <button class="btn btn-sm btn-secondary" id="btn-add-allowlist-player">
                       ➕ Add
                     </button>
@@ -503,20 +504,20 @@
 
                 <!-- Campaign Entities Sub-Sections (Maps, Player Sheets, Companions, Custom NPCs) -->
                 <div class="campaign-entities-section">
-                  <div class="entities-nav-tabs">
-                    <button type="button" class="entity-tab-btn active" data-entity-target="entity-panel-maps">
+                  <div class="entities-nav-tabs" role="tablist" aria-label="Campaign entity categories">
+                    <button type="button" class="entity-tab-btn active" data-entity-target="entity-panel-maps" role="tab" aria-selected="true">
                       🗺️ Maps (<span id="entity-count-maps">0</span>)
                     </button>
-                    <button type="button" class="entity-tab-btn" data-entity-target="entity-panel-players">
+                    <button type="button" class="entity-tab-btn" data-entity-target="entity-panel-players" role="tab" aria-selected="false">
                       👤 Player Sheets (<span id="entity-count-players">0</span>)
                     </button>
-                    <button type="button" class="entity-tab-btn" data-entity-target="entity-panel-companions">
+                    <button type="button" class="entity-tab-btn" data-entity-target="entity-panel-companions" role="tab" aria-selected="false">
                       🐾 Companions (<span id="entity-count-companions">0</span>)
                     </button>
-                    <button type="button" class="entity-tab-btn" data-entity-target="entity-panel-npcs">
+                    <button type="button" class="entity-tab-btn" data-entity-target="entity-panel-npcs" role="tab" aria-selected="false">
                       👾 Custom NPCs (<span id="entity-count-npcs">0</span>)
                     </button>
-                    <button type="button" class="entity-tab-btn" data-entity-target="entity-panel-tables">
+                    <button type="button" class="entity-tab-btn" data-entity-target="entity-panel-tables" role="tab" aria-selected="false">
                       🎲 Tables &amp; Decks (<span id="entity-count-tables">0</span>)
                     </button>
                   </div>
@@ -634,10 +635,10 @@
           </div>
         </section>
       </div>
-    </main>
+    </section>
 
     <!-- VIEW 3: DATABASE SOURCES & HOMEBREW -->
-    <main class="dashboard-view" id="view-sources">
+    <section class="dashboard-view" id="view-sources" role="tabpanel" aria-labelledby="tab-btn-sources">
       <div class="sources-view-container">
         <!-- Top Overview & Controls Card -->
         <section class="card sources-overview-card">
@@ -716,8 +717,9 @@
 
               <div class="sources-search-group">
                 <input type="text" id="sources-search-input"
+                  aria-label="Search database sources"
                   placeholder="🔍 Search sources by title, book code, or author..." />
-                <button type="button" class="btn-clear-search vtt-hidden" id="btn-clear-source-search">&times;</button>
+                <button type="button" class="btn-clear-search vtt-hidden" id="btn-clear-source-search" aria-label="Clear source search">&times;</button>
               </div>
 
               <div class="sources-accordion-controls">
@@ -760,11 +762,12 @@
               feats, & rulesets</span>
           </div>
           <div class="global-search-input-wrap">
-            <span class="global-search-icon">🔍</span>
+            <span class="global-search-icon" aria-hidden="true">🔍</span>
             <input type="text" id="global-compendium-search-input"
+              aria-label="Search global compendium"
               placeholder="Type to search compendium (e.g. Goblin, Fireball, Vorpal, Sneak Attack, Elf)..."
               autocomplete="off" />
-            <button type="button" class="global-search-clear" id="btn-clear-global-search">&times;</button>
+            <button type="button" class="global-search-clear" id="btn-clear-global-search" aria-label="Clear global compendium search">&times;</button>
           </div>
           <div class="global-search-category-chips" id="global-search-category-chips">
             <span class="cat-chip active" data-cat="">All Categories</span>
@@ -800,6 +803,7 @@
           <div class="loading-placeholder">Loading database sources...</div>
         </div>
       </div>
+    </section>
     </main>
 
     <!-- Edit Database Source Modal -->
@@ -819,18 +823,18 @@
               ⛶ Maximize
             </button>
           </div>
-          <button class="modal-close" id="btn-edit-modal-close">&times;</button>
+          <button class="modal-close" aria-label="Close" id="btn-edit-modal-close" aria-label="Close">&times;</button>
         </div>
 
         <!-- Modal Sub-Tabs -->
-        <div class="modal-nav-tabs">
-          <button class="modal-tab active" data-target="tab-edit-entities" id="tab-btn-edit-entities">
+        <div class="modal-nav-tabs" role="tablist" aria-label="Source editor sections">
+          <button class="modal-tab active" data-target="tab-edit-entities" id="tab-btn-edit-entities" role="tab" aria-selected="true">
             🎨 Visual Studio & Entries (<span id="source-entry-badge-count">0</span>)
           </button>
-          <button class="modal-tab" data-target="tab-edit-meta" id="tab-btn-edit-meta">
+          <button class="modal-tab" data-target="tab-edit-meta" id="tab-btn-edit-meta" role="tab" aria-selected="false">
             📝 Sourcebook Details
           </button>
-          <button class="modal-tab" data-target="tab-edit-json" id="tab-btn-edit-json">
+          <button class="modal-tab" data-target="tab-edit-json" id="tab-btn-edit-json" role="tab" aria-selected="false">
             💻 Raw Source JSON
           </button>
         </div>
@@ -1936,7 +1940,7 @@
             <h3>📥 Clone from 5e Compendium</h3>
             <span class="badge badge-accent" id="clone-category-badge">Category</span>
           </div>
-          <button class="modal-close" id="btn-close-clone-modal">&times;</button>
+          <button class="modal-close" aria-label="Close" id="btn-close-clone-modal">&times;</button>
         </div>
         <div class="modal-body">
           <div class="input-group mb-12">
@@ -1962,7 +1966,7 @@
             <h3>⚡ Archetype Monster Wizard</h3>
             <span class="badge badge-accent">Instant 5e Monster Builder</span>
           </div>
-          <button class="modal-close" id="btn-close-archetype-wizard">&times;</button>
+          <button class="modal-close" aria-label="Close" id="btn-close-archetype-wizard">&times;</button>
         </div>
         <div class="modal-body">
           <p class="text-muted mb-12">
@@ -1972,36 +1976,36 @@
 
           <label class="form-label-bold mb-8">1. Choose Combat Role Archetype</label>
           <div class="archetype-cards-grid" id="archetype-cards-container">
-            <div class="archetype-choice-card selected" data-archetype="brute">
-              <div class="archetype-icon">🔨</div>
+            <div class="archetype-choice-card selected" data-archetype="brute" role="button" tabindex="0">
+              <div class="archetype-icon" aria-hidden="true">🔨</div>
               <div class="archetype-info">
                 <h4>Brute</h4>
                 <p>High HP, crushing strength, extra damage dice, and heavy melee multiattacks.</p>
               </div>
             </div>
-            <div class="archetype-choice-card" data-archetype="skirmisher">
-              <div class="archetype-icon">🏹</div>
+            <div class="archetype-choice-card" data-archetype="skirmisher" role="button" tabindex="0">
+              <div class="archetype-icon" aria-hidden="true">🏹</div>
               <div class="archetype-info">
                 <h4>Skirmisher</h4>
                 <p>High Dexterity, 40 ft. speed, Nimble Escape (Bonus Action Disengage/Hide), and dual strikes.</p>
               </div>
             </div>
-            <div class="archetype-choice-card" data-archetype="spellcaster">
-              <div class="archetype-icon">🔮</div>
+            <div class="archetype-choice-card" data-archetype="spellcaster" role="button" tabindex="0">
+              <div class="archetype-icon" aria-hidden="true">🔮</div>
               <div class="archetype-info">
                 <h4>Spellcaster</h4>
                 <p>Arcane Shield reaction (+5 AC), ranged spell attacks, and area-of-effect elemental bursts.</p>
               </div>
             </div>
-            <div class="archetype-choice-card" data-archetype="minion">
-              <div class="archetype-icon">💀</div>
+            <div class="archetype-choice-card" data-archetype="minion" role="button" tabindex="0">
+              <div class="archetype-icon" aria-hidden="true">💀</div>
               <div class="archetype-info">
                 <h4>Minion (Horde)</h4>
                 <p>1 HP cannon fodder, Pack Tactics advantage, and flat damage for speedy swarm combat.</p>
               </div>
             </div>
-            <div class="archetype-choice-card" data-archetype="boss">
-              <div class="archetype-icon">👑</div>
+            <div class="archetype-choice-card" data-archetype="boss" role="button" tabindex="0">
+              <div class="archetype-icon" aria-hidden="true">👑</div>
               <div class="archetype-info">
                 <h4>Solo / Boss</h4>
                 <p>Apex adversary with Legendary Resistance (3/Day), 3 Legendary Actions, and multi-attacks.</p>
@@ -2086,7 +2090,7 @@
             <h3>📋 Quick Paste Plaintext Importer</h3>
             <span class="badge badge-accent">Statblock &amp; Spell Parser</span>
           </div>
-          <button class="modal-close" id="btn-close-plaintext-import">&times;</button>
+          <button class="modal-close" aria-label="Close" id="btn-close-plaintext-import">&times;</button>
         </div>
         <div class="modal-body">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
@@ -2122,7 +2126,7 @@
       <div class="modal-card">
         <div class="modal-header">
           <h3>✨ Create Custom Database Source</h3>
-          <button class="modal-close" id="btn-create-source-close">&times;</button>
+          <button class="modal-close" aria-label="Close" id="btn-create-source-close">&times;</button>
         </div>
         <div class="modal-body">
           <div class="input-group">
@@ -2173,7 +2177,7 @@
       <div class="modal-card">
         <div class="modal-header">
           <h3>Create New Campaign</h3>
-          <button class="modal-close" id="btn-create-modal-close">&times;</button>
+          <button class="modal-close" aria-label="Close" id="btn-create-modal-close">&times;</button>
         </div>
         <div class="modal-body">
           <div class="input-group">
@@ -2200,7 +2204,7 @@
           <span class="badge badge-accent" id="sb-drawer-cat-badge">BESTIARY</span>
           <h3 id="sb-drawer-title">Creature Statblock</h3>
         </div>
-        <button type="button" class="modal-close" id="btn-close-sb-drawer">&times;</button>
+        <button type="button" class="modal-close" id="btn-close-sb-drawer" aria-label="Close">&times;</button>
       </div>
       <div class="statblock-drawer-body" id="sb-drawer-content">
         <!-- Dynamically rendered statblock sheet -->
@@ -2221,7 +2225,7 @@
             <h3>📦 Bulk Import Sourcebook</h3>
             <span class="badge badge-accent">Multi-File / Folder / Zip</span>
           </div>
-          <button class="modal-close" id="btn-close-bulk-import">&times;</button>
+          <button class="modal-close" aria-label="Close" id="btn-close-bulk-import">&times;</button>
         </div>
         <div class="modal-body">
           <!-- Drop Zone -->
@@ -2344,7 +2348,7 @@
             <h3>🌐 Import Sourcebook from URL</h3>
             <span class="badge badge-accent">5eTools / GitHub JSON</span>
           </div>
-          <button class="modal-close" id="btn-close-url-import">&times;</button>
+          <button class="modal-close" aria-label="Close" id="btn-close-url-import">&times;</button>
         </div>
         <div class="modal-body">
           <!-- Content & Licensing Notice (Non-blocking) -->
@@ -2404,7 +2408,7 @@
             </div>
           </details>
 
-          <div class="url-import-status vtt-hidden" id="url-import-status-box"
+          <div class="url-import-status vtt-hidden" id="url-import-status-box" aria-live="polite"
             style="margin-top: 12px; padding: 10px; border-radius: 6px; font-size: 13px;"></div>
         </div>
         <div class="modal-footer">
@@ -2442,7 +2446,7 @@
             <label for="prep-login-password">GM Password</label>
             <input type="password" id="prep-login-password" autocomplete="current-password" placeholder="Enter GM password" required />
           </div>
-          <div class="prep-login-error vtt-hidden" id="prep-login-error"></div>
+          <div class="prep-login-error vtt-hidden" id="prep-login-error" role="alert"></div>
           <button type="submit" class="btn btn-primary btn-large" id="btn-prep-login-submit" style="width: 100%; margin-top: 8px;">
             🔓 Unlock Session Prep
           </button>
@@ -2452,8 +2456,8 @@
 
     <!-- Footer Status -->
     <footer class="footer-bar">
-      <span>ForgeDVTT Desktop v1.5.0</span>
-      <span>Cloudflare Tunnel: <span id="cf-avail-text">Bundled & Ready</span></span>
+      <span id="footer-edition-text">ForgeDVTT Desktop v1.5.0</span>
+      <span id="footer-transport-wrap">Cloudflare Tunnel: <span id="cf-avail-text">Bundled & Ready</span></span>
     </footer>
   </div>
 

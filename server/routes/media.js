@@ -1,7 +1,6 @@
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
-import https from 'https';
 import crypto from 'crypto';
 import multer from 'multer';
 import {
@@ -53,13 +52,25 @@ const storage = multer.diskStorage({
     }
 });
 const ALLOWED_UPLOAD_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.webm', '.mp4', '.gif', '.svg']);
+const ALLOWED_UPLOAD_MIMES = new Set([
+    'image/png',
+    'image/jpeg',
+    'image/webp',
+    'image/gif',
+    'video/webm',
+    'video/mp4',
+    'image/svg+xml'
+]);
 
 const upload = multer({
     storage,
     limits: { fileSize: 25 * 1024 * 1024 }, // 25 MB cap to prevent disk flooding
     fileFilter: (req, file, cb) => {
-        const ext = path.extname(file.originalname).toLowerCase();
-        if (!ALLOWED_UPLOAD_EXTS.has(ext)) {
+        const ext = path.extname(file.originalname || '').toLowerCase();
+        const mime = String(file.mimetype || '').toLowerCase();
+        const mimeOk =
+            ALLOWED_UPLOAD_MIMES.has(mime) || ((!mime || mime === 'application/octet-stream') && ext !== '.svg');
+        if (!ALLOWED_UPLOAD_EXTS.has(ext) || !mimeOk) {
             return cb(new Error('Invalid file type: only image and video media files permitted'));
         }
         cb(null, true);
@@ -131,8 +142,17 @@ export async function processMediaUrl(url) {
     return finalUrl;
 }
 
+const SAFE_PROXY_RESPONSE_MIMES = new Set([
+    'image/png',
+    'image/jpeg',
+    'image/webp',
+    'image/gif',
+    'video/webm',
+    'video/mp4'
+]);
+
 // Proxy for Discord CDN to bypass expiring signatures with strict hostname checking & safe media allowlist
-mediaRouter.get('/proxy-discord', verifyPlayerOrGmSession, (req, res) => {
+mediaRouter.get('/proxy-discord', verifyPlayerOrGmSession, async (req, res) => {
     const targetUrl = req.query.url;
     if (!targetUrl || typeof targetUrl !== 'string') {
         return res.status(400).send('No URL provided');
@@ -165,43 +185,28 @@ mediaRouter.get('/proxy-discord', verifyPlayerOrGmSession, (req, res) => {
         return res.sendFile(cachedFilePath);
     }
 
-    const MAX_PROXY_BYTES = 25 * 1024 * 1024;
-    const proxyReq = https
-        .get(targetUrl, (response) => {
-            if (response.statusCode === 200) {
-                const chunks = [];
-                let totalBytes = 0;
-                response.on('data', (chunk) => {
-                    totalBytes += chunk.length;
-                    if (totalBytes > MAX_PROXY_BYTES) {
-                        response.destroy();
-                        if (!res.headersSent) res.status(413).send('Discord media exceeds limit');
-                        return;
-                    }
-                    chunks.push(chunk);
-                });
-                response.on('end', () => {
-                    const buf = Buffer.concat(chunks);
-                    fs.promises.writeFile(cachedFilePath, buf).catch((err) => {
-                        console.error('Error writing to discord cache:', err);
-                    });
-                    if (!res.headersSent) {
-                        if (response.headers['content-type']) {
-                            res.setHeader('Content-Type', response.headers['content-type']);
-                        }
-                        res.send(buf);
-                    }
-                });
-            } else {
-                res.status(response.statusCode).send('Failed to fetch from Discord');
-            }
-        })
-        .on('error', (err) => {
-            if (!res.headersSent) res.status(500).send('Proxy error: ' + err.message);
+    try {
+        const { response } = await safeFetchPublicUrl(parsed.href, { maxRedirects: 0 });
+        if (response.status !== 200) {
+            return res.status(response.status).send('Failed to fetch from Discord');
+        }
+        const buf = Buffer.from(await response.arrayBuffer());
+        fs.promises.writeFile(cachedFilePath, buf).catch((err) => {
+            console.error('Error writing to discord cache:', err);
         });
-    proxyReq.setTimeout(8000, () => {
-        proxyReq.destroy(new Error('Upstream Discord CDN request timed out'));
-    });
+        const upstreamType = String(response.headers.get('content-type') || '')
+            .split(';')[0]
+            .trim()
+            .toLowerCase();
+        const safeContentType = SAFE_PROXY_RESPONSE_MIMES.has(upstreamType) ? upstreamType : 'application/octet-stream';
+        res.setHeader('Content-Type', safeContentType);
+        return res.send(buf);
+    } catch (err) {
+        console.error('[ProxyDiscord] Fetch error:', err);
+        if (!res.headersSent) {
+            return res.status(500).send('Proxy error');
+        }
+    }
 });
 
 // Resolve media URL (e.g. Pinterest pin.it shortlinks, pinterest.com pin pages, shortlinks)
@@ -212,6 +217,15 @@ mediaRouter.get('/resolve-media-url', verifyPlayerOrGmSession, async (req, res) 
     }
 
     const cleanTarget = targetUrl.trim();
+    let parsedTarget;
+    try {
+        parsedTarget = new URL(cleanTarget);
+    } catch {
+        return res.status(400).json({ error: 'Invalid URL format' });
+    }
+    if (parsedTarget.protocol !== 'http:' && parsedTarget.protocol !== 'https:') {
+        return res.status(400).json({ error: 'Invalid URL scheme' });
+    }
 
     // Fast check: if already direct video or YouTube
     const isVideoExt = !!cleanTarget.match(/\.(mp4|webm|ogg)(\?.*)?$/i) || cleanTarget.includes('pinimg.com/videos');
@@ -351,6 +365,10 @@ export function sendImageFile(filePath, res) {
     }
 
     res.setHeader('Content-Type', mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (mimeType === 'image/svg+xml') {
+        res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'");
+    }
     res.setHeader('Cache-Control', 'no-cache, must-revalidate');
     return res.sendFile(filePath);
 }

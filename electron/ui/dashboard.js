@@ -102,10 +102,16 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (isWebPrepMode) {
         const detectedMode = await window.__webPrepAuth?.initMode?.();
+        const footerEditionEl = document.getElementById('footer-edition-text');
+        const footerTransportEl = document.getElementById('footer-transport-wrap');
         if (detectedMode === 'static' || window.__FORGEDVTT_STATIC_WEB__) {
             document.body.classList.add('static-web-mode');
+            if (footerEditionEl) footerEditionEl.textContent = 'ForgeDVTT Web P2P v1.5.0';
+            if (footerTransportEl) footerTransportEl.textContent = 'P2P Mode: WebRTC + Browser Storage';
         } else {
             document.body.classList.add('web-prep-mode');
+            if (footerEditionEl) footerEditionEl.textContent = 'ForgeDVTT Web Prep v1.5.0';
+            if (footerTransportEl) footerTransportEl.textContent = 'Mode: Remote Session Prep';
             const btnLogout = document.getElementById('btn-prep-logout');
             if (btnLogout) {
                 btnLogout.addEventListener('click', async () => {
@@ -7931,4 +7937,149 @@ Shortbow. Ranged Weapon Attack: +4 to hit, range 80/320 ft., one target. Hit: 5 
     btnClearLogs.addEventListener('click', () => {
         logTerminal.innerHTML = '';
     });
+
+    // Stage 5D: Dashboard Accessibility (Tabs aria-selected, Archetype keyboard activation, Modal Focus Trap & Escape)
+    (function setupDashboardA11y() {
+        const syncTabGroup = (selector) => {
+            const buttons = Array.from(document.querySelectorAll(selector));
+            buttons.forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    buttons.forEach((b) => b.setAttribute('aria-selected', b === btn ? 'true' : 'false'));
+                });
+                btn.addEventListener('keydown', (e) => {
+                    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+                    const visible = buttons.filter((b) => !b.disabled && b.offsetParent !== null);
+                    const idx = visible.indexOf(btn);
+                    if (idx === -1) return;
+                    e.preventDefault();
+                    let nextIdx = idx;
+                    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % visible.length;
+                    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + visible.length) % visible.length;
+                    else if (e.key === 'Home') nextIdx = 0;
+                    else if (e.key === 'End') nextIdx = visible.length - 1;
+                    visible[nextIdx]?.focus();
+                    visible[nextIdx]?.click();
+                });
+            });
+        };
+        syncTabGroup('.nav-tab[role="tab"]');
+        syncTabGroup('.entity-tab-btn[role="tab"]');
+        syncTabGroup('.modal-tab[role="tab"]');
+
+        document.querySelectorAll('.archetype-choice-card').forEach((card) => {
+            card.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    card.click();
+                }
+            });
+        });
+
+        const focusableSel =
+            'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+        let dashHeadingCounter = 0;
+
+        const getOpenDashModals = () =>
+            Array.from(document.querySelectorAll('.modal-overlay:not(.vtt-hidden)')).filter(
+                (el) => el.style.display !== 'none'
+            );
+
+        const setDashBackgroundInert = (isInert) => {
+            document.querySelectorAll('.app-header, .dashboard-main, .footer-bar').forEach((el) => {
+                if ('inert' in el) el.inert = isInert;
+            });
+        };
+
+        const activateDashModal = (modalEl) => {
+            if (modalEl._a11yActive) return;
+            modalEl._a11yActive = true;
+            modalEl._a11yReturnFocus = document.activeElement;
+            if (!modalEl.getAttribute('role')) modalEl.setAttribute('role', 'dialog');
+            if (!modalEl.getAttribute('aria-modal')) modalEl.setAttribute('aria-modal', 'true');
+            if (!modalEl.getAttribute('aria-labelledby')) {
+                const heading = modalEl.querySelector('h1, h2, h3, h4');
+                if (heading) {
+                    if (!heading.id) heading.id = `dash-dialog-title-${++dashHeadingCounter}`;
+                    modalEl.setAttribute('aria-labelledby', heading.id);
+                }
+            }
+            if (!modalEl.hasAttribute('tabindex')) modalEl.setAttribute('tabindex', '-1');
+            setDashBackgroundInert(true);
+            requestAnimationFrame(() => {
+                if (modalEl.classList.contains('vtt-hidden')) return;
+                const first = modalEl.querySelector(focusableSel) || modalEl;
+                first?.focus?.();
+            });
+        };
+
+        const deactivateDashModal = (modalEl) => {
+            if (!modalEl._a11yActive) return;
+            modalEl._a11yActive = false;
+            const openModals = getOpenDashModals();
+            const nextTop = openModals[openModals.length - 1] || null;
+            setDashBackgroundInert(Boolean(nextTop));
+            const ret = modalEl._a11yReturnFocus;
+            modalEl._a11yReturnFocus = null;
+            if (!nextTop) {
+                if (ret && ret.isConnected !== false) ret.focus?.();
+            } else if (ret && ret.isConnected !== false && nextTop.contains(ret)) {
+                ret.focus?.();
+            } else {
+                const first = nextTop.querySelector(focusableSel) || nextTop;
+                first?.focus?.();
+            }
+        };
+
+        if (typeof MutationObserver !== 'undefined') {
+            const obs = new MutationObserver((mutations) => {
+                for (const m of mutations) {
+                    const t = m.target;
+                    if (t instanceof Element && t.classList.contains('modal-overlay')) {
+                        if (!t.classList.contains('vtt-hidden') && t.style.display !== 'none') {
+                            activateDashModal(t);
+                        } else {
+                            deactivateDashModal(t);
+                        }
+                    }
+                }
+            });
+            obs.observe(document.body, { attributes: true, subtree: true, attributeFilter: ['class', 'style'] });
+        }
+
+        window.addEventListener('keydown', (e) => {
+            const openModals = getOpenDashModals();
+            if (openModals.length === 0) return;
+            const top = openModals[openModals.length - 1];
+
+            if (e.key === 'Tab') {
+                const focusables = Array.from(top.querySelectorAll(focusableSel)).filter(
+                    (el) => el.offsetParent !== null || el.getClientRects().length > 0
+                );
+                if (focusables.length === 0) {
+                    e.preventDefault();
+                    top.focus?.();
+                    return;
+                }
+                const first = focusables[0];
+                const last = focusables[focusables.length - 1];
+                if (!top.contains(document.activeElement)) {
+                    e.preventDefault();
+                    (e.shiftKey ? last : first).focus?.();
+                } else if (e.shiftKey && document.activeElement === first) {
+                    e.preventDefault();
+                    last.focus?.();
+                } else if (!e.shiftKey && document.activeElement === last) {
+                    e.preventDefault();
+                    first.focus?.();
+                }
+            } else if (e.key === 'Escape' && top.id !== 'modal-create-campaign') {
+                const closeBtn = top.querySelector('.modal-close, .btn-secondary');
+                if (closeBtn) {
+                    closeBtn.click();
+                } else {
+                    top.classList.add('vtt-hidden');
+                }
+            }
+        });
+    })();
 });

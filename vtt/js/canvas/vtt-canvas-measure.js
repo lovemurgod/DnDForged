@@ -220,9 +220,7 @@ export function drawMeasurementTemplate(
                   : 53.13;
         const halfAngle = (resolvedAngleDeg * Math.PI) / 360;
 
-        const isFlatMode =
-            (activeGrid?.diagonalRule || '5ft') === '5ft' &&
-            !activeGrid?.type?.startsWith('hex');
+        const isFlatMode = (activeGrid?.diagonalRule || '5ft') === '5ft' && !activeGrid?.type?.startsWith('hex');
 
         if (isFlatMode) {
             // 5-5-5 Mode (PHB Standard): Flat-based Triangle with base perpendicular to aim direction at endpoint

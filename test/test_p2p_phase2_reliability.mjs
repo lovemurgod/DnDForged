@@ -315,7 +315,10 @@ test('[Phase 2] Interrupted RPC transfer cleanup via rpc-abort and presence upda
 
     const peerRec = { id: 'p_alice', joined: false, conn: { open: true, send: () => {}, close: () => {} } };
     adapter.peers.set('p_alice', peerRec);
-    adapter._handleIncomingData({ type: 'event', event: 'join', args: [{ username: 'Alice', role: 'Player' }] }, peerRec);
+    adapter._handleIncomingData(
+        { type: 'event', event: 'join', args: [{ username: 'Alice', role: 'Player' }] },
+        peerRec
+    );
     assert.deepEqual(presenceUpdates[presenceUpdates.length - 1], ['Alice']);
 
     adapter._cleanupHostPeer('p_alice', peerRec);

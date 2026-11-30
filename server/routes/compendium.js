@@ -79,19 +79,51 @@ export function loadGzippedSpellsCatalog() {
 }
 loadGzippedSpellsCatalog();
 
+const MAX_SPELL_PARTITION_CACHE_ENTRIES = 32;
 const spellPartitionCache = new Map();
+let spellPartitionHits = 0;
+let spellPartitionMisses = 0;
+let spellPartitionEvictions = 0;
 
-function getSpellPartition(source) {
+function setSpellPartitionCacheEntry(key, val, maxEntries = MAX_SPELL_PARTITION_CACHE_ENTRIES) {
+    if (spellPartitionCache.has(key)) {
+        spellPartitionCache.delete(key);
+    } else if (spellPartitionCache.size >= maxEntries) {
+        const oldestKey = spellPartitionCache.keys().next().value;
+        if (oldestKey !== undefined) {
+            spellPartitionCache.delete(oldestKey);
+            spellPartitionEvictions++;
+        }
+    }
+    spellPartitionCache.set(key, val);
+}
+
+export function getSpellPartitionCacheStats() {
+    return {
+        size: spellPartitionCache.size,
+        maxEntries: MAX_SPELL_PARTITION_CACHE_ENTRIES,
+        hits: spellPartitionHits,
+        misses: spellPartitionMisses,
+        evictions: spellPartitionEvictions
+    };
+}
+
+export function getSpellPartition(source, maxEntries = MAX_SPELL_PARTITION_CACHE_ENTRIES) {
     if (!isValidCompendiumParam(source)) return null;
     const srcKey = (source || 'phb').toLowerCase();
     if (spellPartitionCache.has(srcKey)) {
-        return spellPartitionCache.get(srcKey);
+        spellPartitionHits++;
+        const cached = spellPartitionCache.get(srcKey);
+        spellPartitionCache.delete(srcKey);
+        spellPartitionCache.set(srcKey, cached);
+        return cached;
     }
+    spellPartitionMisses++;
     const partPath = path.join(VTT_DATA_DIR, 'spells-normalized', `spells-${srcKey}.json`);
     if (path.resolve(partPath).startsWith(path.resolve(VTT_DATA_DIR)) && fs.existsSync(partPath)) {
         try {
             const data = JSON.parse(fs.readFileSync(partPath, 'utf8'));
-            spellPartitionCache.set(srcKey, data);
+            setSpellPartitionCacheEntry(srcKey, data, maxEntries);
             return data;
         } catch (err) {
             console.error(`Failed to load spell partition for ${srcKey}:`, err);
@@ -102,7 +134,7 @@ function getSpellPartition(source) {
         try {
             const parsed = JSON.parse(fs.readFileSync(customPartPath, 'utf8'));
             const list = extractEntityArray(parsed, 'spells');
-            spellPartitionCache.set(srcKey, list);
+            setSpellPartitionCacheEntry(srcKey, list, maxEntries);
             return list;
         } catch (err) {
             console.error(`Failed to load custom spell partition for ${srcKey}:`, err);
@@ -1746,6 +1778,9 @@ export function invalidateCompendiumCaches() {
     gzippedItemsCatalogBuf = null;
     gzippedBestiaryCatalogBuf = null;
     spellPartitionCache.clear();
+    spellPartitionHits = 0;
+    spellPartitionMisses = 0;
+    spellPartitionEvictions = 0;
     itemPartitionCache.clear();
     creaturePartitionCache.clear();
     compendiumPartitionCache.clear();

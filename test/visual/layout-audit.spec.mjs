@@ -1,8 +1,8 @@
-import { test } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { joinAsGM, freezeDynamicElements } from './helpers/visual-fixture.mjs';
+import { joinAsGM, joinAsPlayer, freezeDynamicElements } from './helpers/visual-fixture.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -21,6 +21,7 @@ async function auditScreen(page, screenName, deviceName) {
             const allEls = Array.from(document.querySelectorAll('*'));
             for (const el of allEls) {
                 if (!el.offsetParent && el.offsetWidth === 0 && el.offsetHeight === 0) continue;
+                if (el.closest('details:not([open])')) continue;
                 const style = window.getComputedStyle(el);
                 if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') continue;
 
@@ -116,10 +117,19 @@ async function auditScreen(page, screenName, deviceName) {
                 return r;
             };
 
+            const backdropActive = document.getElementById('vtt-mobile-backdrop')?.classList.contains('active');
+            const isForegroundEl = (el) =>
+                !backdropActive ||
+                el.closest(
+                    '#vtt-sidebar.mobile-drawer-open, #vtt-mobile-nav, #player-sheet-panel.open, #creature-sheet-panel.open, .vtt-mobile-bottom-sheet:not(.vtt-hidden), #pc-character-builder-modal:not(.vtt-hidden), #vtt-mobile-shape-sheet:not(.vtt-hidden), #vtt-mobile-maptools-sheet:not(.vtt-hidden), #modal-mobile-paint-drawer:not(.vtt-hidden)'
+                );
+
             const interactives = allEls.filter((el) => {
                 if (!el.offsetParent && el.offsetWidth === 0) return false;
+                if (el.closest('details:not([open])')) return false;
                 const s = window.getComputedStyle(el);
                 if (s.display === 'none' || s.visibility === 'hidden') return false;
+                if (!isForegroundEl(el)) return false;
                 return (
                     ['BUTTON', 'INPUT', 'SELECT'].includes(el.tagName) ||
                     (typeof el.className === 'string' &&
@@ -254,14 +264,36 @@ test.describe('Mobile & Tablet Visual Layout Defect Audit', () => {
             const r3 = await auditScreen(page, 'Creature Statblock Sheet', dev.name);
             auditReport.push(r3);
 
-            // State 4: Chat Dock Active
+            // Close Creature Sheet before returning to Mobile Nav
             await page.evaluate(() => {
-                const chatBtn = document.querySelector('[data-tab="tab-chat"]');
-                if (chatBtn) chatBtn.click();
+                if (window.VTT?.creatureSheet?.minimizePanel) {
+                    window.VTT.creatureSheet.minimizePanel();
+                }
             });
-            await page.waitForTimeout(600);
+            await page.waitForTimeout(300);
+
+            // State 4: Chat Dock Active (via real Mobile Nav tap)
+            await page.click('#vtt-mobile-nav .mobile-nav-btn[data-tab="chat"]');
+            await page.waitForTimeout(400);
+            const navStillVisible = await page.locator('#vtt-mobile-nav').isVisible();
+            expect(navStillVisible).toBe(true);
             const r4 = await auditScreen(page, 'Chat Dock & Right Sidebar', dev.name);
             auditReport.push(r4);
+
+            // State 4B: More Hub & Settings (via real Mobile Nav tap)
+            await page.click('#vtt-mobile-nav .mobile-nav-btn[data-tab="more"]');
+            await page.waitForTimeout(350);
+            const rMore = await auditScreen(page, 'Mobile More Hub', dev.name);
+            auditReport.push(rMore);
+            const settingsCard = page.locator('.mobile-more-card[data-action="config"]');
+            if (await settingsCard.isVisible()) {
+                await settingsCard.click();
+                await page.waitForTimeout(350);
+                const rSettings = await auditScreen(page, 'Mobile Settings Drawer', dev.name);
+                auditReport.push(rSettings);
+            }
+            await page.click('#vtt-mobile-nav .mobile-nav-btn[data-tab="map"]');
+            await page.waitForTimeout(300);
 
             // State 5: Character Builder - Step 1 (Identity & Ancestry)
             await page.evaluate(() => {
@@ -322,6 +354,51 @@ test.describe('Mobile & Tablet Visual Layout Defect Audit', () => {
                 if (maptoolsSheet) maptoolsSheet.classList.add('vtt-hidden');
             });
             await page.waitForTimeout(300);
+
+            // Assert zero horizontal overflow, microscopic text, overlap, or overlay blocking defects
+            const devDefects = auditReport
+                .filter((r) => r.deviceName === dev.name)
+                .flatMap((r) =>
+                    r.defects
+                        .filter((d) =>
+                            [
+                                'HORIZONTAL_OVERFLOW',
+                                'MICROSCOPIC_TEXT',
+                                'BUTTON_OVERLAP_COLLISION',
+                                'OBSCURED_BY_OVERLAY'
+                            ].includes(d.type)
+                        )
+                        .map(
+                            (d) =>
+                                `${r.screenName}: [${d.severity}] ${d.type} (${d.element || `${d.elementA} vs ${d.elementB}`}) - ${d.details}`
+                        )
+                );
+            expect(devDefects, `Layout defects on ${dev.name}`).toEqual([]);
         });
     }
+
+    test('audits Player role mobile nav, More hub, Settings, and Landscape rail', async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await joinAsPlayer(page, 'PlayerOne');
+        await freezeDynamicElements(page);
+        await page.waitForTimeout(400);
+
+        // Verify Player has More tab and Settings access
+        const moreBtn = page.locator('#vtt-mobile-nav .mobile-nav-btn[data-tab="more"]');
+        await expect(moreBtn).toBeVisible();
+        await moreBtn.click();
+        await page.waitForTimeout(300);
+        await expect(page.locator('#vtt-mobile-nav')).toBeVisible();
+        await expect(page.locator('.mobile-more-card[data-action="config"]')).toBeVisible();
+        await expect(page.locator('.mobile-more-card[data-action="sheet"]')).toBeVisible();
+
+        // Switch to Landscape and verify right-edge nav rail
+        await page.setViewportSize({ width: 844, height: 390 });
+        await page.waitForTimeout(300);
+        const navBox = await page.locator('#vtt-mobile-nav').boundingBox();
+        expect(navBox).not.toBeNull();
+        expect(navBox.x).toBeGreaterThan(700);
+        expect(navBox.width).toBeLessThanOrEqual(80);
+        expect(navBox.height).toBeGreaterThanOrEqual(380);
+    });
 });

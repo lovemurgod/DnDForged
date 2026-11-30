@@ -1,3 +1,15 @@
+import { escapeHtml } from './vtt-utils.js';
+
+function sanitizeSpellHtml(html) {
+    const str = String(html || '');
+    if (!str) return '';
+    if (typeof window !== 'undefined') {
+        if (typeof window.vttSanitizeHtml === 'function') return window.vttSanitizeHtml(str);
+        if (window.DOMPurify && typeof window.DOMPurify.sanitize === 'function') return window.DOMPurify.sanitize(str);
+    }
+    return escapeHtml(str);
+}
+
 let sharedSpellCache = null;
 let spellCache = null;
 let pSpellPromise = null;
@@ -820,17 +832,17 @@ export function renderAndInjectSpell(spellName, containerEl, fallbackDesc, sp, s
                 // Show metadata + loading spinner while fetch is ongoing
                 let interimMeta = '<div class="spell-meta" style="margin-bottom: 8px;">';
                 if (meta.level)
-                    interimMeta += `<div><i class="fa-solid fa-layer-group" style="width: 16px; text-align: center; margin-right: 4px;" title="Level"></i> <strong>Level:</strong> ${meta.level}</div>`;
+                    interimMeta += `<div><i class="fa-solid fa-layer-group" style="width: 16px; text-align: center; margin-right: 4px;" title="Level"></i> <strong>Level:</strong> ${escapeHtml(meta.level)}</div>`;
                 if (meta.school)
-                    interimMeta += `<div><i class="fa-solid fa-graduation-cap" style="width: 16px; text-align: center; margin-right: 4px;" title="School"></i> <strong>School:</strong> ${meta.school}</div>`;
+                    interimMeta += `<div><i class="fa-solid fa-graduation-cap" style="width: 16px; text-align: center; margin-right: 4px;" title="School"></i> <strong>School:</strong> ${escapeHtml(meta.school)}</div>`;
                 if (meta.time)
-                    interimMeta += `<div><i class="fa-solid fa-clock" style="width: 16px; text-align: center; margin-right: 4px;" title="Casting Time"></i> <strong>Casting Time:</strong> ${meta.time}</div>`;
+                    interimMeta += `<div><i class="fa-solid fa-clock" style="width: 16px; text-align: center; margin-right: 4px;" title="Casting Time"></i> <strong>Casting Time:</strong> ${escapeHtml(meta.time)}</div>`;
                 if (meta.range)
-                    interimMeta += `<div><i class="fa-solid fa-ruler" style="width: 16px; text-align: center; margin-right: 4px;" title="Range"></i> <strong>Range:</strong> ${meta.range}</div>`;
+                    interimMeta += `<div><i class="fa-solid fa-ruler" style="width: 16px; text-align: center; margin-right: 4px;" title="Range"></i> <strong>Range:</strong> ${escapeHtml(meta.range)}</div>`;
                 if (meta.components)
-                    interimMeta += `<div><i class="fa-solid fa-hand-sparkles" style="width: 16px; text-align: center; margin-right: 4px;" title="Components"></i> <strong>Components:</strong> ${meta.components}</div>`;
+                    interimMeta += `<div><i class="fa-solid fa-hand-sparkles" style="width: 16px; text-align: center; margin-right: 4px;" title="Components"></i> <strong>Components:</strong> ${escapeHtml(meta.components)}</div>`;
                 if (meta.duration)
-                    interimMeta += `<div><i class="fa-solid fa-stopwatch" style="width: 16px; text-align: center; margin-right: 4px;" title="Duration"></i> <strong>Duration:</strong> ${meta.duration}</div>`;
+                    interimMeta += `<div><i class="fa-solid fa-stopwatch" style="width: 16px; text-align: center; margin-right: 4px;" title="Duration"></i> <strong>Duration:</strong> ${escapeHtml(meta.duration)}</div>`;
                 interimMeta += '</div>';
                 containerEl.innerHTML =
                     interimMeta +
@@ -858,10 +870,11 @@ export function renderAndInjectSpell(spellName, containerEl, fallbackDesc, sp, s
                             if (typeof cleanSpellBodyHtml === 'function') bodyOut = cleanSpellBodyHtml(bodyOut);
                             if (typeof window !== 'undefined' && typeof window.injectDiceChips === 'function')
                                 bodyOut = window.injectDiceChips(bodyOut);
+                            const safeBodyOut = bodyOut ? sanitizeSpellHtml(bodyOut) : '';
                             containerEl.innerHTML =
                                 interimMeta +
-                                (bodyOut ||
-                                    `<div style="color:var(--color-text-muted); font-size:0.8rem; font-style:italic;">No description available for ${spellName}.</div>`);
+                                (safeBodyOut ||
+                                    `<div style="color:var(--color-text-muted); font-size:0.8rem; font-style:italic;">No description available for ${escapeHtml(spellName)}.</div>`);
                         }
                     })
                     .catch((err) => {
@@ -870,8 +883,8 @@ export function renderAndInjectSpell(spellName, containerEl, fallbackDesc, sp, s
                             containerEl.innerHTML =
                                 interimMeta +
                                 (fallbackDesc
-                                    ? `<div>${fallbackDesc.replace(/\n/g, '<br>')}</div>`
-                                    : `<div style="color:var(--color-text-muted); font-size:0.8rem; font-style:italic;">No description available for ${spellName}.</div>`);
+                                    ? `<div>${escapeHtml(fallbackDesc).replace(/\n/g, '<br>')}</div>`
+                                    : `<div style="color:var(--color-text-muted); font-size:0.8rem; font-style:italic;">No description available for ${escapeHtml(spellName)}.</div>`);
                         }
                     });
                 return;
@@ -881,17 +894,17 @@ export function renderAndInjectSpell(spellName, containerEl, fallbackDesc, sp, s
 
     let metaHtml = '<div class="spell-meta" style="margin-bottom: 8px;">';
     if (meta.level)
-        metaHtml += `<div><i class="fa-solid fa-layer-group" style="width: 16px; text-align: center; margin-right: 4px;" title="Level"></i> <strong>Level:</strong> ${meta.level}</div>`;
+        metaHtml += `<div><i class="fa-solid fa-layer-group" style="width: 16px; text-align: center; margin-right: 4px;" title="Level"></i> <strong>Level:</strong> ${escapeHtml(meta.level)}</div>`;
     if (meta.school)
-        metaHtml += `<div><i class="fa-solid fa-graduation-cap" style="width: 16px; text-align: center; margin-right: 4px;" title="School"></i> <strong>School:</strong> ${meta.school}</div>`;
+        metaHtml += `<div><i class="fa-solid fa-graduation-cap" style="width: 16px; text-align: center; margin-right: 4px;" title="School"></i> <strong>School:</strong> ${escapeHtml(meta.school)}</div>`;
     if (meta.time)
-        metaHtml += `<div><i class="fa-solid fa-clock" style="width: 16px; text-align: center; margin-right: 4px;" title="Casting Time"></i> <strong>Casting Time:</strong> ${meta.time}</div>`;
+        metaHtml += `<div><i class="fa-solid fa-clock" style="width: 16px; text-align: center; margin-right: 4px;" title="Casting Time"></i> <strong>Casting Time:</strong> ${escapeHtml(meta.time)}</div>`;
     if (meta.range)
-        metaHtml += `<div><i class="fa-solid fa-ruler" style="width: 16px; text-align: center; margin-right: 4px;" title="Range"></i> <strong>Range:</strong> ${meta.range}</div>`;
+        metaHtml += `<div><i class="fa-solid fa-ruler" style="width: 16px; text-align: center; margin-right: 4px;" title="Range"></i> <strong>Range:</strong> ${escapeHtml(meta.range)}</div>`;
     if (meta.components)
-        metaHtml += `<div><i class="fa-solid fa-hand-sparkles" style="width: 16px; text-align: center; margin-right: 4px;" title="Components"></i> <strong>Components:</strong> ${meta.components}</div>`;
+        metaHtml += `<div><i class="fa-solid fa-hand-sparkles" style="width: 16px; text-align: center; margin-right: 4px;" title="Components"></i> <strong>Components:</strong> ${escapeHtml(meta.components)}</div>`;
     if (meta.duration)
-        metaHtml += `<div><i class="fa-solid fa-stopwatch" style="width: 16px; text-align: center; margin-right: 4px;" title="Duration"></i> <strong>Duration:</strong> ${meta.duration}</div>`;
+        metaHtml += `<div><i class="fa-solid fa-stopwatch" style="width: 16px; text-align: center; margin-right: 4px;" title="Duration"></i> <strong>Duration:</strong> ${escapeHtml(meta.duration)}</div>`;
     metaHtml += '</div>';
 
     if (typeof cleanSpellBodyHtml === 'function') {
@@ -900,16 +913,17 @@ export function renderAndInjectSpell(spellName, containerEl, fallbackDesc, sp, s
     if (typeof window !== 'undefined' && typeof window.injectDiceChips === 'function') {
         rawBody = window.injectDiceChips(rawBody);
     }
+    const safeRawBody = rawBody ? sanitizeSpellHtml(rawBody) : '';
 
-    if (!rawBody && !meta.school && !meta.time && !meta.range && !meta.components && !meta.duration) {
+    if (!safeRawBody && !meta.school && !meta.time && !meta.range && !meta.components && !meta.duration) {
         containerEl.innerHTML = fallbackDesc
-            ? `<div>${fallbackDesc.replace(/\n/g, '<br>')}</div>`
-            : `<div style="color:var(--color-text-muted); font-size:0.8rem; font-style:italic;">No description available for ${spellName}.</div>`;
+            ? `<div>${escapeHtml(fallbackDesc).replace(/\n/g, '<br>')}</div>`
+            : `<div style="color:var(--color-text-muted); font-size:0.8rem; font-style:italic;">No description available for ${escapeHtml(spellName)}.</div>`;
     } else {
         containerEl.innerHTML =
             metaHtml +
-            (rawBody ||
-                `<div style="color:var(--color-text-muted); font-size:0.8rem; font-style:italic;">No description available for ${spellName}.</div>`);
+            (safeRawBody ||
+                `<div style="color:var(--color-text-muted); font-size:0.8rem; font-style:italic;">No description available for ${escapeHtml(spellName)}.</div>`);
     }
 }
 
@@ -2308,23 +2322,27 @@ export function initVttSpellManager(vtt) {
         const badgeText = is2024 ? `${spSource} • 2024` : spSource === 'PHB' ? `${spSource} • 2014` : spSource;
         const displayTitle = getDisambiguatedSpellName(sp, spellCache);
 
+        const previewDescHtml =
+            sp.descriptionHtml || sp.description
+                ? sanitizeSpellHtml(sp.descriptionHtml || sp.description)
+                : '<em>Loading spell description...</em>';
         contentEl.innerHTML = `
             <div style="display:flex; flex-direction:column; gap:12px;">
                 <div style="border-bottom:1px solid var(--color-border-subtle); padding-bottom:8px;">
                     <div style="display:flex; justify-content:space-between; align-items:baseline;">
-                        <h3 style="margin:0; color:var(--color-gold-base); font-size:1.15rem;">${displayTitle}</h3>
-                        <span style="font-size:0.7rem; color:#fff; background:${badgeBg}; padding:2px 6px; border-radius:4px; font-weight:600;">${badgeText}</span>
+                        <h3 style="margin:0; color:var(--color-gold-base); font-size:1.15rem;">${escapeHtml(displayTitle)}</h3>
+                        <span style="font-size:0.7rem; color:#fff; background:${badgeBg}; padding:2px 6px; border-radius:4px; font-weight:600;">${escapeHtml(badgeText)}</span>
                     </div>
                     <div style="font-size:0.8rem; color:var(--color-text-muted); margin-top:2px;">
-                        ${sp.level === 0 ? 'Cantrip' : `Level ${sp.level}`} • ${sp.school}
+                        ${sp.level === 0 ? 'Cantrip' : `Level ${escapeHtml(sp.level)}`} • ${escapeHtml(sp.school)}
                     </div>
                 </div>
 
                 <div class="spell-meta-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:6px; background:rgba(0,0,0,0.3); padding:8px 10px; border-radius:6px; font-size:0.75rem; border:1px solid rgba(255,255,255,0.05);">
-                    <div><i class="fa-solid fa-clock" style="color:var(--color-gold-base); width:14px;"></i> <strong>Time:</strong> ${sp.castingTime}</div>
-                    <div><i class="fa-solid fa-ruler" style="color:var(--color-gold-base); width:14px;"></i> <strong>Range:</strong> ${sp.range}</div>
-                    <div><i class="fa-solid fa-hand-sparkles" style="color:var(--color-gold-base); width:14px;"></i> <strong>Comp:</strong> ${sp.components}</div>
-                    <div><i class="fa-solid fa-stopwatch" style="color:var(--color-gold-base); width:14px;"></i> <strong>Duration:</strong> ${sp.duration}</div>
+                    <div><i class="fa-solid fa-clock" style="color:var(--color-gold-base); width:14px;"></i> <strong>Time:</strong> ${escapeHtml(sp.castingTime)}</div>
+                    <div><i class="fa-solid fa-ruler" style="color:var(--color-gold-base); width:14px;"></i> <strong>Range:</strong> ${escapeHtml(sp.range)}</div>
+                    <div><i class="fa-solid fa-hand-sparkles" style="color:var(--color-gold-base); width:14px;"></i> <strong>Comp:</strong> ${escapeHtml(sp.components)}</div>
+                    <div><i class="fa-solid fa-stopwatch" style="color:var(--color-gold-base); width:14px;"></i> <strong>Duration:</strong> ${escapeHtml(sp.duration)}</div>
                     <div><i class="fa-solid fa-brain" style="color:${sp.concentration ? '#ff9800' : 'var(--color-text-muted)'}; width:14px;"></i> <strong>Conc:</strong> ${sp.concentration ? 'Yes' : 'No'}</div>
                     <div><i class="fa-solid fa-book-open" style="color:${sp.ritual ? '#4caf50' : 'var(--color-text-muted)'}; width:14px;"></i> <strong>Ritual:</strong> ${sp.ritual ? 'Yes' : 'No'}</div>
                 </div>
@@ -2334,7 +2352,7 @@ export function initVttSpellManager(vtt) {
                 ${atkHtml || saveHtml || dmgHtml || upcastHtml ? `<div style="display:flex; flex-wrap:wrap; gap:6px; margin:2px 0;">${atkHtml} ${saveHtml} ${dmgHtml} ${upcastHtml}</div>` : ''}
 
                 <div style="font-size:0.8rem; line-height:1.4; color:var(--color-text-primary); border-top:1px solid var(--color-border-subtle); padding-top:8px;" class="spell-preview-description">
-                    ${sp.descriptionHtml || sp.description || '<em>Loading spell description...</em>'}
+                    ${previewDescHtml}
                 </div>
             </div>
         `;
@@ -2347,8 +2365,8 @@ export function initVttSpellManager(vtt) {
                     if (activePreviewSpell && activePreviewSpell.id === sp.id) {
                         const descEl = contentEl.querySelector('.spell-preview-description');
                         if (descEl) {
-                            descEl.innerHTML =
-                                sp.descriptionHtml || sp.description || '<em>No description available.</em>';
+                            const raw = sp.descriptionHtml || sp.description;
+                            descEl.innerHTML = raw ? sanitizeSpellHtml(raw) : '<em>No description available.</em>';
                         }
                     }
                 })
@@ -2497,14 +2515,14 @@ export function initVttSpellManager(vtt) {
             const badgeBg = is2024 ? '#059669' : spSrc === 'PHB' ? '#2563eb' : '#475569';
             const displayTitle = getDisambiguatedSpellName(sp, spellCache);
             html += `
-                <div class="spell-result-row ${isPreviewActive ? 'active-preview' : ''}" data-id="${sp.id}" style="display:flex; align-items:center; gap:8px; padding:6px 8px; border-bottom:1px solid rgba(255,255,255,0.05); cursor:pointer; background:${isPreviewActive ? 'rgba(212,175,55,0.15)' : 'transparent'}; border-left:${isPreviewActive ? '3px solid var(--color-gold-base)' : '3px solid transparent'}; font-size:0.8rem;">
-                    <input type="checkbox" class="spell-bulk-cb" data-id="${sp.id}" data-name="${displayTitle.replace(/"/g, '&quot;')}" ${isSelected ? 'checked' : ''} style="cursor:pointer; flex-shrink:0; width:16px; height:16px; margin:0 4px 0 0;">
+                <div class="spell-result-row ${isPreviewActive ? 'active-preview' : ''}" data-id="${escapeHtml(sp.id)}" style="display:flex; align-items:center; gap:8px; padding:6px 8px; border-bottom:1px solid rgba(255,255,255,0.05); cursor:pointer; background:${isPreviewActive ? 'rgba(212,175,55,0.15)' : 'transparent'}; border-left:${isPreviewActive ? '3px solid var(--color-gold-base)' : '3px solid transparent'}; font-size:0.8rem;">
+                    <input type="checkbox" class="spell-bulk-cb" data-id="${escapeHtml(sp.id)}" data-name="${escapeHtml(displayTitle)}" ${isSelected ? 'checked' : ''} style="cursor:pointer; flex-shrink:0; width:16px; height:16px; margin:0 4px 0 0;">
                     <div class="spell-row-info" style="display:flex; flex-direction:column; flex:1; min-width:0;">
                         <div style="display:flex; align-items:center; gap:6px;">
-                            <span style="font-weight:600; font-size:0.85rem; color:var(--color-text-primary); text-overflow:ellipsis; overflow:hidden; white-space:nowrap;">${displayTitle}</span>
-                            <span style="background:${badgeBg}; color:#fff; border-radius:3px; padding:1px 4px; font-size:0.55rem; font-weight:700; text-transform:uppercase;">${sp.source}</span>
+                            <span style="font-weight:600; font-size:0.85rem; color:var(--color-text-primary); text-overflow:ellipsis; overflow:hidden; white-space:nowrap;">${escapeHtml(displayTitle)}</span>
+                            <span style="background:${badgeBg}; color:#fff; border-radius:3px; padding:1px 4px; font-size:0.55rem; font-weight:700; text-transform:uppercase;">${escapeHtml(sp.source)}</span>
                         </div>
-                        <span style="font-size:0.7rem; color:var(--color-text-muted);">${sp.level === 0 ? 'Cantrip' : 'Lvl ' + sp.level} • ${sp.school}</span>
+                        <span style="font-size:0.7rem; color:var(--color-text-muted);">${sp.level === 0 ? 'Cantrip' : 'Lvl ' + escapeHtml(sp.level)} • ${escapeHtml(sp.school)}</span>
                     </div>
                     <i class="fa-solid fa-chevron-right" style="font-size:0.7rem; color:var(--color-text-muted); opacity:0.6; flex-shrink:0;"></i>
                 </div>

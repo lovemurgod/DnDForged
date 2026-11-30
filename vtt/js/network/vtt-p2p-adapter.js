@@ -137,6 +137,31 @@
         return servers;
     }
 
+    function randomHex(byteLength = 16) {
+        try {
+            if (globalThis.crypto?.getRandomValues) {
+                const bytes = new Uint8Array(byteLength);
+                globalThis.crypto.getRandomValues(bytes);
+                return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+            }
+        } catch (_) {}
+        let out = '';
+        while (out.length < byteLength * 2) {
+            out += Math.random().toString(16).slice(2);
+        }
+        return out.slice(0, byteLength * 2);
+    }
+
+    async function computeHostKeyProof(hostKey, challenge) {
+        const input = `forgedvtt-pk-proof:${String(hostKey || '')}:${String(challenge || '')}`;
+        if (globalThis.crypto?.subtle) {
+            const bytes = new TextEncoder().encode(input);
+            const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+            return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+        }
+        return null;
+    }
+
     class VttP2PAdapter {
         constructor(options = {}) {
             this.isHost = Boolean(options.isHost);
@@ -147,6 +172,8 @@
             this.hostKey = options.hostKey || null;
             this.expectedHostKey = options.expectedHostKey || null;
             this.hostIdentityVerified = false;
+            this._pendingHostChallenge = null;
+            this._playerSessionTokens = new Map();
             this.iceServers = loadConfiguredIceServers(options.iceServers);
 
             this.id = 'p2p_' + Math.random().toString(36).substring(2, 10);
@@ -316,6 +343,11 @@
             }
 
             let outboundArgs = args;
+            if (!this.isHost && event === 'join') {
+                this._pendingHostChallenge = randomHex(16);
+                const firstArg = args[0] && typeof args[0] === 'object' ? args[0] : {};
+                outboundArgs = [{ ...firstArg, hostChallenge: this._pendingHostChallenge }, ...args.slice(1)];
+            }
             if (this.isHost && event === 'tokens:update') {
                 const tokensObj = args[0]?.tokens;
                 if (tokensObj && typeof tokensObj === 'object') {
@@ -404,6 +436,10 @@
                         }
                     } catch (err) {
                         console.warn('[P2P Adapter] Express GM login error:', err);
+                        this._dispatch('join_rejected', {
+                            reason: 'Failed to verify GM credentials with local server.'
+                        });
+                        return;
                     }
                 }
             }
@@ -451,6 +487,10 @@
                 clearTimeout(this._reconnectTimer);
                 this._reconnectTimer = null;
             }
+            if (this._expressPersistTimer) {
+                clearTimeout(this._expressPersistTimer);
+                this._expressPersistTimer = null;
+            }
 
             // Clear all active asset & RPC transfer timeouts and prune memory
             for (const transfer of this._assetTransfers.values()) {
@@ -462,7 +502,7 @@
                 if (rpc?.timeoutId) clearTimeout(rpc.timeoutId);
             }
             this._rpcTransfers.clear();
-            if (typeof URL?.revokeObjectURL === 'function') {
+            if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
                 for (const objUrl of this._remoteAssetBlobCache.values()) {
                     if (typeof objUrl === 'string' && objUrl.startsWith('blob:')) {
                         try {
@@ -653,6 +693,147 @@
             }
         }
 
+        resetPlayerSession(username) {
+            const pLower = String(username || '')
+                .trim()
+                .toLowerCase();
+            if (pLower) {
+                this._playerSessionTokens.delete(pLower);
+            }
+        }
+
+        async _handleHostPeerJoin(senderPeer, joinData) {
+            const playerRole = 'Player';
+            const playerName = String(joinData?.username || 'Player').trim() || 'Player';
+
+            // Allowlist & reserved GM name verification
+            const campState = global.VTT?.campaignState;
+            const gmName = String(campState?.gmUsername || this.username || '')
+                .trim()
+                .toLowerCase();
+            const allowed = campState?.allowedUsers || [];
+            const pLower = playerName.toLowerCase();
+            const isAllowed =
+                allowed.length === 0 ||
+                allowed.some(
+                    (u) =>
+                        String(u || '')
+                            .trim()
+                            .toLowerCase() === pLower
+                );
+
+            const expectedPlayerToken = this._playerSessionTokens.get(pLower) || null;
+            const providedPlayerToken =
+                typeof joinData?.playerSessionToken === 'string' ? joinData.playerSessionToken : null;
+            const tokenMismatch = Boolean(expectedPlayerToken && providedPlayerToken !== expectedPlayerToken);
+
+            const existingActivePeer = Array.from(this.peers.values()).find(
+                (p) =>
+                    p &&
+                    p !== senderPeer &&
+                    p.joined &&
+                    String(p.username || '')
+                        .trim()
+                        .toLowerCase() === pLower
+            );
+            const isDuplicateActive =
+                Boolean(existingActivePeer && !expectedPlayerToken) || Boolean(existingActivePeer && tokenMismatch);
+
+            if (
+                joinData?.role === 'GM' ||
+                (gmName && pLower === gmName) ||
+                !isAllowed ||
+                tokenMismatch ||
+                isDuplicateActive
+            ) {
+                const reason =
+                    joinData?.role === 'GM' || (gmName && pLower === gmName)
+                        ? 'That username is reserved for the host GM in this Direct P2P room.'
+                        : tokenMismatch
+                          ? 'This username is bound to another active player session. Ask the GM to reset it if you lost access.'
+                          : isDuplicateActive
+                            ? 'Username is already connected in this Direct P2P room.'
+                            : 'Username not on the allowed list';
+                const rejPacket = JSON.stringify({
+                    type: 'event',
+                    event: 'join_rejected',
+                    args: [{ reason }]
+                });
+                this._sendToPeer(senderPeer, rejPacket);
+                setTimeout(() => {
+                    try {
+                        senderPeer.conn?.close();
+                        senderPeer.pc?.close();
+                    } catch (_) {}
+                    this.peers.delete(senderPeer.id);
+                }, 50);
+                return;
+            }
+
+            // Evict stale peer connection for legitimate returning player with valid session token
+            if (existingActivePeer && expectedPlayerToken && providedPlayerToken === expectedPlayerToken) {
+                try {
+                    existingActivePeer.conn?.close();
+                    existingActivePeer.pc?.close();
+                } catch (_) {}
+                this.peers.delete(existingActivePeer.id);
+            }
+
+            const playerSessionToken = expectedPlayerToken || randomHex(24);
+            this._playerSessionTokens.set(pLower, playerSessionToken);
+
+            senderPeer.joined = true;
+            senderPeer.username = playerName;
+            senderPeer.role = playerRole;
+            this._syncPeersToBackendBridge();
+
+            let hostKeyProof = null;
+            if (this.hostKey && typeof joinData?.hostChallenge === 'string' && joinData.hostChallenge.length >= 8) {
+                hostKeyProof = await computeHostKeyProof(this.hostKey, joinData.hostChallenge);
+            }
+
+            const onlinePlayers = this._getOnlinePlayersList();
+            // Authoritative sanitization: GM secrets and private whispers never sent to players
+            const sanitizedState = this._sanitizeCampaignStateForPlayer(campState, playerName);
+            sanitizedState.onlinePlayers = onlinePlayers;
+            sanitizedState._syncSeq = ++this._syncSeq;
+            const filteredHistory = (global.VTT?.chatHistory || [])
+                .filter((m) => {
+                    if (!m || m.hidden) return false;
+                    const senderL = String(m.username || '').toLowerCase();
+                    if (m.whisperToGM && senderL !== pLower) return false;
+                    if (m.whisperTo) {
+                        const targetL = String(m.whisperTo).toLowerCase();
+                        if (targetL !== pLower && senderL !== pLower) return false;
+                    }
+                    return true;
+                })
+                .slice(-50);
+            const joinedPacket = JSON.stringify({
+                type: 'event',
+                event: 'joined',
+                args: [
+                    {
+                        role: playerRole,
+                        userRole: playerRole,
+                        hostKeyProof,
+                        playerSessionToken,
+                        campaignState: sanitizedState,
+                        chatHistory: filteredHistory
+                    }
+                ]
+            });
+            this._sendToPeer(senderPeer, joinedPacket);
+            this._broadcastPresence();
+
+            const joinNotice = JSON.stringify({
+                type: 'event',
+                event: 'sys_message',
+                args: [{ text: `${playerName} has joined via Direct P2P.`, timestamp: Date.now() }]
+            });
+            this._broadcastToPeers(joinNotice);
+        }
+
         _handleIncomingData(rawMessage, senderPeer = null) {
             let payload;
             try {
@@ -666,6 +847,7 @@
 
             switch (payload.type) {
                 case 'rpc-start': {
+                    if (this.isHost && senderPeer && !senderPeer.joined) return;
                     const { id, totalChunks, totalBytes } = payload;
                     if (
                         typeof id !== 'string' ||
@@ -740,8 +922,10 @@
                 case 'rpc-chunk': {
                     const { id, index, data } = payload;
                     const transfer = this._rpcTransfers.get(id);
+                    const peerKey = senderPeer?.id || 'host';
                     if (
                         !transfer ||
+                        transfer.peerKey !== peerKey ||
                         !Number.isInteger(index) ||
                         index < 0 ||
                         index >= transfer.totalChunks ||
@@ -801,106 +985,7 @@
 
                     // Authoritative Host: Handle player 'join' request
                     if (this.isHost && event === 'join' && senderPeer) {
-                        const joinData = args?.[0] || {};
-                        const playerRole = 'Player';
-                        const playerName = String(joinData.username || 'Player').trim() || 'Player';
-
-                        // Allowlist & reserved GM name verification
-                        const campState = global.VTT?.campaignState;
-                        const gmName = String(campState?.gmUsername || this.username || '')
-                            .trim()
-                            .toLowerCase();
-                        const allowed = campState?.allowedUsers || [];
-                        const pLower = playerName.toLowerCase();
-                        const isAllowed =
-                            allowed.length === 0 ||
-                            allowed.some(
-                                (u) =>
-                                    String(u || '')
-                                        .trim()
-                                        .toLowerCase() === pLower
-                            );
-                        const isDuplicateActive = Array.from(this.peers.values()).some(
-                            (p) =>
-                                p &&
-                                p !== senderPeer &&
-                                p.joined &&
-                                String(p.username || '')
-                                    .trim()
-                                    .toLowerCase() === pLower
-                        );
-                        if (
-                            joinData.role === 'GM' ||
-                            (gmName && pLower === gmName) ||
-                            !isAllowed ||
-                            isDuplicateActive
-                        ) {
-                            const reason =
-                                joinData.role === 'GM' || (gmName && pLower === gmName)
-                                    ? 'That username is reserved for the host GM in this Direct P2P room.'
-                                    : isDuplicateActive
-                                      ? 'Username is already connected in this Direct P2P room.'
-                                      : 'Username not on the allowed list';
-                            const rejPacket = JSON.stringify({
-                                type: 'event',
-                                event: 'join_rejected',
-                                args: [{ reason }]
-                            });
-                            this._sendToPeer(senderPeer, rejPacket);
-                            setTimeout(() => {
-                                try {
-                                    senderPeer.conn?.close();
-                                    senderPeer.pc?.close();
-                                } catch (_) {}
-                                this.peers.delete(senderPeer.id);
-                            }, 50);
-                            return;
-                        }
-
-                        senderPeer.joined = true;
-                        senderPeer.username = playerName;
-                        senderPeer.role = playerRole;
-                        this._syncPeersToBackendBridge();
-
-                        const onlinePlayers = this._getOnlinePlayersList();
-                        // Authoritative sanitization: GM secrets and private whispers never sent to players
-                        const sanitizedState = this._sanitizeCampaignStateForPlayer(campState, playerName);
-                        sanitizedState.onlinePlayers = onlinePlayers;
-                        sanitizedState._syncSeq = ++this._syncSeq;
-                        const filteredHistory = (global.VTT?.chatHistory || [])
-                            .filter((m) => {
-                                if (!m || m.hidden) return false;
-                                const senderL = String(m.username || '').toLowerCase();
-                                if (m.whisperToGM && senderL !== pLower) return false;
-                                if (m.whisperTo) {
-                                    const targetL = String(m.whisperTo).toLowerCase();
-                                    if (targetL !== pLower && senderL !== pLower) return false;
-                                }
-                                return true;
-                            })
-                            .slice(-50);
-                        const joinedPacket = JSON.stringify({
-                            type: 'event',
-                            event: 'joined',
-                            args: [
-                                {
-                                    role: playerRole,
-                                    userRole: playerRole,
-                                    hostKey: this.hostKey || null,
-                                    campaignState: sanitizedState,
-                                    chatHistory: filteredHistory
-                                }
-                            ]
-                        });
-                        this._sendToPeer(senderPeer, joinedPacket);
-                        this._broadcastPresence();
-
-                        const joinNotice = JSON.stringify({
-                            type: 'event',
-                            event: 'sys_message',
-                            args: [{ text: `${playerName} has joined via Direct P2P.`, timestamp: Date.now() }]
-                        });
-                        this._broadcastToPeers(joinNotice);
+                        this._handleHostPeerJoin(senderPeer, args?.[0] || {});
                         return;
                     }
 
@@ -927,28 +1012,35 @@
 
                     // Client-side Host Identity Verification when invite link carries ?pk=
                     if (!this.isHost && event === 'joined') {
-                        const receivedKey = args?.[0]?.hostKey || null;
+                        const receivedProof = args?.[0]?.hostKeyProof || null;
                         if (this.expectedHostKey) {
-                            if (!receivedKey) {
+                            const challenge = this._pendingHostChallenge;
+                            this._pendingHostChallenge = null;
+                            if (!receivedProof || !challenge) {
                                 this.hostIdentityVerified = false;
                                 this._dispatch('join_rejected', {
-                                    reason: 'Host identity verification failed (host did not provide an identity key).'
+                                    reason: 'Host identity verification failed (host did not provide an identity proof).'
                                 });
                                 this.disconnect();
                                 return;
                             }
-                            if (receivedKey !== this.expectedHostKey) {
-                                this.hostIdentityVerified = false;
-                                this._dispatch('join_rejected', {
-                                    reason: 'Host identity verification failed (invite key mismatch).'
-                                });
-                                this.disconnect();
-                                return;
-                            }
-                            this.hostIdentityVerified = true;
-                        } else {
-                            this.hostIdentityVerified = false;
+                            Promise.resolve(computeHostKeyProof(this.expectedHostKey, challenge)).then(
+                                (expectedProof) => {
+                                    if (!expectedProof || receivedProof !== expectedProof) {
+                                        this.hostIdentityVerified = false;
+                                        this._dispatch('join_rejected', {
+                                            reason: 'Host identity verification failed (invite key mismatch).'
+                                        });
+                                        this.disconnect();
+                                        return;
+                                    }
+                                    this.hostIdentityVerified = true;
+                                    this._dispatch(event, ...(args || []));
+                                }
+                            );
+                            return;
                         }
+                        this.hostIdentityVerified = false;
                     }
 
                     // Dispatch to local listeners
@@ -1026,8 +1118,10 @@
                 case 'asset-chunk': {
                     const { id, index, data } = payload;
                     const transfer = this._assetTransfers.get(id);
+                    const peerKey = senderPeer?.id || 'host';
                     if (
                         transfer &&
+                        transfer.peerKey === peerKey &&
                         Number.isInteger(index) &&
                         index >= 0 &&
                         index < transfer.totalChunks &&
@@ -1132,6 +1226,8 @@
                     }
                     m.traps = [];
                     if (activeIds.size > 0 && !activeIds.has(mapId)) {
+                        m.tokens = {};
+                        m.mapImage = '';
                         m.walls = [];
                         m.lights = [];
                         m.shapes = {};
@@ -1155,15 +1251,25 @@
                 let fullBase64 = transfer.chunks.join('');
                 if (transfer.mimeType === 'image/svg+xml' && typeof atob === 'function' && typeof btoa === 'function') {
                     try {
-                        const rawSvg = atob(fullBase64);
+                        const binStr = atob(fullBase64);
+                        const bytes = new Uint8Array(binStr.length);
+                        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+                        const rawSvg = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
                         const cleanSvg = global.DOMPurify?.sanitize
                             ? global.DOMPurify.sanitize(rawSvg, { USE_PROFILES: { svg: true } })
                             : rawSvg
                                   .replace(/<script[\s\S]*?<\/script>/gi, '')
+                                  .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
                                   .replace(/\son[a-z]+\s*=\s*(['"]).*?\1/gi, '')
                                   .replace(/javascript:/gi, '');
-                        fullBase64 = btoa(cleanSvg);
-                    } catch (_) {}
+                        const outBytes = new TextEncoder().encode(cleanSvg);
+                        let outBin = '';
+                        for (let i = 0; i < outBytes.length; i++) outBin += String.fromCharCode(outBytes[i]);
+                        fullBase64 = btoa(outBin);
+                    } catch (_) {
+                        this._assetTransfers.delete(id);
+                        return;
+                    }
                 }
                 const dataUrl = `data:${transfer.mimeType};base64,${fullBase64}`;
                 this._assetTransfers.delete(id);
@@ -1419,7 +1525,11 @@
                     if (!canWrite) {
                         if (this._isPeerWritable(peer, preferAssets)) {
                             try {
-                                this._sendRawPacket(peer, JSON.stringify({ type: 'rpc-abort', id: rpcId }), preferAssets);
+                                this._sendRawPacket(
+                                    peer,
+                                    JSON.stringify({ type: 'rpc-abort', id: rpcId }),
+                                    preferAssets
+                                );
                             } catch (_) {}
                         }
                         return;
@@ -1773,7 +1883,14 @@
 
         _wireClientDataConnection(
             conn,
-            { isReconnecting = false, timeout = null, isSettled = () => true, markSettled = () => {}, resolve = null, reject = null } = {}
+            {
+                isReconnecting = false,
+                timeout = null,
+                isSettled = () => true,
+                markSettled = () => {},
+                resolve = null,
+                reject = null
+            } = {}
         ) {
             if (!conn) return;
             conn.on('open', () => {

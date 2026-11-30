@@ -433,9 +433,10 @@ export function setupLoginHandlers(callbacks = {}) {
                 window.VTT.campaignId = targetCampaign;
             }
             const p2pCode = (urlParams.get('p2p') || '').trim().toUpperCase();
+            const expectedHostKey = (urlParams.get('pk') || '').trim() || null;
             const usePresentationP2p = Boolean(p2pCode || window.__FORGEDVTT_STATIC_WEB__);
             const presOptions = usePresentationP2p
-                ? { isP2P: true, p2pCode, p2pMode: p2pCode ? 'broker' : 'presentation-mirror' }
+                ? { isP2P: true, p2pCode, expectedHostKey, p2pMode: p2pCode ? 'broker' : 'presentation-mirror' }
                 : { isP2P: false };
             callbacks.onStartSocketConnection?.(targetCampaign, 'Presentation Display', 'Player', null, presOptions);
         };
@@ -620,6 +621,18 @@ export function setupLoginHandlers(callbacks = {}) {
     });
 
     document.getElementById('btn-logout')?.addEventListener('click', () => {
+        try {
+            sessionStorage.removeItem('forgedvtt_gm_token_vtt');
+            sessionStorage.removeItem('forgedvtt_gm_token');
+            sessionStorage.removeItem('forgedvtt_player_token');
+            if (typeof document !== 'undefined') {
+                document.cookie =
+                    'forgedvtt_player_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax';
+            }
+            if (window.VTT?.socket?.disconnect) {
+                window.VTT.socket.disconnect();
+            }
+        } catch (_) {}
         if (typeof window !== 'undefined') window.location.reload();
     });
 }

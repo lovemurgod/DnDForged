@@ -51,7 +51,8 @@ adminRouter.post('/server/data-dir', verifyGmOrSecret, (req, res) => {
         setDatabaseDirectory(dataDir);
         res.json({ success: true, activeDataDir: DATA_DIR });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Admin] Failed setting data directory:', err);
+        res.status(500).json({ error: 'Failed to update data directory' });
     }
 });
 
@@ -69,7 +70,8 @@ adminRouter.post('/server/sync-config', verifyGmOrSecret, (req, res) => {
         try {
             setDatabaseDirectory(campaignDataDir);
         } catch (err) {
-            return res.status(500).json({ error: err.message });
+            console.error('[Admin] Failed syncing data directory:', err);
+            return res.status(500).json({ error: 'Failed to switch campaign data directory' });
         }
     }
     res.json({ success: true, activeDataDir: DATA_DIR });
@@ -93,21 +95,13 @@ adminRouter.post(['/server/sync-sources', '/sources/sync'], verifyGmOrSecret, (r
     res.json({ success: true, timestamp: Date.now() });
 });
 
-// Check if password auth is required for GM login (omit username enumeration)
-adminRouter.get('/gm-auth-required', (req, res) => {
-    const checkUser = (req.query.username || '').trim().toLowerCase();
-    const gmUser = (serverConfig.gmCredentials?.username || '').trim().toLowerCase();
+// Check if password auth is required for GM login (do not disclose whether username matches)
+adminRouter.get('/gm-auth-required', (_req, res) => {
+    const gmUser = (serverConfig.gmCredentials?.username || '').trim();
     const hasGmPassword = !!serverConfig.gmCredentials?.hash;
-
-    if (gmUser && checkUser === gmUser) {
-        return res.json({
-            required: true,
-            hasPassword: hasGmPassword
-        });
-    }
     return res.json({
-        required: false,
-        hasPassword: false
+        required: Boolean(gmUser || hasGmPassword),
+        hasPassword: hasGmPassword
     });
 });
 

@@ -92,10 +92,15 @@ function createRealisticMockIndexedDB({
                     put: (val, key) => {
                         state.putCount++;
                         const req = { error: null, onsuccess: null, onerror: null };
-                        const delay = typeof state.writeDelayMs === 'function' ? state.writeDelayMs(val, key) : state.writeDelayMs;
+                        const delay =
+                            typeof state.writeDelayMs === 'function'
+                                ? state.writeDelayMs(val, key)
+                                : state.writeDelayMs;
                         schedule(delay, () => {
                             const mode =
-                                typeof state.failWriteMode === 'function' ? state.failWriteMode(val, key) : state.failWriteMode;
+                                typeof state.failWriteMode === 'function'
+                                    ? state.failWriteMode(val, key)
+                                    : state.failWriteMode;
                             if (mode === 'req-error') {
                                 const err = new Error('Simulated IndexedDB put request error');
                                 req.error = err;
@@ -160,7 +165,14 @@ function createRealisticMockIndexedDB({
         state,
         indexedDB: {
             open: () => {
-                const req = { result: db, error: null, onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null };
+                const req = {
+                    result: db,
+                    error: null,
+                    onupgradeneeded: null,
+                    onsuccess: null,
+                    onerror: null,
+                    onblocked: null
+                };
                 queueMicrotask(() => req.onsuccess?.());
                 return req;
             }

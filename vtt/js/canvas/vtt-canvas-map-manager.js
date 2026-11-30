@@ -2465,13 +2465,8 @@ export function setupPushPlayersModal(options = {}) {
             }
 
             // 2. Immediate Toast confirmation for GM
-            if (typeof JqueryUtil !== 'undefined' && JqueryUtil.doToast) {
-                const recipientText = targetPlayers === 'all' ? 'all players' : `${targetPlayers.length} player(s)`;
-                JqueryUtil.doToast({
-                    content: `<i class="fa-solid fa-bullhorn" style="color: var(--color-gold-light); margin-right: 6px;"></i> Pushed <strong>${escapeMapHtml(targetMapName)}</strong> to ${recipientText}`,
-                    type: 'success'
-                });
-            }
+            const recipientText = targetPlayers === 'all' ? 'all players' : `${targetPlayers.length} player(s)`;
+            globalThis.VTT?.toast?.(`Pushed "${targetMapName}" to ${recipientText}`, 'success');
 
             // 3. Emit activation event to server
             if (opts.vtt?.socket) {

@@ -162,6 +162,8 @@ export function setupSocketSync(ctx = {}) {
                     }
                 });
             }
+        } else if (patch.scope === 'player_map_overrides' && patch.playerMapOverrides) {
+            camp.playerMapOverrides = { ...(camp.playerMapOverrides || {}), ...patch.playerMapOverrides };
         }
 
         const mapModal = typeof document !== 'undefined' ? document.getElementById('modal-upload-map') : null;
@@ -195,11 +197,8 @@ export function setupSocketSync(ctx = {}) {
                 targetPlayers.some((p) => String(p).toLowerCase() === String(vtt.username || '').toLowerCase()));
 
         if (isTargeted) {
-            if (vtt.role !== 'GM' && typeof JqueryUtil !== 'undefined' && JqueryUtil.doToast) {
-                JqueryUtil.doToast({
-                    content: `<i class="fa-solid fa-bullhorn" style="color: var(--color-gold-light); margin-right: 6px;"></i> GM transitioned party to <strong>${mapName || 'New Map'}</strong>`,
-                    type: 'info'
-                });
+            if (vtt.role !== 'GM') {
+                globalThis.VTT?.toast?.(`GM transitioned party to ${mapName || 'New Map'}`, 'info');
             }
 
             if (mapId !== ctx.currentMapId) {
@@ -545,14 +544,7 @@ export function setupSocketSync(ctx = {}) {
         ctx.panTo(tx, ty, null, 350);
         ctx.renderAll();
 
-        const jq =
-            typeof JqueryUtil !== 'undefined' ? JqueryUtil : typeof window !== 'undefined' ? window.JqueryUtil : null;
-        if (jq && jq.doToast) {
-            jq.doToast({
-                type: 'info',
-                content: `${data.username || 'Player'} targeted ${targetToken.name || 'Token'}.`
-            });
-        }
+        globalThis.VTT?.toast?.(`${data.username || 'Player'} targeted ${targetToken.name || 'Token'}.`, 'info');
     });
 
     socket.on('tokens:damage_fx', (data) => {

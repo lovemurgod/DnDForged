@@ -27,7 +27,168 @@
         'SRD 5.2': ['SRD 5.2', 'XPHB', 'XMM', 'XDMG']
     };
 
-    const blobUrlCache = new Map();
+    const DEFAULT_BLOB_CACHE_MAX_ENTRIES = 150;
+    const blobEntries = new Map(); // canonicalId -> { objUrl, keys: Set<string> }
+    const keyToCanonical = new Map(); // lookupKey -> canonicalId
+    const blobUrlRefCount = new Map(); // objUrl -> number
+    let blobCacheHits = 0;
+    let blobCacheMisses = 0;
+    let blobCacheEvictions = 0;
+    let blobCacheRevocations = 0;
+
+    function getBlobCacheMaxEntries() {
+        const override = Number(global.__FORGEDVTT_STATIC_BLOB_CACHE_MAX__);
+        return Number.isFinite(override) && override > 0 ? Math.floor(override) : DEFAULT_BLOB_CACHE_MAX_ENTRIES;
+    }
+
+    function safeRevokeBlobUrl(objUrl) {
+        if (typeof objUrl === 'string' && objUrl.startsWith('blob:') && typeof URL?.revokeObjectURL === 'function') {
+            try {
+                URL.revokeObjectURL(objUrl);
+                blobCacheRevocations++;
+            } catch (_) {}
+        }
+    }
+
+    function releaseBlobUrlRef(objUrl) {
+        if (!objUrl) return;
+        const count = blobUrlRefCount.get(objUrl) || 0;
+        if (count <= 1) {
+            blobUrlRefCount.delete(objUrl);
+            safeRevokeBlobUrl(objUrl);
+        } else {
+            blobUrlRefCount.set(objUrl, count - 1);
+        }
+    }
+
+    function isBlobUrlActiveInDom(objUrl) {
+        if (!objUrl || typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return false;
+        try {
+            const nodes = document.querySelectorAll('img[src^="blob:"], video[src^="blob:"]');
+            for (const el of nodes) {
+                if (el && (el.getAttribute('src') === objUrl || el.src === objUrl)) {
+                    return true;
+                }
+            }
+        } catch (_) {}
+        return false;
+    }
+
+    function deleteBlobCacheCanonical(canonicalId, { forceRevoke = false } = {}) {
+        if (!canonicalId || !blobEntries.has(canonicalId)) return false;
+        const entry = blobEntries.get(canonicalId);
+        blobEntries.delete(canonicalId);
+        for (const k of entry.keys) {
+            if (keyToCanonical.get(k) === canonicalId) {
+                keyToCanonical.delete(k);
+            }
+        }
+        if (forceRevoke || !isBlobUrlActiveInDom(entry.objUrl)) {
+            releaseBlobUrlRef(entry.objUrl);
+        } else {
+            // Decrement refcount without revoking while still displayed by an active DOM element
+            const count = blobUrlRefCount.get(entry.objUrl) || 0;
+            if (count <= 1) blobUrlRefCount.delete(entry.objUrl);
+            else blobUrlRefCount.set(entry.objUrl, count - 1);
+        }
+        return true;
+    }
+
+    function evictLruBlobEntryIfNeeded(incomingCanonicalId) {
+        const maxEntries = getBlobCacheMaxEntries();
+        if (blobEntries.has(incomingCanonicalId)) return;
+        while (blobEntries.size >= maxEntries) {
+            let candidateKey = null;
+            // Prefer evicting an entry whose blob URL is not currently rendered in the DOM
+            for (const [cid, entry] of blobEntries.entries()) {
+                if (!isBlobUrlActiveInDom(entry.objUrl)) {
+                    candidateKey = cid;
+                    break;
+                }
+            }
+            if (candidateKey === null) {
+                candidateKey = blobEntries.keys().next().value;
+            }
+            if (candidateKey === undefined || candidateKey === null) break;
+            deleteBlobCacheCanonical(candidateKey);
+            blobCacheEvictions++;
+        }
+    }
+
+    function blobCacheGet(key) {
+        if (!key) {
+            blobCacheMisses++;
+            return null;
+        }
+        const canonicalId = keyToCanonical.get(key) || (blobEntries.has(key) ? key : null);
+        if (!canonicalId || !blobEntries.has(canonicalId)) {
+            blobCacheMisses++;
+            return null;
+        }
+        const entry = blobEntries.get(canonicalId);
+        // Refresh LRU order
+        blobEntries.delete(canonicalId);
+        blobEntries.set(canonicalId, entry);
+        blobCacheHits++;
+        return entry.objUrl;
+    }
+
+    function blobCacheHas(key) {
+        if (!key) return false;
+        const canonicalId = keyToCanonical.get(key) || (blobEntries.has(key) ? key : null);
+        return Boolean(canonicalId && blobEntries.has(canonicalId));
+    }
+
+    function blobCacheSet(canonicalId, keys, objUrl) {
+        if (!canonicalId || !objUrl) return;
+        const existing = blobEntries.get(canonicalId);
+        if (existing) {
+            if (existing.objUrl === objUrl) {
+                for (const k of keys) {
+                    if (k) {
+                        existing.keys.add(k);
+                        keyToCanonical.set(k, canonicalId);
+                    }
+                }
+                blobEntries.delete(canonicalId);
+                blobEntries.set(canonicalId, existing);
+                return;
+            }
+            // Replaced asset URL: release old entry before inserting new one
+            deleteBlobCacheCanonical(canonicalId, { forceRevoke: true });
+        }
+
+        evictLruBlobEntryIfNeeded(canonicalId);
+        const keySet = new Set([canonicalId]);
+        for (const k of keys) {
+            if (k) keySet.add(k);
+        }
+        for (const k of keySet) {
+            keyToCanonical.set(k, canonicalId);
+        }
+        blobEntries.set(canonicalId, { objUrl, keys: keySet });
+        blobUrlRefCount.set(objUrl, (blobUrlRefCount.get(objUrl) || 0) + 1);
+    }
+
+    function clearBlobUrlCache() {
+        for (const cid of Array.from(blobEntries.keys())) {
+            deleteBlobCacheCanonical(cid, { forceRevoke: true });
+        }
+        blobEntries.clear();
+        keyToCanonical.clear();
+        blobUrlRefCount.clear();
+    }
+
+    global.__getStaticBlobCacheStats = () => ({
+        size: blobEntries.size,
+        maxEntries: getBlobCacheMaxEntries(),
+        hits: blobCacheHits,
+        misses: blobCacheMisses,
+        evictions: blobCacheEvictions,
+        revocations: blobCacheRevocations
+    });
+    global.__clearStaticBlobCache = clearBlobUrlCache;
+
     const pendingAssetLoads = new Set();
     let staticSyncChannel = null;
     try {
@@ -315,30 +476,8 @@
     async function prewarmAssetUrls() {
         if (!isStaticWebActive()) return;
         try {
+            // Prepare local directory handle if available; defer blob materialization until requested on demand.
             await getReadableDirHandle();
-            const db = await openStaticIdb();
-            if (!db || !db.objectStoreNames.contains(ASSET_STORE)) {
-                notifyAssetsReady('');
-                return;
-            }
-            const records = await new Promise((resolve) => {
-                const tx = db.transaction(ASSET_STORE, 'readonly');
-                const req = tx.objectStore(ASSET_STORE).getAll();
-                req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
-                req.onerror = () => resolve([]);
-            });
-            for (const rec of records) {
-                if (rec?.id && rec.blob && typeof URL?.createObjectURL === 'function') {
-                    const objUrl = blobUrlCache.get(rec.id) || URL.createObjectURL(rec.blob);
-                    blobUrlCache.set(rec.id, objUrl);
-                    if (rec.urlPath) {
-                        blobUrlCache.set(rec.urlPath, objUrl);
-                        if (rec.urlPath.startsWith('/')) {
-                            blobUrlCache.set(rec.urlPath.slice(1), objUrl);
-                        }
-                    }
-                }
-            }
             notifyAssetsReady('');
         } catch (_) {
             /* ignore prewarm error */
@@ -381,27 +520,33 @@
 
     function cacheResolvedBlob(cacheKeys, rec) {
         if (!rec?.blob || typeof URL?.createObjectURL !== 'function') return null;
-        const objUrl = URL.createObjectURL(rec.blob);
-        for (const key of cacheKeys) {
-            if (key) blobUrlCache.set(key, objUrl);
-        }
+        const canonicalId = rec.id || cacheKeys.find(Boolean) || rec.urlPath;
+        if (!canonicalId) return null;
+        const existingUrl = blobCacheGet(canonicalId);
+        const objUrl = existingUrl || URL.createObjectURL(rec.blob);
+        const allKeys = [...cacheKeys];
         if (rec.urlPath) {
-            blobUrlCache.set(rec.urlPath, objUrl);
-            if (rec.urlPath.startsWith('/')) blobUrlCache.set(rec.urlPath.slice(1), objUrl);
+            allKeys.push(rec.urlPath);
+            if (rec.urlPath.startsWith('/')) allKeys.push(rec.urlPath.slice(1));
         }
+        blobCacheSet(canonicalId, allKeys, objUrl);
         return objUrl;
     }
 
     global.__resolveStaticAssetUrl = function (url) {
         if (typeof url !== 'string') return null;
         const cleanUrl = url.split('?')[0].trim();
-        if (blobUrlCache.has(cleanUrl)) {
-            return blobUrlCache.get(cleanUrl);
+        const cachedClean = blobCacheGet(cleanUrl);
+        if (cachedClean) {
+            return cachedClean;
         }
 
         const assetId = getAssetIdFromUrl(url);
-        if (assetId && blobUrlCache.has(assetId)) {
-            return blobUrlCache.get(assetId);
+        if (assetId) {
+            const cachedAsset = blobCacheGet(assetId);
+            if (cachedAsset) {
+                return cachedAsset;
+            }
         }
 
         const isImgOverride = !assetId && isLocalImgAssetPath(cleanUrl);
@@ -424,6 +569,8 @@
                         global.VTT?.canvasEngine?.refreshAssetUrl?.(url);
                         notifyAssetsReady(url);
                     }
+                } catch (_) {
+                    // Ignore background IndexedDB/storage unavailability during opportunistic resolution
                 } finally {
                     pendingAssetLoads.delete(loadKey);
                 }
@@ -494,7 +641,7 @@
                 ASSET_STORE
             );
             if (typeof URL?.createObjectURL === 'function') {
-                blobUrlCache.set(assetId, URL.createObjectURL(file));
+                blobCacheSet(assetId, [assetUrl, `/assets/${itemPath}`], URL.createObjectURL(file));
             }
 
             const tree = await loadAssetTree();
@@ -543,8 +690,14 @@
                 await idbSet(record.id, record, ASSET_STORE);
                 _lastAssetError = null;
                 _lastPersistError = computeLastPersistError();
-                if (!blobUrlCache.has(record.id) && typeof URL?.createObjectURL === 'function') {
-                    blobUrlCache.set(record.id, URL.createObjectURL(record.blob));
+                if (!blobCacheHas(record.id) && typeof URL?.createObjectURL === 'function') {
+                    const keys = record.urlPath
+                        ? [
+                              record.urlPath,
+                              record.urlPath.startsWith('/') ? record.urlPath.slice(1) : `/${record.urlPath}`
+                          ]
+                        : [];
+                    blobCacheSet(record.id, keys, URL.createObjectURL(record.blob));
                 }
                 return true;
             } catch (err) {
@@ -957,7 +1110,12 @@
             return { ok: false, error: 'GM password is required.' };
         }
         if (creds.pbkdf2Hash) {
-            const computedPbkdf2 = await pbkdf2Hex(password, creds.salt || '', 100000);
+            const iters = Number.isInteger(creds.iterations)
+                ? creds.iterations
+                : creds.hashAlgo === 'pbkdf2-sha256-600k'
+                  ? 600000
+                  : 100000;
+            const computedPbkdf2 = await pbkdf2Hex(password, creds.salt || '', iters);
             if (computedPbkdf2 !== creds.pbkdf2Hash) {
                 return { ok: false, error: 'Invalid GM password.' };
             }
@@ -1340,7 +1498,7 @@
                 removePathsFromTree(tree, paths, removedIds);
                 await idbSet('assetTree', tree);
                 for (const assetId of removedIds) {
-                    blobUrlCache.delete(assetId);
+                    deleteBlobCacheCanonical(assetId, { forceRevoke: true });
                     await idbDelete(assetId, ASSET_STORE);
                 }
                 return jsonResponse({ success: true, deleted: paths.size });

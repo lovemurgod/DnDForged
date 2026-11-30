@@ -711,10 +711,13 @@ export function initVttDataBridge(vtt) {
         const workspace = document.getElementById('vtt-workspace');
         if (!resizer || !workspace) return;
 
+        const getMaxSidebarWidth = () =>
+            Math.max(300, Math.min(700, (typeof window !== 'undefined' ? window.innerWidth : 1280) - 360));
+
         // Restore saved width from localStorage
         const savedWidth = localStorage.getItem('forgedvtt_sidebar_width');
         if (savedWidth) {
-            const widthNum = Math.max(300, Math.min(700, parseInt(savedWidth)));
+            const widthNum = Math.max(300, Math.min(getMaxSidebarWidth(), parseInt(savedWidth)));
             document.documentElement.style.setProperty('--sidebar-width', `${widthNum}px`);
         }
 
@@ -736,7 +739,7 @@ export function initVttDataBridge(vtt) {
             const onMouseMove = (moveEv) => {
                 if (!isResizing) return;
                 const dx = startX - moveEv.clientX; // dragging left increases width
-                const newWidth = Math.max(300, Math.min(700, startWidth + dx));
+                const newWidth = Math.max(300, Math.min(getMaxSidebarWidth(), startWidth + dx));
                 document.documentElement.style.setProperty('--sidebar-width', `${newWidth}px`);
             };
 
@@ -752,8 +755,8 @@ export function initVttDataBridge(vtt) {
                 const finalWidth =
                     parseInt(getComputedStyle(document.documentElement).getPropertyValue('--sidebar-width')) || 380;
                 localStorage.setItem('forgedvtt_sidebar_width', String(finalWidth));
-                if (vtt && vtt.canvas && typeof vtt.canvas.handleResize === 'function') {
-                    vtt.canvas.handleResize();
+                if (vtt?.canvasEngine && typeof vtt.canvasEngine.handleResize === 'function') {
+                    vtt.canvasEngine.handleResize();
                 }
             };
 
@@ -2374,7 +2377,7 @@ export function initVttDataBridge(vtt) {
         });
     }
 
-    if (!window.__vttDataBridgeAssetsReadyBound) {
+    if (!window.__vttDataBridgeAssetsReadyBound && typeof window.addEventListener === 'function') {
         window.__vttDataBridgeAssetsReadyBound = true;
         window.addEventListener('forgedvtt:assets-ready', () => {
             renderCustomNpcList();
@@ -2673,11 +2676,7 @@ export function initVttDataBridge(vtt) {
             if (window.vttPlayerSheetAPI?.invalidateBuilderCache) {
                 window.vttPlayerSheetAPI.invalidateBuilderCache();
             }
-            if (window.VTT?.toast) {
-                window.VTT.toast('📚 Database sources updated');
-            } else if (typeof JqueryUtil !== 'undefined' && JqueryUtil.doToast) {
-                JqueryUtil.doToast({ content: '📚 Database sources updated', type: 'info' });
-            }
+            globalThis.VTT?.toast?.('📚 Database sources updated', 'info');
         });
     }
 

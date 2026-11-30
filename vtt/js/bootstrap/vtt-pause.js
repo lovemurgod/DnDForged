@@ -84,11 +84,8 @@ export function updateTabletopPauseUI(pauseState, showToast = true) {
                 if (iconEl) iconEl.className = 'fa-solid fa-xmark';
                 if (titleEl) titleEl.textContent = 'GAME PAUSED (X-CARD)';
                 if (subEl) subEl.textContent = 'Token movement paused • Please check in with the table';
-                if (showToast && typeof JqueryUtil !== 'undefined' && JqueryUtil.doToast) {
-                    JqueryUtil.doToast({
-                        type: 'danger',
-                        content: `⚠️ X-Card triggered by ${pausedBy} — Game Paused`
-                    });
+                if (showToast && typeof window !== 'undefined' && window.VTT?.toast) {
+                    window.VTT.toast(`⚠️ X-Card triggered by ${pausedBy} — Game Paused`, 'error');
                 }
             } else {
                 overlay.classList.remove('theme-xcard');
@@ -96,11 +93,8 @@ export function updateTabletopPauseUI(pauseState, showToast = true) {
                 if (iconEl) iconEl.className = 'fa-solid fa-pause';
                 if (titleEl) titleEl.textContent = 'GAME PAUSED BY GM';
                 if (subEl) subEl.textContent = 'Only the GM can move tokens • Players may pan & inspect sheets';
-                if (showToast && typeof JqueryUtil !== 'undefined' && JqueryUtil.doToast) {
-                    JqueryUtil.doToast({
-                        type: 'warning',
-                        content: 'Game Paused by GM'
-                    });
+                if (showToast && typeof window !== 'undefined' && window.VTT?.toast) {
+                    window.VTT.toast('Game Paused by GM', 'warning');
                 }
             }
         } else {
@@ -113,11 +107,8 @@ export function updateTabletopPauseUI(pauseState, showToast = true) {
                 }
             }, 400);
 
-            if (showToast && typeof JqueryUtil !== 'undefined' && JqueryUtil.doToast) {
-                JqueryUtil.doToast({
-                    type: 'success',
-                    content: 'Game Resumed by GM'
-                });
+            if (showToast && typeof window !== 'undefined' && window.VTT?.toast) {
+                window.VTT.toast('Game Resumed by GM', 'success');
             }
         }
     }

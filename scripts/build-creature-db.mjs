@@ -1503,7 +1503,12 @@ function buildCreatureDatabase() {
             .replace(/æ/g, 'ae')
             .replace(/[<>:"/\\|?*]/g, '')
             .trim();
-        const tokenExt = isSrdOnly ? 'svg' : 'webp';
+        const hasLocalMmWebp =
+            tokenSource === 'MM' &&
+            fs.existsSync(
+                path.join(rootDir, 'vtt', 'img', 'bestiary', 'tokens', tokenSource, `${tokenCleanName}.webp`)
+            );
+        const tokenExt = !isSrdOnly || hasLocalMmWebp ? 'webp' : 'svg';
         const tokenImg = `img/bestiary/tokens/${tokenSource}/${tokenCleanName}.${tokenExt}`;
 
         // Normalize Spellcasting

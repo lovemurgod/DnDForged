@@ -4,6 +4,21 @@
  * tiered Escape key stack, and sidebar tab navigation for ForgeDVTT.
  */
 
+import {
+    activateModalA11y,
+    deactivateModalA11y,
+    handleModalTabTrap,
+    isModalVisible
+} from '../vtt-a11y-modal.js';
+
+function syncTabAriaSelected(tabs, activeTab) {
+    tabs.forEach((t) => {
+        if (t.getAttribute('role') === 'tab' || t.hasAttribute('aria-selected')) {
+            t.setAttribute('aria-selected', t === activeTab ? 'true' : 'false');
+        }
+    });
+}
+
 export function setupSidebarTabs() {
     if (typeof document === 'undefined') return;
     const sidebar = document.getElementById('vtt-sidebar');
@@ -18,6 +33,7 @@ export function setupSidebarTabs() {
             if (isAlreadyActive) {
                 // Explicit toggle close when active panel button is clicked again
                 tab.classList.remove('active');
+                syncTabAriaSelected(tabs, null);
                 if (targetPanel) targetPanel.classList.remove('active');
                 if (sidebar) sidebar.classList.remove('panel-open');
                 return;
@@ -29,6 +45,7 @@ export function setupSidebarTabs() {
 
             // Activate current and open flyout drawer
             tab.classList.add('active');
+            syncTabAriaSelected(tabs, tab);
             if (targetPanel) {
                 targetPanel.classList.add('active');
             }
@@ -46,6 +63,40 @@ export function setupSidebarTabs() {
                 }
             }
         });
+    });
+
+    // Arrow-key navigation for [role="tablist"] controls (vertical sidebar & horizontal sheet tabs)
+    document.addEventListener('keydown', (e) => {
+        const target = e.target;
+        if (!(target instanceof Element)) return;
+        const tab = target.closest('[role="tab"]');
+        if (!tab) return;
+        const tablist = tab.closest('[role="tablist"]');
+        if (!tablist) return;
+
+        const isVertical = tablist.classList.contains('sidebar-tabs');
+        const nextKey = isVertical ? 'ArrowDown' : 'ArrowRight';
+        const prevKey = isVertical ? 'ArrowUp' : 'ArrowLeft';
+        if (![nextKey, prevKey, 'Home', 'End'].includes(e.key)) return;
+
+        const tabsInList = Array.from(tablist.querySelectorAll('[role="tab"]')).filter(
+            (t) => !t.disabled && t.offsetParent !== null
+        );
+        if (tabsInList.length === 0) return;
+
+        const idx = tabsInList.indexOf(tab);
+        if (idx === -1) return;
+
+        e.preventDefault();
+        let nextIdx = idx;
+        if (e.key === nextKey) nextIdx = (idx + 1) % tabsInList.length;
+        else if (e.key === prevKey) nextIdx = (idx - 1 + tabsInList.length) % tabsInList.length;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = tabsInList.length - 1;
+
+        const nextTab = tabsInList[nextIdx];
+        nextTab?.focus();
+        nextTab?.click();
     });
 }
 
@@ -111,23 +162,55 @@ export function setupUniversalModalDismissal() {
                         target.classList &&
                         (target.classList.contains('vtt-modal') ||
                             target.classList.contains('vtt-overlay-panel') ||
-                            target.classList.contains('vtt-sheet-submodal'))
+                            target.classList.contains('vtt-sheet-submodal') ||
+                            target.classList.contains('creature-selector-modal') ||
+                            target.classList.contains('vtt-modal-backdrop') ||
+                            target.id === 'pc-character-builder-modal')
                     ) {
-                        const isVisible = !target.classList.contains('vtt-hidden') && target.style.display !== 'none';
-                        if (isVisible && target._initialModalSnapshot === undefined) {
-                            setTimeout(() => {
-                                if (!target.classList.contains('vtt-hidden') && target.style.display !== 'none') {
-                                    target._initialModalSnapshot = getFormValuesSnapshot(target);
-                                }
-                            }, 50);
-                        } else if (!isVisible) {
+                        const visible = isModalVisible(target);
+                        if (visible) {
+                            if (target.id !== 'login-overlay') {
+                                activateModalA11y(target, document);
+                            }
+                            if (target._initialModalSnapshot === undefined) {
+                                setTimeout(() => {
+                                    if (isModalVisible(target)) {
+                                        target._initialModalSnapshot = getFormValuesSnapshot(target);
+                                    }
+                                }, 50);
+                            }
+                        } else {
                             target._initialModalSnapshot = undefined;
+                            deactivateModalA11y(target, document);
+                        }
+                    }
+                } else if (mutation.type === 'childList') {
+                    for (const added of mutation.addedNodes) {
+                        if (
+                            added instanceof Element &&
+                            (added.classList.contains('vtt-modal-backdrop') ||
+                                added.classList.contains('creature-selector-modal') ||
+                                added.classList.contains('vtt-tv-cal-modal') ||
+                                added.classList.contains('vtt-modal')) &&
+                            isModalVisible(added)
+                        ) {
+                            activateModalA11y(added, document);
+                        }
+                    }
+                    for (const removed of mutation.removedNodes) {
+                        if (removed instanceof Element && removed._a11yActive) {
+                            deactivateModalA11y(removed, document);
                         }
                     }
                 }
             }
         });
-        modalObserver.observe(document.body, { attributes: true, subtree: true, attributeFilter: ['class', 'style'] });
+        modalObserver.observe(document.body, {
+            attributes: true,
+            childList: true,
+            subtree: true,
+            attributeFilter: ['class', 'style', 'hidden']
+        });
     }
 
     // Backdrop click handler for desktop & mobile
@@ -172,9 +255,13 @@ export function setupUniversalModalDismissal() {
         }
     });
 
-    // Universal Escape Key handler
+    // Universal Escape Key & Modal Tab-Trap handler
     if (typeof window !== 'undefined') {
         window.addEventListener('keydown', (e) => {
+            if (e.key === 'Tab') {
+                handleModalTabTrap(e, document);
+                return;
+            }
             if (e.key === 'Escape' || e.keyCode === 27) {
                 // 1. High priority submodals
                 const highSubmodals = Array.from(

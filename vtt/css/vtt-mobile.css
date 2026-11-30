@@ -213,14 +213,17 @@ screen and (pointer: coarse) and (max-width: 1366px) {
         display: none !important;
         flex-direction: column !important;
         position: fixed !important;
-        top: 68px !important;
-        left: 14px !important;
+        top: calc(68px + env(safe-area-inset-top, 0px)) !important;
+        left: calc(14px + env(safe-area-inset-left, 0px)) !important;
         min-width: 190px !important;
+        max-height: calc(100dvh - 84px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+        overflow-y: auto !important;
+        -webkit-overflow-scrolling: touch !important;
         background: rgba(15, 20, 31, 0.96) !important;
         border: 1px solid rgba(212, 175, 55, 0.35) !important;
         border-radius: 14px !important;
         box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65), 0 0 15px rgba(212, 175, 55, 0.1) !important;
-        z-index: 810 !important;
+        z-index: 815 !important;
         padding: 6px !important;
         gap: 4px !important;
         opacity: 0 !important;
@@ -237,7 +240,8 @@ screen and (pointer: coarse) and (max-width: 1366px) {
     }
 
     /* ========================================================================
-       FULL SHEET FOCUS: Auto-suppress floating tabletop overlays when sheets/drawers are open
+       FULL SHEET FOCUS: Auto-suppress floating tabletop overlays when sheets/modals are open
+       (Bottom nav #vtt-mobile-nav stays visible for sidebar drawers & initiative)
        ======================================================================== */
     body.mobile-sheet-open #vtt-mobile-tools-fab,
     body.mobile-sheet-open #vtt-mobile-tools-menu,
@@ -258,15 +262,6 @@ screen and (pointer: coarse) and (max-width: 1366px) {
     body:has(#player-sheet-panel.open) #vtt-coordinates-indicator,
     body:has(#player-sheet-panel.open) #btn-token-locator,
     body:has(#player-sheet-panel.open) #vtt-token-locator-panel,
-    body:has(#player-sheet-panel:not(.minimized)) #vtt-mobile-tools-fab,
-    body:has(#player-sheet-panel:not(.minimized)) #vtt-mobile-tools-menu,
-    body:has(#player-sheet-panel:not(.minimized)) #vtt-mobile-combat-pill,
-    body:has(#player-sheet-panel:not(.minimized)) #vtt-initiative-carousel-container,
-    body:has(#player-sheet-panel:not(.minimized)) #vtt-sidebar-zoom,
-    body:has(#player-sheet-panel:not(.minimized)) #vtt-mobile-nav,
-    body:has(#player-sheet-panel:not(.minimized)) #vtt-coordinates-indicator,
-    body:has(#player-sheet-panel:not(.minimized)) #btn-token-locator,
-    body:has(#player-sheet-panel:not(.minimized)) #vtt-token-locator-panel,
     body:has(#creature-sheet-panel.open) #vtt-mobile-tools-fab,
     body:has(#creature-sheet-panel.open) #vtt-mobile-tools-menu,
     body:has(#creature-sheet-panel.open) #vtt-mobile-combat-pill,
@@ -277,15 +272,6 @@ screen and (pointer: coarse) and (max-width: 1366px) {
     body:has(#creature-sheet-panel.open) #vtt-coordinates-indicator,
     body:has(#creature-sheet-panel.open) #btn-token-locator,
     body:has(#creature-sheet-panel.open) #vtt-token-locator-panel,
-    body:has(#creature-sheet-panel:not(.minimized)) #vtt-mobile-tools-fab,
-    body:has(#creature-sheet-panel:not(.minimized)) #vtt-mobile-tools-menu,
-    body:has(#creature-sheet-panel:not(.minimized)) #vtt-mobile-combat-pill,
-    body:has(#creature-sheet-panel:not(.minimized)) #vtt-initiative-carousel-container,
-    body:has(#creature-sheet-panel:not(.minimized)) #vtt-sidebar-zoom,
-    body:has(#creature-sheet-panel:not(.minimized)) #vtt-mobile-nav,
-    body:has(#creature-sheet-panel:not(.minimized)) #vtt-coordinates-indicator,
-    body:has(#creature-sheet-panel:not(.minimized)) #btn-token-locator,
-    body:has(#creature-sheet-panel:not(.minimized)) #vtt-token-locator-panel,
     body:has(#vtt-sidebar.mobile-drawer-open) #vtt-mobile-tools-fab,
     body:has(#vtt-sidebar.mobile-drawer-open) #vtt-mobile-tools-menu,
     body:has(#vtt-sidebar.mobile-drawer-open) #vtt-mobile-combat-pill,
@@ -420,7 +406,7 @@ screen and (pointer: coarse) and (max-width: 1366px) {
         background: transparent !important;
         border: none !important;
         color: #8a99ad !important;
-        font-size: 0.68rem !important;
+        font-size: 0.75rem !important;
         font-weight: 500 !important;
         gap: 3px !important;
         cursor: pointer !important;
@@ -454,7 +440,7 @@ screen and (pointer: coarse) and (max-width: 1366px) {
         right: 22% !important;
         background: #e63946 !important;
         color: #ffffff !important;
-        font-size: 0.62rem !important;
+        font-size: 11.5px !important;
         font-weight: 700 !important;
         padding: 2px 6px !important;
         border-radius: 10px !important;
@@ -485,7 +471,8 @@ screen and (pointer: coarse) and (max-width: 1366px) {
         pointer-events: none !important;
         transition: transform 0.3s cubic-bezier(0.33, 1, 0.68, 1), visibility 0.3s !important;
         box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.7) !important;
-        padding: 0 !important;
+        padding: env(safe-area-inset-top, 0px) 0 0 0 !important;
+        box-sizing: border-box !important;
         gap: 0 !important;
     }
 
@@ -725,8 +712,9 @@ screen and (pointer: coarse) and (max-width: 1366px) {
     .fast-dice-bar {
         display: flex !important;
         overflow-x: auto !important;
-        gap: 6px !important;
+        gap: 4px !important;
         padding: 4px 2px 8px 2px !important;
+        flex-wrap: wrap !important;
         scrollbar-width: none !important;
     }
 
@@ -735,12 +723,13 @@ screen and (pointer: coarse) and (max-width: 1366px) {
     }
 
     .fast-dice {
-        min-width: 42px !important;
+        min-width: 36px !important;
+        flex: 1 1 0 !important;
         height: 36px !important;
-        flex-shrink: 0 !important;
-        font-size: 0.85rem !important;
+        font-size: 0.82rem !important;
         font-weight: 700 !important;
         border-radius: 8px !important;
+        padding: 0 4px !important;
     }
 
     #chat-input {
@@ -756,6 +745,26 @@ screen and (pointer: coarse) and (max-width: 1366px) {
         border-radius: 10px !important;
     }
 
+    #tab-chat .roll-mode-btn,
+    #tab-chat .btn-chat-action {
+        min-height: 36px !important;
+        min-width: 36px !important;
+    }
+
+    #tab-config select,
+    #tab-config input:not([type="checkbox"]):not([type="radio"]),
+    #tab-config .btn {
+        min-height: 36px !important;
+    }
+
+    #tab-config .config-desc,
+    #tab-config .text-muted,
+    #tab-config small,
+    #tab-config .config-setting label,
+    #tab-config .config-accordion-header {
+        font-size: 12px !important;
+    }
+
     /* ========================================================================
        8. CHARACTER & CREATURE SHEETS (FULLSCREEN MOBILE OVERLAYS)
        ======================================================================== */
@@ -767,7 +776,7 @@ screen and (pointer: coarse) and (max-width: 1366px) {
         width: 100vw !important;
         height: 100dvh !important;
         max-width: 100vw !important;
-        z-index: 1100 !important;
+        z-index: 960 !important;
         border: none !important;
         background: rgba(10, 14, 23, 0.99) !important;
         backdrop-filter: none !important;
@@ -779,7 +788,7 @@ screen and (pointer: coarse) and (max-width: 1366px) {
         display: flex !important;
         flex-direction: column !important;
         overflow: hidden !important;
-        padding-top: calc(52px + env(safe-area-inset-top, 0px)) !important;
+        padding-top: env(safe-area-inset-top, 0px) !important;
     }
 
     #player-sheet-panel.open,
@@ -814,7 +823,8 @@ screen and (pointer: coarse) and (max-width: 1366px) {
         display: flex !important;
         align-items: center !important;
         justify-content: space-between !important;
-        padding: 10px 14px !important;
+        padding: 6px 12px !important;
+        min-height: 46px !important;
         background: rgba(18, 25, 40, 0.95) !important;
         border-bottom: 1.5px solid rgba(212, 175, 55, 0.3) !important;
         flex-shrink: 0 !important;
@@ -878,12 +888,27 @@ screen and (pointer: coarse) and (max-width: 1366px) {
         background: rgba(230, 57, 70, 0.4) !important;
     }
 
+    /* Make #player-sheet-active scroll as a unit so #ps-top-control-bar scrolls away naturally */
+    #player-sheet-active {
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        -webkit-overflow-scrolling: touch !important;
+    }
+
+    #player-sheet-active .ps-tabs-body {
+        overflow-y: visible !important;
+        flex: none !important;
+    }
+
     /* Player Sheet Inner Tabs Header on Mobile */
     .ps-tabs-header {
+        position: sticky !important;
+        top: 0 !important;
+        z-index: 15 !important;
         overflow-x: auto !important;
         scrollbar-width: none !important;
         padding: 4px 6px !important;
-        background: rgba(14, 19, 31, 0.9) !important;
+        background: rgba(14, 19, 31, 0.98) !important;
         gap: 4px !important;
     }
 
@@ -948,9 +973,9 @@ screen and (pointer: coarse) and (max-width: 1366px) {
     .cs-roll-save,
     .pc-roll-check,
     .pc-roll-save {
-        min-height: 36px !important;
-        height: 36px !important;
-        min-width: 36px !important;
+        min-height: 44px !important;
+        height: 44px !important;
+        min-width: 44px !important;
         width: 100% !important;
         display: flex !important;
         align-items: center !important;
@@ -977,10 +1002,10 @@ screen and (pointer: coarse) and (max-width: 1366px) {
 
     /* 2. HP, Temp HP & Hero Points Steppers (+ / -) */
     .cs-hp-btn {
-        width: 38px !important;
-        height: 38px !important;
-        min-width: 38px !important;
-        min-height: 38px !important;
+        width: 44px !important;
+        height: 44px !important;
+        min-width: 44px !important;
+        min-height: 44px !important;
         border-radius: 6px !important;
         font-size: 1.25rem !important;
         line-height: 1 !important;
@@ -1030,10 +1055,10 @@ screen and (pointer: coarse) and (max-width: 1366px) {
 
     input.pc-ds-failure,
     input.pc-ds-success {
-        width: 32px !important;
-        height: 32px !important;
-        min-width: 32px !important;
-        min-height: 32px !important;
+        width: 36px !important;
+        height: 36px !important;
+        min-width: 36px !important;
+        min-height: 36px !important;
         cursor: pointer !important;
         touch-action: manipulation !important;
         margin: 2px 3px !important;
@@ -1152,8 +1177,8 @@ screen and (pointer: coarse) and (max-width: 1366px) {
 
     #ps-btn-sheet-settings,
     #cs-btn-sheet-settings {
-        min-width: 36px !important;
-        min-height: 36px !important;
+        min-width: 44px !important;
+        min-height: 44px !important;
         display: inline-flex !important;
         align-items: center !important;
         justify-content: center !important;
@@ -1259,6 +1284,8 @@ screen and (pointer: coarse) and (max-width: 1366px) {
         flex-direction: column !important;
         z-index: 3015 !important;
         background: rgba(10, 14, 23, 0.99) !important;
+        padding-top: env(safe-area-inset-top, 0px) !important;
+        padding-bottom: env(safe-area-inset-bottom, 0px) !important;
         overflow: hidden !important;
     }
 
@@ -1429,7 +1456,7 @@ screen and (pointer: coarse) and (max-width: 1366px) {
     }
 
     #mobile-init-badge.mobile-nav-badge {
-        font-size: 0.72rem !important;
+        font-size: 11.5px !important;
     }
 
     /* ========================================================================
@@ -1437,14 +1464,14 @@ screen and (pointer: coarse) and (max-width: 1366px) {
        ======================================================================== */
     #vtt-initiative-carousel-container {
         position: fixed !important;
-        top: 64px !important;
+        top: calc(64px + env(safe-area-inset-top, 0px)) !important;
         right: 8px !important;
         left: auto !important;
         bottom: auto !important;
         width: 64px !important;
         max-width: 64px !important;
-        height: calc(100dvh - 64px - var(--total-bottom-space, 56px) - 12px) !important;
-        max-height: calc(100dvh - 64px - var(--total-bottom-space, 56px) - 12px) !important;
+        height: calc(100dvh - 64px - env(safe-area-inset-top, 0px) - var(--total-bottom-space, 56px) - 12px) !important;
+        max-height: calc(100dvh - 64px - env(safe-area-inset-top, 0px) - var(--total-bottom-space, 56px) - 12px) !important;
         z-index: 950 !important;
         background: transparent !important;
         backdrop-filter: none !important;
@@ -1509,8 +1536,8 @@ screen and (pointer: coarse) and (max-width: 1366px) {
     }
 
     .init-controls-bottom button {
-        min-height: 36px !important;
-        min-width: 36px !important;
+        min-height: 44px !important;
+        min-width: 44px !important;
         font-size: 0.95rem !important;
         border-radius: 8px !important;
     }
@@ -1543,7 +1570,7 @@ screen and (pointer: coarse) and (max-width: 1366px) {
         background: rgba(15, 23, 42, 0.98) !important;
         border-top: 1.5px solid rgba(212, 175, 55, 0.4) !important;
         border-radius: 20px 20px 0 0 !important;
-        padding: 12px 18px 24px !important;
+        padding: 12px 18px calc(24px + env(safe-area-inset-bottom, 0px)) !important;
         display: flex !important;
         flex-direction: column !important;
         gap: 12px !important;
@@ -1853,6 +1880,7 @@ screen and (pointer: coarse) and (max-width: 1366px) {
 
     #map-create-panel {
         max-height: 65vh !important;
+        max-height: 65dvh !important;
         overflow-y: auto !important;
         padding: 12px !important;
     }
@@ -1951,13 +1979,13 @@ screen and (pointer: coarse) and (max-width: 1366px) {
 
     /* Token Locator Button & Panel (Avoids overlapping Mobile Tool FAB) */
     #btn-token-locator {
-        top: 14px !important;
-        left: 70px !important;
+        top: calc(14px + env(safe-area-inset-top, 0px)) !important;
+        left: calc(70px + env(safe-area-inset-left, 0px)) !important;
         z-index: 40 !important;
     }
 
     #btn-token-locator.panel-open {
-        left: 88px !important;
+        left: calc(88px + env(safe-area-inset-left, 0px)) !important;
     }
 
     #vtt-token-locator-panel {
@@ -2064,12 +2092,12 @@ screen and (pointer: coarse) and (max-width: 1366px) {
         display: none !important;
     }
 
-    /* Floating Shape Button (Placed next to Tabletop Tools FAB on top-left) */
+    /* Floating Shape Button (Placed below Tabletop Tools FAB on top-left to avoid overlapping Token Locator) */
     #vtt-mobile-shape-pill {
         display: flex !important;
         position: fixed !important;
-        top: calc(14px + env(safe-area-inset-top, 0px)) !important;
-        left: calc(68px + env(safe-area-inset-left, 0px)) !important;
+        top: calc(68px + env(safe-area-inset-top, 0px)) !important;
+        left: calc(14px + env(safe-area-inset-left, 0px)) !important;
         bottom: auto !important;
         right: auto !important;
         height: 46px !important;
@@ -2214,7 +2242,7 @@ screen and (pointer: coarse) and (max-width: 1366px) {
         font-size: 0.75rem !important;
         font-weight: 600 !important;
         cursor: pointer !important;
-        transition: all 0.15s ease !important;
+        transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease !important;
     }
 
     .vtt-shape-opt i {
@@ -2575,7 +2603,8 @@ screen and (pointer: coarse) and (max-width: 1366px) {
     #vtt-mobile-combat-pill {
         display: flex !important;
         position: fixed !important;
-        top: calc(14px + env(safe-area-inset-top, 0px)) !important;
+        top: auto !important;
+        bottom: calc(var(--total-bottom-space, 56px) + 12px) !important;
         left: 50% !important;
         transform: translateX(-50%) !important;
         z-index: 820 !important;
@@ -2589,7 +2618,7 @@ screen and (pointer: coarse) and (max-width: 1366px) {
         cursor: pointer !important;
         user-select: none !important;
         -webkit-user-select: none !important;
-        max-width: calc(100vw - 120px) !important;
+        max-width: calc(100vw - 24px) !important;
         transition: transform 0.15s ease, background-color 0.15s ease !important;
     }
 
@@ -2674,11 +2703,22 @@ screen and (pointer: coarse) and (max-width: 1366px) {
         color: #ffffff !important;
     }
 
-    /* Tap-to-Place Alert Banner */
+    /* Hide shape pill while FAB tools menu is open to prevent overlap */
+    body:has(#vtt-mobile-tools-menu.active) #vtt-mobile-shape-pill {
+        opacity: 0 !important;
+        pointer-events: none !important;
+    }
+
+    /* Keep coordinates indicator clear of active combat pill */
+    body:has(#vtt-mobile-combat-pill:not(.vtt-hidden)) #vtt-coordinates-indicator {
+        bottom: calc(var(--total-bottom-space) + 64px) !important;
+    }
+
+    /* Tap-to-Place Alert Banner (positioned below FAB & Token Locator) */
     #vtt-mobile-placement-banner {
         display: flex !important;
         position: fixed !important;
-        top: calc(14px + env(safe-area-inset-top, 0px)) !important;
+        top: calc(68px + env(safe-area-inset-top, 0px)) !important;
         left: 50% !important;
         transform: translateX(-50%) !important;
         z-index: 1400 !important;
@@ -2689,7 +2729,8 @@ screen and (pointer: coarse) and (max-width: 1366px) {
         padding: 6px 14px !important;
         align-items: center !important;
         gap: 12px !important;
-        white-space: nowrap !important;
+        max-width: calc(100vw - 24px) !important;
+        white-space: normal !important;
         animation: none !important;
     }
 
@@ -2724,11 +2765,12 @@ screen and (pointer: coarse) and (max-width: 1366px) {
         white-space: nowrap !important;
     }
 
-    /* Mobile Install & Fullscreen Immersion Banner */
+    /* Mobile Install & Fullscreen Immersion Banner (anchored bottom-center clear of top-left FAB & Token Locator) */
     #vtt-mobile-install-banner {
         display: flex !important;
         position: fixed !important;
-        top: calc(12px + env(safe-area-inset-top, 0px)) !important;
+        top: auto !important;
+        bottom: calc(var(--total-bottom-space, 56px) + 68px) !important;
         left: 50% !important;
         transform: translateX(-50%) !important;
         z-index: 1450 !important;
@@ -2835,7 +2877,7 @@ screen and (pointer: coarse) and (max-width: 1366px) {
         white-space: nowrap !important;
         cursor: pointer !important;
         flex-shrink: 0 !important;
-        transition: all 0.15s ease !important;
+        transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease !important;
     }
 
     .mobile-chip-btn:active,
@@ -2925,7 +2967,7 @@ screen and (pointer: coarse) and (max-width: 1366px) {
     #modal-token-edit .modal-buttons {
         position: sticky !important;
         bottom: 0 !important;
-        margin: 16px -20px 0 -20px !important;
+        margin: 16px -20px calc(-24px - var(--safe-bottom, 0px)) -20px !important;
         padding: 10px 16px calc(14px + var(--safe-bottom, 0px)) 16px !important;
         background: rgba(12, 16, 26, 0.98) !important;
         border-top: 1px solid rgba(212, 175, 55, 0.3) !important;
@@ -3070,6 +3112,124 @@ screen and (pointer: coarse) and (max-width: 1366px) {
     .bestiary-import-drawer-mobile .npc-template-row {
         min-height: 48px !important;
         padding: 10px 12px !important;
+    }
+
+    /* ========================================================================
+       16. TOUCH TARGETS (>= 44px), ASSETS/TABLES MOBILE & iOS 16px INPUTS
+       ======================================================================== */
+    .mobile-drawer-back-btn,
+    .mobile-drawer-close,
+    .mobile-sheet-close-btn,
+    #pc-builder-close-btn,
+    .vtt-sheet-close,
+    .btn-mobile-spawn-token {
+        min-width: 44px !important;
+        min-height: 44px !important;
+        width: 44px !important;
+        height: 44px !important;
+    }
+
+    .fast-dice {
+        min-width: 44px !important;
+        min-height: 44px !important;
+        height: 44px !important;
+        width: auto !important;
+        flex: 1 1 44px !important;
+    }
+
+    .radial-node {
+        width: 44px !important;
+        height: 44px !important;
+    }
+
+    .mobile-combat-pill-btn {
+        min-width: 38px !important;
+        min-height: 38px !important;
+        width: 38px !important;
+        height: 38px !important;
+    }
+
+    .vtt-token-menu-item,
+    .modal-buttons button,
+    #tab-config button,
+    #tab-config select,
+    #tab-config input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
+        min-height: 44px !important;
+    }
+
+    .vtt-sheet-submodal input[type="checkbox"] {
+        width: 24px !important;
+        height: 24px !important;
+        min-width: 24px !important;
+        min-height: 24px !important;
+        cursor: pointer !important;
+    }
+
+    /* Restore Asset Manager Mobile Spawn Controls & Responsive Layouts */
+    .asset-mobile-spawn-btn,
+    .btn-mobile-spawn-asset {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        width: 44px !important;
+        height: 44px !important;
+        min-width: 44px !important;
+        min-height: 44px !important;
+    }
+
+    #tab-assets .library-tabs-header,
+    #tab-tables .tables-tabs-header {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        gap: 6px !important;
+        padding: 6px 8px !important;
+    }
+
+    #tab-assets .library-tab-btn,
+    #tab-tables .tables-tab-btn {
+        min-height: 44px !important;
+        flex: 1 1 auto !important;
+    }
+
+    #tab-assets .asset-toolbar,
+    #tab-assets .asset-batch-toolbar {
+        flex-wrap: wrap !important;
+        gap: 8px !important;
+    }
+
+    #tab-assets .asset-toolbar button,
+    #tab-assets .asset-batch-toolbar button,
+    #tab-tables button {
+        min-height: 44px !important;
+    }
+
+    #tab-assets .asset-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 10px !important;
+    }
+
+    #tab-tables .roll-table-card,
+    #tab-tables .card-deck-card {
+        flex-direction: column !important;
+        align-items: stretch !important;
+        gap: 8px !important;
+    }
+
+    /* Prevent iOS Safari Auto-Zoom (< 16px) on Form Inputs */
+    #player-sheet-panel input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    #player-sheet-panel select,
+    #creature-sheet-panel input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    #tab-config input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    #tab-config select,
+    #vtt-mobile-maptools-sheet input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    #modal-token-edit input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    #modal-token-edit select,
+    #pc-character-builder-modal input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    #pc-character-builder-modal select,
+    #pc-character-builder-modal textarea,
+    #tab-assets input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    #tab-tables input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
+        font-size: 16px !important;
     }
 }
 
@@ -3304,8 +3464,10 @@ html.force-mobile-ui:not(.force-desktop-ui) #vtt-mobile-backdrop.active {
 html.force-mobile-ui:not(.force-desktop-ui) #vtt-mobile-tools-fab {
     display: flex !important;
     position: fixed !important;
-    right: 16px !important;
-    bottom: calc(var(--total-bottom-space, 56px) + 16px) !important;
+    top: calc(14px + env(safe-area-inset-top, 0px)) !important;
+    left: calc(14px + env(safe-area-inset-left, 0px)) !important;
+    right: auto !important;
+    bottom: auto !important;
     z-index: 950 !important;
 }
 
@@ -3322,6 +3484,7 @@ html.force-mobile-ui:not(.force-desktop-ui) .mobile-bottom-sheet {
     bottom: 0 !important;
     z-index: 1001 !important;
     max-height: 85vh !important;
+    max-height: 85dvh !important;
     background: rgba(15, 23, 42, 0.98) !important;
     border-top: 1px solid rgba(212, 175, 55, 0.35) !important;
     border-radius: 16px 16px 0 0 !important;
@@ -3376,6 +3539,7 @@ html.force-mobile-ui:not(.force-desktop-ui) #creature-sheet-panel {
     width: 90%;
     max-width: 380px;
     max-height: 85vh;
+    max-height: 85dvh;
     padding: 18px;
     border-radius: 12px;
     overflow-y: auto;
@@ -3419,7 +3583,7 @@ html.force-mobile-ui:not(.force-desktop-ui) #creature-sheet-panel {
     gap: 5px;
     font-size: 0.78rem;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 
 .mobile-paint-tool-btn i {
@@ -3471,4 +3635,188 @@ html.force-mobile-ui:not(.force-desktop-ui) #creature-sheet-panel {
 .mobile-paint-swatch.active {
     border: 2px solid #fff;
     box-shadow: 0 0 8px #ffd700;
+}
+
+/* ============================================================================
+   MOBILE HORIZONTAL (LANDSCAPE) LAYOUT - RIGHT-EDGE NAV RAIL
+   ============================================================================ */
+@media screen and (max-width: 900px) and (orientation: landscape),
+screen and (pointer: coarse) and (max-width: 1366px) and (orientation: landscape) {
+    :root {
+        --total-bottom-space: 0px;
+    }
+
+    .import-handout-modal-content,
+    .map-manager-modal-content {
+        height: 100dvh !important;
+    }
+
+    body:has(#vtt-sidebar.mobile-drawer-open) #vtt-initiative-carousel-container {
+        z-index: 840 !important;
+    }
+
+    #vtt-mobile-install-banner {
+        bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+        max-width: calc(100vw - 160px) !important;
+    }
+
+    /* Keep Character Builder body usable when virtual keyboard opens in landscape */
+    #pc-character-builder-modal .pc-builder-header {
+        padding: 6px 12px !important;
+    }
+
+    #pc-character-builder-modal .pc-builder-steps {
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        overflow-x: auto !important;
+        gap: 4px !important;
+        padding: 4px 8px !important;
+    }
+
+    #pc-character-builder-modal .pc-builder-tab {
+        flex: 0 0 auto !important;
+        min-height: 36px !important;
+        padding: 4px 10px !important;
+    }
+
+    #pc-character-builder-modal #pc-builder-body {
+        flex: 1 1 auto !important;
+        min-height: 120px !important;
+        overflow-y: auto !important;
+    }
+
+    #vtt-mobile-nav {
+        top: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        left: auto !important;
+        width: calc(64px + env(safe-area-inset-right, 0px)) !important;
+        height: 100dvh !important;
+        flex-direction: column !important;
+        justify-content: space-evenly !important;
+        padding: env(safe-area-inset-top, 4px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 4px) 0 !important;
+        border-top: none !important;
+        border-left: 1px solid rgba(212, 175, 55, 0.3) !important;
+        box-shadow: -4px 0 20px rgba(0, 0, 0, 0.6) !important;
+    }
+
+    .mobile-nav-btn {
+        width: 100% !important;
+        height: auto !important;
+        flex: 1 !important;
+        padding: 4px 2px !important;
+    }
+
+    .mobile-nav-badge {
+        top: 6px !important;
+        right: 8px !important;
+    }
+
+    #vtt-mobile-tools-fab {
+        top: calc(12px + env(safe-area-inset-top, 0px)) !important;
+        left: calc(12px + env(safe-area-inset-left, 0px)) !important;
+        right: auto !important;
+        bottom: auto !important;
+    }
+
+    #vtt-mobile-tools-menu {
+        top: calc(64px + env(safe-area-inset-top, 0px)) !important;
+        left: calc(12px + env(safe-area-inset-left, 0px)) !important;
+    }
+
+    #btn-token-locator {
+        top: calc(12px + env(safe-area-inset-top, 0px)) !important;
+        left: calc(68px + env(safe-area-inset-left, 0px)) !important;
+    }
+
+    #btn-token-locator.panel-open {
+        left: calc(86px + env(safe-area-inset-left, 0px)) !important;
+    }
+
+    #vtt-sidebar {
+        top: 0 !important;
+        right: calc(64px + env(safe-area-inset-right, 0px)) !important;
+        left: auto !important;
+        bottom: 0 !important;
+        width: min(360px, calc(100vw - 64px - env(safe-area-inset-right, 0px))) !important;
+        max-width: calc(100vw - 64px - env(safe-area-inset-right, 0px)) !important;
+        height: 100dvh !important;
+        border-bottom: none !important;
+        border-left: 1px solid rgba(212, 175, 55, 0.25) !important;
+        transform: translateX(100vw) !important;
+    }
+
+    #vtt-sidebar.mobile-drawer-open {
+        transform: translateX(0) !important;
+    }
+
+    /* Keep top-left FAB, Token Locator, and Coordinates visible while right-docked drawer is open in landscape */
+    body:has(#vtt-sidebar.mobile-drawer-open) #vtt-mobile-tools-fab,
+    body:has(#vtt-sidebar.mobile-drawer-open) #btn-token-locator,
+    body:has(#vtt-sidebar.mobile-drawer-open) #vtt-coordinates-indicator {
+        display: flex !important;
+    }
+
+    #vtt-initiative-carousel-container {
+        top: calc(12px + env(safe-area-inset-top, 0px)) !important;
+        right: calc(72px + env(safe-area-inset-right, 0px)) !important;
+        height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+        max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+    }
+
+    #vtt-coordinates-indicator {
+        bottom: calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+        left: calc(12px + env(safe-area-inset-left, 0px)) !important;
+    }
+
+    #vtt-mobile-combat-pill {
+        top: auto !important;
+        bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+        left: 50% !important;
+        transform: translateX(-50%) !important;
+        max-width: calc(100vw - 160px) !important;
+    }
+
+    .mobile-sheet-topbar {
+        min-height: 40px !important;
+        padding: 4px 12px !important;
+    }
+
+    #player-sheet-content,
+    #creature-sheet-content,
+    .ps-tabs-body {
+        padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important;
+    }
+}
+
+/* ============================================================================
+   REDUCED MOTION SUPPORT
+   ============================================================================ */
+@media (prefers-reduced-motion: reduce) {
+    #vtt-sidebar,
+    #player-sheet-panel,
+    #creature-sheet-panel,
+    #vtt-mobile-backdrop,
+    #vtt-mobile-tools-fab,
+    #vtt-mobile-tools-menu,
+    .mobile-nav-btn,
+    .mobile-nav-btn i,
+    .mobile-more-card,
+    .mobile-init-sheet-panel,
+    .vtt-token-context-menu.mobile-modal-mode {
+        transition: none !important;
+        animation: none !important;
+    }
+}
+
+/* Mobile Focus Visibility */
+.mobile-nav-btn:focus-visible,
+#vtt-mobile-tools-fab:focus-visible,
+.mobile-drawer-close:focus-visible,
+.mobile-drawer-back-btn:focus-visible,
+.mobile-sheet-close-btn:focus-visible,
+.radial-node:focus-visible,
+.vtt-sheet-close:focus-visible {
+    outline: 2px solid var(--color-gold-light, #f5c453) !important;
+    outline-offset: 2px !important;
 }

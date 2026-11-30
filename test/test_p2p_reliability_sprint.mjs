@@ -364,31 +364,53 @@ test('[Priority 4] Initiative update permissions enforce ownership and field all
     assert.strictEqual(dragonCombatant.score, 20);
 });
 
-test('[Priority 5] P2P host identity verification handles verified, missing, mismatched, and manual modes', () => {
-    // 1. Verified match
+test('[Priority 5] P2P host identity verification handles verified, missing, mismatched, and manual modes', async () => {
+    const host = new VttP2PAdapter({ isHost: true, hostKey: 'pk_secret_123' });
     const clientOk = new VttP2PAdapter({ isHost: false, expectedHostKey: 'pk_secret_123' });
+    let sentJoinPayload = null;
+    clientOk.hostPeer = { id: 'host' };
+    clientOk._sendToPeer = (_peer, raw) => {
+        sentJoinPayload = JSON.parse(raw);
+    };
+    clientOk.emit('join', { username: 'Alice', role: 'Player' });
+    assert.ok(sentJoinPayload?.args?.[0]?.hostChallenge, 'Client must send hostChallenge on join');
+
+    // Host responds with hostKeyProof (never raw hostKey)
+    const sentToClient = [];
+    host._sendToPeer = (_peer, raw) => sentToClient.push(JSON.parse(raw));
+    const fakePeer = { id: 'p1', joined: false };
+    host.peers.set('p1', fakePeer);
+    await host._handleHostPeerJoin(fakePeer, sentJoinPayload.args[0]);
+    const joinedMsg = sentToClient.find((m) => m.event === 'joined');
+    assert.ok(joinedMsg, 'Host must send joined packet');
+    assert.strictEqual(joinedMsg.args[0].hostKey, undefined, 'Host must never disclose raw hostKey');
+    assert.ok(joinedMsg.args[0].hostKeyProof, 'Host must include hostKeyProof');
+
     let joinedCount = 0;
     clientOk.on('joined', () => joinedCount++);
-    clientOk._handleIncomingData({
-        type: 'event',
-        event: 'joined',
-        args: [{ role: 'Player', hostKey: 'pk_secret_123' }]
-    });
+    clientOk._handleIncomingData(joinedMsg);
+    await new Promise((r) => setTimeout(r, 15));
     assert.strictEqual(joinedCount, 1);
     assert.strictEqual(clientOk.hostIdentityVerified, true);
 
-    // 2. Missing hostKey when expectedHostKey is set
+    // 2. Missing hostKeyProof when expectedHostKey is set
     const clientMissing = new VttP2PAdapter({ isHost: false, expectedHostKey: 'pk_secret_123' });
+    clientMissing._pendingHostChallenge = 'challenge_123';
     let missingReason = null;
     clientMissing.on('join_rejected', (d) => {
         missingReason = d.reason;
     });
-    clientMissing._handleIncomingData({ type: 'event', event: 'joined', args: [{ role: 'Player', hostKey: null }] });
+    clientMissing._handleIncomingData({
+        type: 'event',
+        event: 'joined',
+        args: [{ role: 'Player', hostKeyProof: null }]
+    });
     assert.ok(/did not provide/i.test(missingReason));
     assert.strictEqual(clientMissing.hostIdentityVerified, false);
 
-    // 3. Mismatched hostKey
+    // 3. Mismatched hostKeyProof
     const clientMismatch = new VttP2PAdapter({ isHost: false, expectedHostKey: 'pk_secret_123' });
+    clientMismatch._pendingHostChallenge = 'challenge_123';
     let mismatchReason = null;
     clientMismatch.on('join_rejected', (d) => {
         mismatchReason = d.reason;
@@ -396,8 +418,9 @@ test('[Priority 5] P2P host identity verification handles verified, missing, mis
     clientMismatch._handleIncomingData({
         type: 'event',
         event: 'joined',
-        args: [{ role: 'Player', hostKey: 'wrong_key' }]
+        args: [{ role: 'Player', hostKeyProof: 'wrong_proof' }]
     });
+    await new Promise((r) => setTimeout(r, 15));
     assert.ok(/mismatch/i.test(mismatchReason));
     assert.strictEqual(clientMismatch.hostIdentityVerified, false);
 
@@ -407,7 +430,11 @@ test('[Priority 5] P2P host identity verification handles verified, missing, mis
     clientManual.on('joined', () => {
         manualJoined = true;
     });
-    clientManual._handleIncomingData({ type: 'event', event: 'joined', args: [{ role: 'Player', hostKey: null }] });
+    clientManual._handleIncomingData({
+        type: 'event',
+        event: 'joined',
+        args: [{ role: 'Player', hostKeyProof: null }]
+    });
     assert.strictEqual(manualJoined, true);
     assert.strictEqual(clientManual.hostIdentityVerified, false);
 });

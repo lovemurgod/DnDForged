@@ -28,7 +28,7 @@ describe('Presentation Window - Player-Facing Display', () => {
             assert.ok(content.includes('#vtt-controls'));
             assert.ok(content.includes('#creature-sheet-panel'));
             assert.ok(content.includes('#player-sheet-panel'));
-            assert.ok(content.includes('#sidebar-wrapper'));
+            assert.ok(content.includes('#vtt-sidebar'));
             assert.ok(content.includes('#vtt-canvas-viewport'));
             assert.ok(content.includes('#dice-box-canvas-container'));
             assert.ok(content.includes('display: none !important'));
@@ -74,8 +74,8 @@ describe('Presentation Window - Player-Facing Display', () => {
         it('should register open-presentation-window and close-presentation-window in main.js', () => {
             const mainPath = path.join(rootDir, 'electron', 'main.js');
             const content = fs.readFileSync(mainPath, 'utf8');
-            assert.ok(content.includes("ipcMain.handle('open-presentation-window'"));
-            assert.ok(content.includes("ipcMain.handle('close-presentation-window'"));
+            assert.ok(content.includes("secureIpcHandle('open-presentation-window'"));
+            assert.ok(content.includes("secureIpcHandle('close-presentation-window'"));
             assert.ok(content.includes('function openPresentationWindow('));
             assert.ok(content.includes('function closePresentationWindow('));
             assert.ok(content.includes("win.webContents.send('presentation-status-update', { isOpen: false })"));

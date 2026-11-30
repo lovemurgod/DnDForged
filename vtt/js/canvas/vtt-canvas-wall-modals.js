@@ -59,7 +59,7 @@ export function showDoorSettingsModal(wallIdx, clientX, clientY, ctx) {
             <h4 style="margin: 0; font-size: 0.95rem; color: var(--color-gold-base); font-family: var(--font-heading); display: flex; align-items: center; gap: 8px;">
                 <i class="fa-solid fa-door-closed text-gradient-gold"></i> Door Settings
             </h4>
-            <button type="button" class="btn btn-secondary btn-xxs modal-close-btn" style="padding: 2px 6px;">✕</button>
+            <button type="button" class="vtt-modal-close modal-close-btn" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
         </div>
         
         <div style="display: flex; flex-direction: column; gap: 10px;">
@@ -187,7 +187,7 @@ export function showWindowSettingsModal(wallIdx, clientX, clientY, ctx) {
             <h4 style="margin: 0; font-size: 0.95rem; color: var(--color-gold-base); font-family: var(--font-heading); display: flex; align-items: center; gap: 8px;">
                 <i class="fa-solid fa-border-all text-gradient-gold"></i> Window Settings
             </h4>
-            <button type="button" class="btn btn-secondary btn-xxs modal-close-btn" style="padding: 2px 6px;">✕</button>
+            <button type="button" class="vtt-modal-close modal-close-btn" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
         </div>
         
         <div style="display: flex; flex-direction: column; gap: 10px;">
@@ -320,7 +320,7 @@ export function showWallSettingsModal(wallIdx, clientX, clientY, ctx) {
             <h4 style="margin: 0; font-size: 0.95rem; color: var(--color-gold-base); font-family: var(--font-heading); display: flex; align-items: center; gap: 8px;">
                 <i class="fa-solid fa-square-full text-gradient-gold"></i> Wall Settings
             </h4>
-            <button type="button" class="btn btn-secondary btn-xxs modal-close-btn" style="padding: 2px 6px;">✕</button>
+            <button type="button" class="vtt-modal-close modal-close-btn" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
         </div>
         
         <div style="display: flex; flex-direction: column; gap: 10px;">
