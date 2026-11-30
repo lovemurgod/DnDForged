@@ -19,7 +19,8 @@ if (testFiles.length === 0) {
 const tempDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'forgedvtt-unit-data-'));
 const tempConfigFile = path.join(tempDataDir, 'forge-config.json');
 
-const nodeArgs = ['--test', '--test-concurrency=4'];
+const concurrency = useCoverage && process.env.CI ? '1' : useCoverage || process.env.CI ? '2' : '4';
+const nodeArgs = ['--test', `--test-concurrency=${concurrency}`];
 if (useCoverage) {
     nodeArgs.push('--experimental-test-coverage');
 }
