@@ -45,9 +45,16 @@ jobs:
       - name: Execute Test Suites (npm test)
         run: npm test
 
+      - name: Execute Canvas E2E Suite (Linux headless)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run test:e2e
+
+      - name: Execute Canvas E2E Suite
+        if: runner.os != 'Linux'
+        run: npm run test:e2e
+
       - name: Execute Standalone Lifecycle Suites
         run: |
-          npm run test:e2e
           npm run test:builder:lifecycle
           npm run test:custom:lifecycle
           npm run test:tables:lifecycle

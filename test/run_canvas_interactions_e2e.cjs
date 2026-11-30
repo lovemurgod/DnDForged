@@ -114,7 +114,12 @@ async function main() {
     delete env.ELECTRON_RUN_AS_NODE;
 
     const testScript = path.join(__dirname, 'e2e_all_canvas_interactions.mjs');
-    const child = spawn('npx', ['electron', testScript], {
+    const electronArgs = ['electron'];
+    if (process.platform === 'linux') {
+        electronArgs.push('--no-sandbox');
+    }
+    electronArgs.push(testScript);
+    const child = spawn('npx', electronArgs, {
         env,
         shell: true,
         stdio: 'inherit'
