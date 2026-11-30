@@ -508,7 +508,10 @@ export function saveSelectedMapToolItem(type, state, callbacks = {}) {
 
         // Guard: Prevent saving cross-map connection without a selected destination portal
         if (newTargetMapId !== currentMapId && !newTargetPortalId) {
-            globalThis.VTT?.toast?.('Please create and select a destination portal on that map before linking.', 'warning');
+            globalThis.VTT?.toast?.(
+                'Please create and select a destination portal on that map before linking.',
+                'warning'
+            );
             portal.targetMapId = prevTargetMapId;
             portal.targetPortalId = prevTargetPortalId;
             const mapSelect = document.getElementById('maptools-portal-target-map');

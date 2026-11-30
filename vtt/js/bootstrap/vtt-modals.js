@@ -4,12 +4,7 @@
  * tiered Escape key stack, and sidebar tab navigation for ForgeDVTT.
  */
 
-import {
-    activateModalA11y,
-    deactivateModalA11y,
-    handleModalTabTrap,
-    isModalVisible
-} from '../vtt-a11y-modal.js';
+import { activateModalA11y, deactivateModalA11y, handleModalTabTrap, isModalVisible } from '../vtt-a11y-modal.js';
 
 function syncTabAriaSelected(tabs, activeTab) {
     tabs.forEach((t) => {

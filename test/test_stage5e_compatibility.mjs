@@ -40,7 +40,10 @@ test('vtt-sheet-dock.js and vtt-sheet-popout.js handle popup-blocker rejection a
 test('vtt-canvas.js scales canvasHud for HiDPI and exposes handleResize on engine', () => {
     const canvasSrc = fs.readFileSync(path.join(rootDir, 'vtt/js/vtt-canvas.js'), 'utf8');
 
-    assert.match(canvasSrc, /const dpr = Math\.min\(typeof window !== 'undefined' \? window\.devicePixelRatio \|\| 1 : 1,\s*2\);/);
+    assert.match(
+        canvasSrc,
+        /const dpr = Math\.min\(typeof window !== 'undefined' \? window\.devicePixelRatio \|\| 1 : 1,\s*2\);/
+    );
     assert.match(canvasSrc, /ctxHud\.setTransform\(dpr,\s*0,\s*0,\s*dpr,\s*0,\s*0\);/);
     assert.match(canvasSrc, /handleResize:\s*\(\)\s*=>\s*\{/);
 });

@@ -86,7 +86,8 @@ function createMockModalDom() {
             return activeElement;
         },
         getElementById: (id) => (id === 'vtt-workspace' ? workspace : null),
-        querySelectorAll: (sel) => (sel.includes('.vtt-modal') && !modal.classList.contains('vtt-hidden') ? [modal] : [])
+        querySelectorAll: (sel) =>
+            sel.includes('.vtt-modal') && !modal.classList.contains('vtt-hidden') ? [modal] : []
     };
 
     return { doc, triggerBtn, modal, heading, closeBtn, inputEl, saveBtn, workspace };

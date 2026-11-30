@@ -211,6 +211,9 @@ test('VTT modal layering places .vtt-modal above procedural FX and below submoda
     const submodalZ = Number(sheetCss.match(/\.vtt-sheet-submodal-overlay\s*\{[^}]*z-index:\s*(\d+)/s)?.[1]);
 
     assert.ok(modalZ > fxZ, `.vtt-modal z-index (${modalZ}) must exceed .vtt-procedural-fx-container (${fxZ})`);
-    assert.ok(modalZ < submodalZ, `.vtt-modal z-index (${modalZ}) must stay below .vtt-sheet-submodal-overlay (${submodalZ})`);
+    assert.ok(
+        modalZ < submodalZ,
+        `.vtt-modal z-index (${modalZ}) must stay below .vtt-sheet-submodal-overlay (${submodalZ})`
+    );
     assert.match(modalsCss, /\.vtt-toast-container\s*\{/);
 });

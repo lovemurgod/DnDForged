@@ -155,7 +155,11 @@ export function deactivateModalA11y(modalEl, doc = typeof document !== 'undefine
     }
 }
 
-export function handleModalTabTrap(e, doc = typeof document !== 'undefined' ? document : null, getTopFn = getTopmostOpenModal) {
+export function handleModalTabTrap(
+    e,
+    doc = typeof document !== 'undefined' ? document : null,
+    getTopFn = getTopmostOpenModal
+) {
     if (!e || e.key !== 'Tab' || !doc) return false;
     const topModal = getTopFn(doc);
     if (!topModal) return false;

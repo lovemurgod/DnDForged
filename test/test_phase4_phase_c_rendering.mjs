@@ -195,17 +195,15 @@ test('PERF-01: Interaction Rendering Optimization (Overlay vs Full Render)', asy
             // Case A: updateOnDrop = true (default)
             const dom1 = setupDomEnv();
             const h1 = createInteractionHarness({ updateOnDrop: true }, dom1);
-            dom1.window.document
-                .getElementById('vtt-canvas-interaction')
-                .dispatchEvent(
-                    new dom1.window.MouseEvent('mousedown', {
-                        bubbles: true,
-                        cancelable: true,
-                        clientX: 125,
-                        clientY: 125,
-                        button: 0
-                    })
-                );
+            dom1.window.document.getElementById('vtt-canvas-interaction').dispatchEvent(
+                new dom1.window.MouseEvent('mousedown', {
+                    bubbles: true,
+                    cancelable: true,
+                    clientX: 125,
+                    clientY: 125,
+                    button: 0
+                })
+            );
             h1.resetCounts();
             for (let i = 1; i <= 8; i++) {
                 dom1.window.dispatchEvent(
@@ -240,17 +238,15 @@ test('PERF-01: Interaction Rendering Optimization (Overlay vs Full Render)', asy
             // Case B: updateOnDrop = false (live fog drag)
             const dom2 = setupDomEnv();
             const h2 = createInteractionHarness({ updateOnDrop: false }, dom2);
-            dom2.window.document
-                .getElementById('vtt-canvas-interaction')
-                .dispatchEvent(
-                    new dom2.window.MouseEvent('mousedown', {
-                        bubbles: true,
-                        cancelable: true,
-                        clientX: 125,
-                        clientY: 125,
-                        button: 0
-                    })
-                );
+            dom2.window.document.getElementById('vtt-canvas-interaction').dispatchEvent(
+                new dom2.window.MouseEvent('mousedown', {
+                    bubbles: true,
+                    cancelable: true,
+                    clientX: 125,
+                    clientY: 125,
+                    button: 0
+                })
+            );
             h2.resetCounts();
             for (let i = 1; i <= 4; i++) {
                 dom2.window.dispatchEvent(
