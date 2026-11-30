@@ -3153,7 +3153,8 @@ screen and (pointer: coarse) and (max-width: 1366px) {
     .modal-buttons button,
     #tab-config button,
     #tab-config select,
-    #tab-config input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
+    #tab-config input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    #pc-name {
         min-height: 44px !important;
     }
 
