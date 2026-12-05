@@ -1393,6 +1393,17 @@
             ? baseEntries.filter((e) => !disabled.has(String(e?.source || '').toUpperCase()))
             : baseEntries;
 
+        if ((cType === 'bestiary' || cType === 'handouts') && customEntries.length > 0) {
+            const merged = new Map();
+            const keyOf = (e) =>
+                cType === 'handouts'
+                    ? String(e?.id || e?.source || '').toLowerCase()
+                    : `${String(e?.name || '').toLowerCase()}|${String(e?.source || '').toLowerCase()}`;
+            for (const b of filteredBase) merged.set(keyOf(b), b);
+            for (const c of customEntries) merged.set(keyOf(c), c);
+            return jsonResponse(Array.from(merged.values()));
+        }
+
         return jsonResponse([...filteredBase, ...customEntries]);
     }
 
@@ -1793,7 +1804,9 @@
                         imageBaseUrl: advSrc.imageBaseUrl
                     });
                     if (entry && entry.id) {
-                        baseMaps[entry.id] = entry;
+                        const targetLower = entry.id.toLowerCase();
+                        const existingKey = Object.keys(baseMaps).find((k) => k.toLowerCase() === targetLower);
+                        baseMaps[existingKey || entry.id] = existingKey ? { ...entry, id: existingKey } : entry;
                     }
                 }
             }

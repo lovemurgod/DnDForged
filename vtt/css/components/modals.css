@@ -5,7 +5,7 @@
 }
 
 .search-box input,
-.search-box input[type="text"] {
+.search-box input[type='text'] {
     width: 100%;
     padding: 8px 12px 8px 36px !important;
     font-size: 0.85rem;
@@ -103,7 +103,9 @@
     cursor: grab;
     user-select: none;
     font-size: 0.8rem;
-    transition: background 0.15s ease, border-color 0.15s ease;
+    transition:
+        background 0.15s ease,
+        border-color 0.15s ease;
 }
 
 .bestiary-table-row:hover {
@@ -362,7 +364,13 @@
 }
 
 .cb-hatch-pattern {
-    background-image: repeating-linear-gradient(45deg, transparent, transparent 4px, rgba(255, 255, 255, 0.25) 4px, rgba(255, 255, 255, 0.25) 8px) !important;
+    background-image: repeating-linear-gradient(
+        45deg,
+        transparent,
+        transparent 4px,
+        rgba(255, 255, 255, 0.25) 4px,
+        rgba(255, 255, 255, 0.25) 8px
+    ) !important;
 }
 
 /* GM Atmospheric Broadcast Toast Banner */
@@ -381,7 +389,9 @@
     background: var(--color-bg-card, #121621);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--color-gold-base);
+    box-shadow:
+        0 10px 30px rgba(0, 0, 0, 0.6),
+        0 0 0 1px var(--color-gold-base);
     color: var(--color-text-primary);
     max-width: 440px;
     animation: bannerSlideDown 0.35s ease-out;
@@ -466,7 +476,7 @@
     color: var(--color-text-secondary);
 }
 
-.config-setting input[type="color"] {
+.config-setting input[type='color'] {
     width: 40px;
     height: 24px;
     padding: 0;
@@ -475,12 +485,12 @@
     background: none;
 }
 
-.config-setting input[type="range"] {
+.config-setting input[type='range'] {
     width: 100px;
     cursor: pointer;
 }
 
-.config-setting input[type="number"] {
+.config-setting input[type='number'] {
     width: 60px;
     padding: 2px 6px;
     font-size: 0.8rem;
@@ -549,7 +559,7 @@
     color: var(--color-gold-light);
 }
 
-.config-accordion-section[open]>.config-accordion-header {
+.config-accordion-section[open] > .config-accordion-header {
     border-radius: 8px 8px 0 0;
     border-bottom: 1px solid rgba(255, 255, 255, 0.06);
     background: rgba(212, 175, 55, 0.08);
@@ -624,12 +634,34 @@ body.role-gm .player-only,
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
     border: 1px solid var(--color-border-subtle, rgba(255, 255, 255, 0.1));
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.8), 0 0 0 1px var(--color-border-subtle, rgba(255, 255, 255, 0.08));
+    box-shadow:
+        0 16px 40px rgba(0, 0, 0, 0.8),
+        0 0 0 1px var(--color-border-subtle, rgba(255, 255, 255, 0.08));
     width: 400px;
     padding: 28px;
     border-radius: 12px;
     max-height: 85vh;
     overflow-y: auto;
+}
+
+/* Dock Edit Map Settings to the right so the live battlemap & weather remain visible */
+#modal-edit-map {
+    justify-content: flex-end;
+    align-items: stretch;
+    pointer-events: none;
+}
+
+#modal-edit-map .modal-content {
+    pointer-events: auto;
+    width: min(440px, 95vw);
+    height: 100vh;
+    max-height: 100vh;
+    border-radius: 0;
+    border-top: none;
+    border-bottom: none;
+    border-right: none;
+    padding: 20px 22px;
+    box-shadow: -8px 0 32px rgba(0, 0, 0, 0.65);
 }
 
 .modal-content::-webkit-scrollbar {
@@ -663,15 +695,19 @@ body.role-gm .player-only,
     margin-top: 20px;
 }
 
-
 /* Premium Map Manager Grid Cards Styles */
 .map-card {
-    transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.25s, border-color 0.25s !important;
+    transition:
+        transform 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+        box-shadow 0.25s,
+        border-color 0.25s !important;
 }
 
 .map-card:hover {
     transform: translateY(-4px) scale(1.01);
-    box-shadow: 0 12px 24px rgba(0, 0, 0, 0.45), 0 0 15px rgba(212, 175, 55, 0.08) !important;
+    box-shadow:
+        0 12px 24px rgba(0, 0, 0, 0.45),
+        0 0 15px rgba(212, 175, 55, 0.08) !important;
     border-color: rgba(212, 175, 55, 0.4) !important;
 }
 
@@ -688,7 +724,9 @@ body.role-gm .player-only,
 }
 
 .map-card-body button {
-    transition: transform 0.15s ease, box-shadow 0.15s !important;
+    transition:
+        transform 0.15s ease,
+        box-shadow 0.15s !important;
 }
 
 .map-card-body button:not([disabled]):hover {
@@ -699,8 +737,6 @@ body.role-gm .player-only,
 .map-card-body button:not([disabled]):active {
     transform: translateY(0);
 }
-
-
 
 /* 🎨 Asset Gallery Styles */
 .asset-item {
@@ -714,7 +750,11 @@ body.role-gm .player-only,
     border-radius: 6px;
     padding: 6px;
     cursor: pointer;
-    transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    transition:
+        transform 0.15s ease,
+        background 0.15s ease,
+        border-color 0.15s ease,
+        box-shadow 0.15s ease;
     overflow: hidden;
     user-select: none;
 }
@@ -729,11 +769,13 @@ body.role-gm .player-only,
 .asset-item.selected {
     background: rgba(212, 175, 55, 0.18) !important;
     border-color: var(--color-gold-base) !important;
-    box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.4), 0 4px 14px rgba(0, 0, 0, 0.5) !important;
+    box-shadow:
+        0 0 0 2px rgba(212, 175, 55, 0.4),
+        0 4px 14px rgba(0, 0, 0, 0.5) !important;
 }
 
 .asset-item.selected::before {
-    content: "✓";
+    content: '✓';
     position: absolute;
     top: 4px;
     left: 4px;
@@ -759,7 +801,7 @@ body.role-gm .player-only,
     box-shadow: 0 0 12px rgba(46, 204, 113, 0.5) !important;
 }
 
-.asset-item[draggable="true"]:active {
+.asset-item[draggable='true']:active {
     cursor: grabbing;
     opacity: 0.7;
 }
@@ -889,7 +931,9 @@ body.role-gm .player-only,
     text-decoration: underline;
     padding: 2px 4px;
     border-radius: 4px;
-    transition: background 0.15s ease, color 0.15s ease;
+    transition:
+        background 0.15s ease,
+        color 0.15s ease;
 }
 
 .breadcrumb-link:hover {
@@ -927,7 +971,6 @@ body.role-gm .player-only,
 }
 
 @keyframes bounceSlow {
-
     0%,
     100% {
         transform: translateY(0);
@@ -950,7 +993,9 @@ body.role-gm .player-only,
     color: var(--color-text-main);
     cursor: pointer;
     font-size: 0.85rem;
-    transition: background 0.15s, border-color 0.15s;
+    transition:
+        background 0.15s,
+        border-color 0.15s;
 }
 
 .asset-move-folder-item:hover,
@@ -981,18 +1026,24 @@ body.role-gm .player-only,
     max-width: 78vw;
     max-height: 68vh;
     border-radius: 12px;
-    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.85), 0 0 24px rgba(212, 175, 55, 0.25);
+    box-shadow:
+        0 16px 48px rgba(0, 0, 0, 0.85),
+        0 0 24px rgba(212, 175, 55, 0.25);
     background: rgba(10, 14, 22, 0.5);
     border: 2px solid rgba(212, 175, 55, 0.4);
     overflow: hidden;
-    transition: transform 0.25s ease, box-shadow 0.25s ease;
+    transition:
+        transform 0.25s ease,
+        box-shadow 0.25s ease;
 }
 
 .vtt-splash-media-wrap.is-token-circle {
     border-radius: 50%;
     aspect-ratio: 1 / 1;
     border: 3px solid rgba(212, 175, 55, 0.7);
-    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.9), 0 0 32px rgba(212, 175, 55, 0.4);
+    box-shadow:
+        0 16px 48px rgba(0, 0, 0, 0.9),
+        0 0 32px rgba(212, 175, 55, 0.4);
 }
 
 .vtt-splash-media-wrap img,
@@ -1032,7 +1083,9 @@ body.role-gm .player-only,
     display: flex;
     align-items: center;
     gap: 10px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6), 0 0 0 1.5px rgba(212, 175, 55, 0.5);
+    box-shadow:
+        0 8px 24px rgba(0, 0, 0, 0.6),
+        0 0 0 1.5px rgba(212, 175, 55, 0.5);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
 }
@@ -1044,7 +1097,7 @@ body.role-gm .player-only,
 }
 
 .vtt-splash-badge .splash-badge-title {
-    font-family: var(--font-heading, "Open Sans", sans-serif);
+    font-family: var(--font-heading, 'Open Sans', sans-serif);
     font-weight: 700;
     font-size: 1.15rem;
     color: #ffffff;
@@ -1138,7 +1191,6 @@ body.role-gm .player-only,
 /* ==========================================================================
    POPOUT SHEET & STANDALONE TAB SYSTEM
    ========================================================================== */
-
 
 /* ─── Campaign Handouts & Collapsible Nested Folders ───────────────────────────── */
 .handout-folder-group {
@@ -1239,7 +1291,9 @@ body.role-gm .player-only,
     border-radius: 8px;
     background: rgba(0, 0, 0, 0.22);
     overflow: hidden;
-    transition: border-color 0.15s ease, background 0.15s ease;
+    transition:
+        border-color 0.15s ease,
+        background 0.15s ease;
     width: 100%;
     flex-shrink: 0;
     min-height: min-content;
@@ -1331,7 +1385,10 @@ body.role-gm .player-only,
     min-height: 290px !important;
     height: 100%;
     flex-shrink: 0 !important;
-    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    transition:
+        transform 0.2s ease,
+        box-shadow 0.2s ease,
+        border-color 0.2s ease;
 }
 
 /* ─── Campaign Map Manager Redesign & Two-Pane Layout ──────────────────────── */
@@ -1345,7 +1402,9 @@ body.role-gm .player-only,
     background: #12151e !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
-    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.75), 0 0 0 1px var(--color-border-subtle) !important;
+    box-shadow:
+        0 16px 48px rgba(0, 0, 0, 0.75),
+        0 0 0 1px var(--color-border-subtle) !important;
 }
 
 .map-manager-header-row {
@@ -1425,7 +1484,9 @@ body.role-gm .player-only,
 .map-folder-delete-btn {
     color: var(--color-text-muted);
     opacity: 0;
-    transition: opacity 0.15s, color 0.15s;
+    transition:
+        opacity 0.15s,
+        color 0.15s;
     padding: 2px 4px;
     cursor: pointer;
     font-size: 0.72rem;
@@ -1459,7 +1520,11 @@ body.role-gm .player-only,
     cursor: pointer;
     font-size: 0.82rem;
     color: var(--color-text-secondary);
-    transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.1s;
+    transition:
+        background 0.15s,
+        color 0.15s,
+        border-color 0.15s,
+        transform 0.1s;
     border: 1px solid transparent;
     user-select: none;
     gap: 6px;
@@ -1555,7 +1620,9 @@ body.role-gm .player-only,
     background: transparent;
     color: var(--color-text-muted);
     cursor: pointer;
-    transition: background 0.15s, color 0.15s;
+    transition:
+        background 0.15s,
+        color 0.15s;
 }
 
 .map-view-toggle-group button.active {
@@ -1597,7 +1664,10 @@ body.role-gm .player-only,
     min-height: 205px !important;
     height: auto !important;
     position: relative;
-    transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s, border-color 0.2s;
+    transition:
+        transform 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+        box-shadow 0.2s,
+        border-color 0.2s;
     user-select: none;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
@@ -1632,7 +1702,9 @@ body.role-gm .player-only,
     width: 100%;
     height: 100%;
     object-fit: cover;
-    transition: transform 0.3s ease, filter 0.2s ease;
+    transition:
+        transform 0.3s ease,
+        filter 0.2s ease;
     pointer-events: none;
 }
 
@@ -1697,7 +1769,9 @@ body.role-gm .player-only,
     background: rgba(255, 255, 255, 0.02);
     border: 1px solid var(--color-border-subtle);
     border-radius: 6px;
-    transition: background 0.15s, border-color 0.15s;
+    transition:
+        background 0.15s,
+        border-color 0.15s;
     min-height: 48px;
     user-select: none;
 }
@@ -1763,7 +1837,9 @@ body.role-gm .player-only,
     color: var(--color-text-muted);
     padding: 4px 6px;
     border-radius: 4px;
-    transition: color 0.15s, background 0.15s;
+    transition:
+        color 0.15s,
+        background 0.15s;
     flex-shrink: 0;
     font-size: 0.85rem;
 }
@@ -1804,7 +1880,6 @@ body.role-gm .player-only,
     border-bottom-color: var(--color-gold-base) !important;
 }
 
-
 /* ─── 5eTools Handout & Adventure Importer Modal ──────────────────────────────── */
 .import-handout-modal-content {
     width: 1160px;
@@ -1817,7 +1892,9 @@ body.role-gm .player-only,
     overflow: hidden;
     background: #11141e !important;
     border: 1px solid var(--color-gold-base, #d4af37) !important;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.92), 0 0 35px rgba(212, 175, 55, 0.18) !important;
+    box-shadow:
+        0 24px 60px rgba(0, 0, 0, 0.92),
+        0 0 35px rgba(212, 175, 55, 0.18) !important;
     border-radius: 12px;
 }
 
@@ -1847,7 +1924,9 @@ body.role-gm .player-only,
     color: var(--color-text-muted);
     font-size: 1.25rem;
     cursor: pointer;
-    transition: color 0.15s ease, transform 0.15s ease;
+    transition:
+        color 0.15s ease,
+        transform 0.15s ease;
     padding: 4px 8px;
     border-radius: 4px;
 }
@@ -2124,7 +2203,7 @@ body.role-gm .player-only,
     border-color: rgba(212, 175, 55, 0.4);
 }
 
-.import-item-row input[type="checkbox"] {
+.import-item-row input[type='checkbox'] {
     cursor: pointer;
     accent-color: var(--color-gold-base, #d4af37);
 }
@@ -2298,7 +2377,9 @@ body.role-gm .player-only,
     padding: 0 !important;
     border-radius: 10px !important;
     overflow: hidden !important;
-    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.8), 0 0 1px 1px rgba(212, 175, 55, 0.3) !important;
+    box-shadow:
+        0 16px 48px rgba(0, 0, 0, 0.8),
+        0 0 1px 1px rgba(212, 175, 55, 0.3) !important;
 }
 
 .creature-selector-header {
@@ -2473,10 +2554,20 @@ body.role-gm .player-only,
     color: var(--color-gold-light, #f7d070);
 }
 
-.csm-th-name { flex: 1.8; }
-.csm-th-cr { width: 68px; justify-content: center; }
-.csm-th-type { flex: 1.1; }
-.csm-th-source { width: 75px; justify-content: center; }
+.csm-th-name {
+    flex: 1.8;
+}
+.csm-th-cr {
+    width: 68px;
+    justify-content: center;
+}
+.csm-th-type {
+    flex: 1.1;
+}
+.csm-th-source {
+    width: 75px;
+    justify-content: center;
+}
 
 .csm-sort-icon {
     font-size: 0.7rem;
@@ -2833,7 +2924,9 @@ body.role-gm .player-only,
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
     pointer-events: auto;
     animation: vttToastSlideUp 0.22s ease-out;
-    transition: opacity 0.24s ease, transform 0.24s ease;
+    transition:
+        opacity 0.24s ease,
+        transform 0.24s ease;
 }
 
 .vtt-toast--info {
@@ -2857,10 +2950,18 @@ body.role-gm .player-only,
     font-size: 1rem;
 }
 
-.vtt-toast--info .vtt-toast-icon { color: #38bdf8; }
-.vtt-toast--success .vtt-toast-icon { color: #10b981; }
-.vtt-toast--warning .vtt-toast-icon { color: #f59e0b; }
-.vtt-toast--error .vtt-toast-icon { color: #ef4444; }
+.vtt-toast--info .vtt-toast-icon {
+    color: #38bdf8;
+}
+.vtt-toast--success .vtt-toast-icon {
+    color: #10b981;
+}
+.vtt-toast--warning .vtt-toast-icon {
+    color: #f59e0b;
+}
+.vtt-toast--error .vtt-toast-icon {
+    color: #ef4444;
+}
 
 .vtt-toast-message {
     flex: 1;

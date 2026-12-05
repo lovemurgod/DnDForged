@@ -191,3 +191,13 @@ test('adventure-extractor extracts maps, handouts, and normalized chapter data f
     assert.ok(Array.isArray(normalizedAdv.data));
     assert.equal(normalizedAdv.data.length, 1);
 });
+
+test('extractMapCatalogFromAdventure extracts all 83 maps across 15 chapters from real Curse of Strahd JSON', () => {
+    const advPath = path.join(rootDir, '5etools-src', 'data', 'adventure', 'adventure-cos.json');
+    const advJson = JSON.parse(fs.readFileSync(advPath, 'utf8'));
+    const mapCatalog = extractMapCatalogFromAdventure(advJson, 'CoS');
+    assert.ok(mapCatalog);
+    assert.equal(mapCatalog.chapters.length, 15);
+    const totalMaps = mapCatalog.chapters.reduce((sum, ch) => sum + ch.images.length, 0);
+    assert.equal(totalMaps, 83);
+});

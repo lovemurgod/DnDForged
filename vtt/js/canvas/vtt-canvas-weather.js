@@ -157,17 +157,12 @@ export function emitWeatherUpdate(weatherState, options = {}, immediate = false)
     }
 }
 
-function buildPresetGridMarkup(presets, activePresetId) {
+function buildPresetSelectOptionsMarkup(presets, activePresetId) {
     return presets
         .map((o) => {
-            const icon = o.label.split(' ')[0];
-            const shortLabel = o.short || o.label.split(' ').slice(1).join(' ');
-            const tag = o.view === 'topdown' ? 'TD' : o.view === 'front' ? 'FV' : '';
-            return `<button type="button" class="weather-preset-tile ${o.id === activePresetId ? 'active' : ''}" data-preset="${o.id}" aria-pressed="${o.id === activePresetId ? 'true' : 'false'}" title="${o.label}">
-                <span class="weather-preset-tile-icon">${icon}</span>
-                <span class="weather-preset-tile-name">${shortLabel}</span>
-                ${tag ? `<span class="weather-preset-tile-tag">${tag}</span>` : ''}
-            </button>`;
+            const viewSuffix = o.view === 'topdown' ? ' [Top-Down]' : o.view === 'front' ? ' [Front View]' : '';
+            const selected = o.id === activePresetId ? 'selected' : '';
+            return `<option value="${o.id}" ${selected}>${o.label}${viewSuffix}</option>`;
         })
         .join('');
 }
@@ -239,9 +234,9 @@ export function renderWeatherLayersUI(weatherState, options = {}) {
                             ).join('')}
                         </div>
                     </div>
-                    <div class="weather-preset-grid">
-                        ${buildPresetGridMarkup(filteredPresets, layer.preset)}
-                    </div>
+                    <select class="weather-preset-select" aria-label="Weather preset">
+                        ${buildPresetSelectOptionsMarkup(filteredPresets, layer.preset)}
+                    </select>
                 </div>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                     <div class="form-group" style="flex: 1; min-width: 120px; margin-bottom: 0;">
@@ -307,41 +302,26 @@ export function renderWeatherLayersUI(weatherState, options = {}) {
             emitWeatherUpdate(weatherState, options, true);
         });
 
-        const gridEl = card.querySelector('.weather-preset-grid');
-
-        function wireTileHandlers() {
-            if (!gridEl) return;
-            gridEl.querySelectorAll('.weather-preset-tile').forEach((tile) => {
-                tile.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    const nextId = tile.dataset.preset;
-                    if (!nextId) return;
-                    layer.preset = nextId;
-                    const newOpt = WEATHER_PRESET_OPTIONS.find((o) => o.id === nextId) || WEATHER_PRESET_OPTIONS[0];
-                    const nameSpan = card.querySelector('.layer-title-name');
-                    if (nameSpan) {
-                        nameSpan.textContent = `${newOpt.label.split(' ')[0]} ${newOpt.short || newOpt.label.split(' ')[1] || ''}`;
-                    }
-                    const badgeSpan = card.querySelector('.weather-view-badge');
-                    if (badgeSpan) {
-                        badgeSpan.textContent =
-                            newOpt.view === 'topdown'
-                                ? 'Top-Down'
-                                : newOpt.view === 'front'
-                                  ? 'Front View'
-                                  : 'Any View';
-                    }
-                    gridEl.querySelectorAll('.weather-preset-tile').forEach((t) => {
-                        const isMatch = t.dataset.preset === nextId;
-                        t.classList.toggle('active', isMatch);
-                        t.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
-                    });
-                    emitWeatherUpdate(weatherState, options, true);
-                });
+        const selectEl = card.querySelector('.weather-preset-select');
+        if (selectEl) {
+            selectEl.addEventListener('change', (e) => {
+                e.stopPropagation();
+                const nextId = selectEl.value;
+                if (!nextId) return;
+                layer.preset = nextId;
+                const newOpt = WEATHER_PRESET_OPTIONS.find((o) => o.id === nextId) || WEATHER_PRESET_OPTIONS[0];
+                const nameSpan = card.querySelector('.layer-title-name');
+                if (nameSpan) {
+                    nameSpan.textContent = `${newOpt.label.split(' ')[0]} ${newOpt.short || newOpt.label.split(' ')[1] || ''}`;
+                }
+                const badgeSpan = card.querySelector('.weather-view-badge');
+                if (badgeSpan) {
+                    badgeSpan.textContent =
+                        newOpt.view === 'topdown' ? 'Top-Down' : newOpt.view === 'front' ? 'Front View' : 'Any View';
+                }
+                emitWeatherUpdate(weatherState, options, true);
             });
         }
-
-        wireTileHandlers();
 
         card.querySelectorAll('.weather-view-pill').forEach((pill) => {
             pill.addEventListener('click', (e) => {
@@ -353,12 +333,11 @@ export function renderWeatherLayersUI(weatherState, options = {}) {
                     p.classList.toggle('active', isMatch);
                     p.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
                 });
-                if (gridEl) {
-                    gridEl.innerHTML = buildPresetGridMarkup(
+                if (selectEl) {
+                    selectEl.innerHTML = buildPresetSelectOptionsMarkup(
                         getFilteredWeatherPresets(nextView, layer.preset),
                         layer.preset
                     );
-                    wireTileHandlers();
                 }
             });
         });

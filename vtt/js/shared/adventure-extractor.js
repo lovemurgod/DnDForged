@@ -267,6 +267,8 @@ export function extractMapCatalogFromAdventure(rawJson, sourceCode, meta = {}) {
         const chapterName = cleanTagsPlain(chapter.name || `Chapter ${idx + 1}`);
         const images = [];
 
+        const seenPaths = new Set();
+
         function walkMaps(node) {
             if (!node) return;
             if (Array.isArray(node)) {
@@ -277,7 +279,8 @@ export function extractMapCatalogFromAdventure(rawJson, sourceCode, meta = {}) {
 
             if (node.type === 'image' && node.href && (node.imageType === 'map' || node.imageType === 'mapPlayer')) {
                 const hrefPath = node.href.path || node.href.url || '';
-                if (hrefPath) {
+                if (hrefPath && !seenPaths.has(hrefPath)) {
+                    seenPaths.add(hrefPath);
                     images.push({
                         type: 'image',
                         imageType: node.imageType,
@@ -294,8 +297,10 @@ export function extractMapCatalogFromAdventure(rawJson, sourceCode, meta = {}) {
                 }
             }
 
-            if (node.entries) walkMaps(node.entries);
-            if (node.items) walkMaps(node.items);
+            for (const [k, v] of Object.entries(node)) {
+                if (k === 'href' || k === 'mapParent' || k === 'mapRegions' || k === 'grid') continue;
+                if (v && typeof v === 'object') walkMaps(v);
+            }
         }
 
         walkMaps(chapter);

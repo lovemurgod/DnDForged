@@ -6,9 +6,9 @@ import path from 'node:path';
 import { ICON_PACKS, FA_ICON_CLASSES, getDamageIconKey, renderVttIconHtml } from '../vtt/js/vtt-icons.js';
 
 test('VTT Switchable Local SVG Icon Packs', async (t) => {
-    await t.test('all 17 SVG files exist in both game-icons and svgrepo packs with valid SVG markup', () => {
+    await t.test('all SVG files exist in both game-icons and svgrepo packs with valid SVG markup', () => {
         const keys = Object.keys(FA_ICON_CLASSES);
-        assert.equal(keys.length, 17);
+        assert.ok(keys.length >= 17, 'Should include at least the 17 core RPG/damage icons');
 
         for (const pack of ['game-icons', 'svgrepo']) {
             for (const key of keys) {

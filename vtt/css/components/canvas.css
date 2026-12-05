@@ -125,7 +125,9 @@
     padding: 14px;
     border-radius: 10px;
     z-index: 500;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 15px rgba(212, 175, 55, 0.15);
+    box-shadow:
+        0 10px 30px rgba(0, 0, 0, 0.5),
+        0 0 15px rgba(212, 175, 55, 0.15);
     backdrop-filter: blur(12px);
     border: 1px solid rgba(212, 175, 55, 0.3);
     user-select: none;
@@ -237,7 +239,9 @@
     background: #94a3b8;
     border-radius: 50%;
     display: block;
-    transition: background 0.15s ease, transform 0.15s ease;
+    transition:
+        background 0.15s ease,
+        transform 0.15s ease;
 }
 .paint-size-dot:hover span {
     background: #fff;
@@ -298,7 +302,9 @@
     border-radius: 4px;
     border: 1px solid rgba(255, 255, 255, 0.2);
     cursor: pointer;
-    transition: transform 0.15s ease, box-shadow 0.15s ease;
+    transition:
+        transform 0.15s ease,
+        box-shadow 0.15s ease;
 }
 .paint-swatch:hover {
     transform: scale(1.1);
@@ -318,7 +324,7 @@
     padding: 3px 6px;
     border-radius: 6px;
 }
-.paint-custom-color-row input[type="color"] {
+.paint-custom-color-row input[type='color'] {
     width: 24px;
     height: 24px;
     border: none;
@@ -362,7 +368,7 @@
     border: 1px dashed var(--color-gold-base, #d4af37);
     border-radius: 4px;
     padding: 4px 8px;
-    font-family: var(--font-heading, "Open Sans", sans-serif);
+    font-family: var(--font-heading, 'Open Sans', sans-serif);
     font-size: 16px;
     outline: none;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
@@ -384,7 +390,9 @@
     padding: 14px;
     border-radius: 10px;
     z-index: 500;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 15px rgba(212, 175, 55, 0.15);
+    box-shadow:
+        0 10px 30px rgba(0, 0, 0, 0.5),
+        0 0 15px rgba(212, 175, 55, 0.15);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
     border: 1px solid rgba(212, 175, 55, 0.3);
@@ -504,7 +512,7 @@
     cursor: pointer;
     user-select: none;
 }
-.maptools-checkbox-label input[type="checkbox"] {
+.maptools-checkbox-label input[type='checkbox'] {
     cursor: pointer;
     accent-color: var(--color-gold-base, #d4af37);
 }
@@ -626,7 +634,6 @@
     gap: 6px;
 }
 
-
 /* Premium Token Right-Click Context Menu & Submenus */
 .vtt-token-context-menu {
     position: fixed;
@@ -637,7 +644,9 @@
     backdrop-filter: var(--glass-blur);
     -webkit-backdrop-filter: var(--glass-blur);
     border: 1px solid rgba(212, 175, 55, 0.35);
-    box-shadow: 0 10px 32px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    box-shadow:
+        0 10px 32px rgba(0, 0, 0, 0.6),
+        inset 0 1px 0 rgba(255, 255, 255, 0.1);
     border-radius: 8px;
     padding: 6px 0;
     font-family: var(--font-heading);
@@ -663,8 +672,14 @@
 }
 
 @keyframes tokenMenuFadeIn {
-    from { opacity: 0; transform: scale(0.96) translateY(4px); }
-    to { opacity: 1; transform: scale(1) translateY(0); }
+    from {
+        opacity: 0;
+        transform: scale(0.96) translateY(4px);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
 }
 
 /* Centered Mobile & Touch Modal Popup for Token Context Menu */
@@ -680,13 +695,21 @@
     -webkit-overflow-scrolling: touch !important;
     z-index: 13000 !important;
     border: 1.5px solid rgba(212, 175, 55, 0.55) !important;
-    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.92), 0 0 24px rgba(212, 175, 55, 0.25) !important;
+    box-shadow:
+        0 12px 48px rgba(0, 0, 0, 0.92),
+        0 0 24px rgba(212, 175, 55, 0.25) !important;
     animation: mobileModalPop 0.18s cubic-bezier(0.16, 1, 0.3, 1) !important;
 }
 
 @keyframes mobileModalPop {
-    from { opacity: 0; transform: translate(-50%, -46%) scale(0.96); }
-    to   { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    from {
+        opacity: 0;
+        transform: translate(-50%, -46%) scale(0.96);
+    }
+    to {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1);
+    }
 }
 
 .vtt-token-context-menu.mobile-modal-mode .vtt-token-menu-item {
@@ -997,7 +1020,10 @@
 }
 
 .aura-color-swatches .swatch {
-    transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.2s, box-shadow 0.2s;
+    transition:
+        transform 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+        border-color 0.2s,
+        box-shadow 0.2s;
 }
 
 .aura-color-swatches .swatch:hover {
@@ -1032,7 +1058,10 @@
     font-weight: bold;
 }
 .swatches-row .swatch {
-    transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.2s, box-shadow 0.2s;
+    transition:
+        transform 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+        border-color 0.2s,
+        box-shadow 0.2s;
 }
 .swatches-row .swatch:hover {
     transform: scale(1.15);
@@ -1042,7 +1071,6 @@
     box-shadow: 0 0 8px rgba(255, 255, 255, 0.9);
     transform: scale(1.1);
 }
-
 
 /* Canvas Context Menu                                                        */
 /* ═══════════════════════════════════════════════════════════════════════════ */
@@ -1115,7 +1143,9 @@
     background: rgba(15, 20, 35, 0.95);
     backdrop-filter: blur(12px);
     border: 1px solid rgba(212, 175, 55, 0.25);
-    box-shadow: 0 4px 30px rgba(0, 0, 0, 0.8), 0 0 10px rgba(212, 175, 55, 0.1);
+    box-shadow:
+        0 4px 30px rgba(0, 0, 0, 0.8),
+        0 0 10px rgba(212, 175, 55, 0.1);
     color: var(--color-text-primary);
 }
 .vtt-modal-header {
@@ -1167,12 +1197,30 @@
     font-size: 0.8rem;
     transition: background 0.2s;
 }
-.vtt-btn-danger { background: rgba(231, 76, 60, 0.2); color: #e74c3c; border: 1px solid rgba(231, 76, 60, 0.4); }
-.vtt-btn-danger:hover { background: rgba(231, 76, 60, 0.4); }
-.vtt-btn-warning { background: rgba(241, 196, 15, 0.2); color: #f1c40f; border: 1px solid rgba(241, 196, 15, 0.4); }
-.vtt-btn-warning:hover { background: rgba(241, 196, 15, 0.4); }
-.vtt-btn-success { background: rgba(46, 204, 113, 0.2); color: #2ecc71; border: 1px solid rgba(46, 204, 113, 0.4); }
-.vtt-btn-success:hover { background: rgba(46, 204, 113, 0.4); }
+.vtt-btn-danger {
+    background: rgba(231, 76, 60, 0.2);
+    color: #e74c3c;
+    border: 1px solid rgba(231, 76, 60, 0.4);
+}
+.vtt-btn-danger:hover {
+    background: rgba(231, 76, 60, 0.4);
+}
+.vtt-btn-warning {
+    background: rgba(241, 196, 15, 0.2);
+    color: #f1c40f;
+    border: 1px solid rgba(241, 196, 15, 0.4);
+}
+.vtt-btn-warning:hover {
+    background: rgba(241, 196, 15, 0.4);
+}
+.vtt-btn-success {
+    background: rgba(46, 204, 113, 0.2);
+    color: #2ecc71;
+    border: 1px solid rgba(46, 204, 113, 0.4);
+}
+.vtt-btn-success:hover {
+    background: rgba(46, 204, 113, 0.4);
+}
 
 /* Token DOM Overlay Elements */
 .token-ui-container {
@@ -1202,7 +1250,6 @@
     pointer-events: auto;
 }
 
-
 /* ─── Multi-Layer Weather Effects ─────────────────────────────────────────── */
 .weather-layer-card {
     background: rgba(0, 0, 0, 0.32);
@@ -1210,7 +1257,9 @@
     border-radius: 8px;
     margin-bottom: 10px;
     overflow: hidden;
-    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    transition:
+        border-color 0.15s ease,
+        box-shadow 0.15s ease;
 }
 
 .weather-layer-card:hover {
@@ -1277,7 +1326,7 @@
     color: var(--color-gold-light, #f1df99);
 }
 
-.weather-checkbox-label input[type="checkbox"] {
+.weather-checkbox-label input[type='checkbox'] {
     accent-color: var(--color-gold-base, #d4af37);
     width: 14px;
     height: 14px;
@@ -1323,7 +1372,9 @@
     padding: 3px 8px;
     border-radius: 4px;
     cursor: pointer;
-    transition: background 0.12s ease, color 0.12s ease;
+    transition:
+        background 0.12s ease,
+        color 0.12s ease;
 }
 
 .weather-view-pill:hover {
@@ -1336,71 +1387,21 @@
     color: var(--color-gold-light, #f1df99);
 }
 
-.weather-preset-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 5px;
-    max-height: 185px;
-    overflow-y: auto;
-    padding-right: 2px;
-}
-
-.weather-preset-tile {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    padding: 5px 6px;
-    background: rgba(255, 255, 255, 0.035);
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    border-radius: 5px;
-    color: var(--color-text-secondary, #cfcfcf);
-    font-size: 0.72rem;
-    text-align: left;
+.weather-preset-select {
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 6px;
+    background: rgba(15, 19, 29, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: var(--color-text-primary, #f1f5f9);
+    font-size: 0.84rem;
+    line-height: 1.35;
     cursor: pointer;
-    transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
-    min-width: 0;
 }
 
-.weather-preset-tile:hover {
-    border-color: rgba(212, 175, 55, 0.45);
-    background: rgba(212, 175, 55, 0.08);
-    color: var(--color-text-primary, #ffffff);
-}
-
-.weather-preset-tile.active {
+.weather-preset-select:focus {
+    outline: none;
     border-color: var(--color-gold-base, #d4af37);
-    background: rgba(212, 175, 55, 0.2);
-    color: var(--color-gold-light, #f1df99);
-    font-weight: 600;
-}
-
-.weather-preset-tile-icon {
-    flex-shrink: 0;
-    font-size: 0.85rem;
-    line-height: 1;
-}
-
-.weather-preset-tile-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    flex: 1;
-    min-width: 0;
-}
-
-.weather-preset-tile-tag {
-    flex-shrink: 0;
-    font-size: 0.56rem;
-    font-weight: 700;
-    padding: 1px 3px;
-    border-radius: 3px;
-    background: rgba(0, 0, 0, 0.35);
-    color: var(--color-text-muted, #9a9a9a);
-}
-
-.weather-preset-tile.active .weather-preset-tile-tag {
-    color: var(--color-gold-light, #f1df99);
 }
 
 /* ─── Switchable Local SVG Icon Pack ──────────────────────────────────────── */

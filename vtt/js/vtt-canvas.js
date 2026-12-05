@@ -3492,7 +3492,17 @@ export function initVttCanvas(vtt) {
             vtt,
             getCurrentMapId: () => currentMapId,
             setMapBackground,
-            renderAll
+            renderAll,
+            pauseCanvas: () => {
+                if (lifecycle && typeof lifecycle.pause === 'function') {
+                    lifecycle.pause('map_manager');
+                }
+            },
+            resumeCanvas: () => {
+                if (lifecycle && typeof lifecycle.resume === 'function') {
+                    lifecycle.resume('map_manager');
+                }
+            }
         });
         setupWeatherControlsExt(mapManagerState, {
             vtt,
@@ -3509,7 +3519,17 @@ export function initVttCanvas(vtt) {
             renderAll,
             parseWeatherSettings,
             renderWeatherLayersUI,
-            getGridDistanceSettings
+            getGridDistanceSettings,
+            pauseCanvas: () => {
+                if (lifecycle && typeof lifecycle.pause === 'function') {
+                    lifecycle.pause('map_manager');
+                }
+            },
+            resumeCanvas: () => {
+                if (lifecycle && typeof lifecycle.resume === 'function') {
+                    lifecycle.resume('map_manager');
+                }
+            }
         });
     }
 

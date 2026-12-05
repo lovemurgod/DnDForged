@@ -882,7 +882,9 @@ compendiumRouter.get(['/data/generated/gendata-maps.json', '/vtt/data/generated/
             imageBaseUrl: adv.imageBaseUrl
         });
         if (entry && entry.id) {
-            baseMaps[entry.id] = entry;
+            const targetLower = entry.id.toLowerCase();
+            const existingKey = Object.keys(baseMaps).find((k) => k.toLowerCase() === targetLower);
+            baseMaps[existingKey || entry.id] = existingKey ? { ...entry, id: existingKey } : entry;
         }
     }
     if (Object.keys(baseMaps).length === 0) {
@@ -1004,13 +1006,19 @@ compendiumRouter.get(
         }
 
         const raw = getRawBestiaryCatalog();
-        const filtered = raw.filter((m) => !disabledSet.has(String(m.source || 'MM').toUpperCase()));
+        const mergedByKey = new Map();
+        for (const m of raw) {
+            if (disabledSet.has(String(m.source || 'MM').toUpperCase())) continue;
+            const key = `${String(m.name || '').toLowerCase()}|${String(m.source || 'MM').toLowerCase()}`;
+            mergedByKey.set(key, m);
+        }
         const customMonsters = await getNormalizedCustomBestiary(customMonstersRaw);
         for (const cm of customMonsters) {
-            if (!disabledSet.has(String(cm.source).toUpperCase())) {
-                filtered.push(cm);
-            }
+            if (disabledSet.has(String(cm.source).toUpperCase())) continue;
+            const key = `${String(cm.name || '').toLowerCase()}|${String(cm.source || 'MYBREW').toLowerCase()}`;
+            mergedByKey.set(key, cm);
         }
+        const filtered = Array.from(mergedByKey.values());
 
         gzipAsync(Buffer.from(JSON.stringify(filtered)))
             .then((buf) => {

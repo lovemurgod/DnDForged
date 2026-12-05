@@ -1398,6 +1398,12 @@ export function setupEditMapModal(managerState, options = {}) {
         managerState.isDraft = false;
         managerState.editingMapId = null;
         managerState.editingMapInitialSnapshot = null;
+        if (managerState.wasUploadModalOpen) {
+            const uploadModal = document.getElementById('modal-upload-map');
+            if (uploadModal) uploadModal.classList.remove('vtt-hidden');
+            if (options.pauseCanvas) options.pauseCanvas();
+            managerState.wasUploadModalOpen = false;
+        }
     };
 
     const saveAndCloseAction = () => {
@@ -1550,6 +1556,12 @@ export function setupEditMapModal(managerState, options = {}) {
         managerState.isDraft = false;
         managerState.editingMapId = null;
         managerState.editingMapInitialSnapshot = null;
+        if (managerState.wasUploadModalOpen) {
+            const uploadModal = document.getElementById('modal-upload-map');
+            if (uploadModal) uploadModal.classList.remove('vtt-hidden');
+            if (options.pauseCanvas) options.pauseCanvas();
+            managerState.wasUploadModalOpen = false;
+        }
     };
 
     if (cancel) cancel.addEventListener('click', cancelAction);
@@ -1669,6 +1681,15 @@ export function openEditMapModal(map, managerState, options = {}) {
 
     if (options.renderWeatherLayersUI) {
         options.renderWeatherLayersUI(managerState, options);
+    }
+
+    const uploadModal = document.getElementById('modal-upload-map');
+    managerState.wasUploadModalOpen = !!(uploadModal && !uploadModal.classList.contains('vtt-hidden'));
+    if (managerState.wasUploadModalOpen) {
+        uploadModal.classList.add('vtt-hidden');
+    }
+    if (options.resumeCanvas) {
+        options.resumeCanvas();
     }
 
     document.getElementById('modal-edit-map').classList.remove('vtt-hidden');
