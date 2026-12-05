@@ -77,7 +77,7 @@ export function getSafeVttUrl(url) {
         const resolved = window.VTT.socket.resolveAssetUrl(cleaned);
         if (resolved) return resolved;
     }
-    if (typeof window !== 'undefined' && typeof window.__resolveStaticAssetUrl === 'function') {
+    if (isStaticWeb && typeof window !== 'undefined' && typeof window.__resolveStaticAssetUrl === 'function') {
         const resolved = window.__resolveStaticAssetUrl(cleaned);
         if (resolved) return resolved;
     }

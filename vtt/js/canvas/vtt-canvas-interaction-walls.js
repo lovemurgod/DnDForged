@@ -4,7 +4,10 @@
  * measurement overlays, and standalone lighting emitters onto interaction canvas.
  */
 
-import { getWallCoordinatesForRaycasting as getWallCoordsDefault } from './vtt-canvas-visibility.js';
+import {
+    getWallCoordinatesForRaycasting as getWallCoordsDefault,
+    isWallSegmentVisible
+} from './vtt-canvas-visibility.js';
 import { drawMeasurementTemplate as drawMeasureDefault } from './vtt-canvas-measure.js';
 
 export function renderGmWallSegmentsPass(ctxInteraction, options = {}) {
@@ -416,16 +419,18 @@ export function renderGmWallSegmentsPass(ctxInteraction, options = {}) {
             const midX = (activeCoords.x1 + activeCoords.x2) / 2;
             const midY = (activeCoords.y1 + activeCoords.y2) / 2;
 
-            const segDx = activeCoords.x2 - activeCoords.x1;
-            const segDy = activeCoords.y2 - activeCoords.y1;
-            const segLen = Math.hypot(segDx, segDy);
-            const nx = segLen > 0 ? -segDy / segLen : 0;
-            const ny = segLen > 0 ? segDx / segLen : 0;
-            // Visible if midpoint or either side of wall normal is visible in player LOS
-            const isSide1Vis = isPointVisible(midX + nx * 6, midY + ny * 6);
-            const isSide2Vis = isPointVisible(midX - nx * 6, midY - ny * 6);
-            const isCenterVis = isPointVisible(midX, midY);
-            if (!isSide1Vis && !isSide2Vis && !isCenterVis) return;
+            // Visible if midpoint, quarter-points, or either side of wall normal is visible in player LOS
+            if (
+                !isWallSegmentVisible(
+                    activeCoords.x1,
+                    activeCoords.y1,
+                    activeCoords.x2,
+                    activeCoords.y2,
+                    isPointVisible
+                )
+            ) {
+                return;
+            }
             let strokeCol = 'rgba(253, 126, 20, 0.8)'; // closed
             let handleCol = '#fd7e14';
             let doorSymbol = '🚪';

@@ -1285,12 +1285,145 @@
     margin: 0;
 }
 
-.layer-preset-select optgroup {
-    background-color: #1a1a24;
-    color: var(--color-gold-base, #d4af37);
+.weather-view-badge {
+    font-size: 0.64rem;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(212, 175, 55, 0.14);
+    border: 1px solid rgba(212, 175, 55, 0.35);
+    color: var(--color-gold-light, #f1df99);
+    letter-spacing: 0.02em;
+}
+
+.weather-preset-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+    flex-wrap: wrap;
+}
+
+.weather-view-filter-pills {
+    display: inline-flex;
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 6px;
+    padding: 2px;
+    gap: 2px;
+}
+
+.weather-view-pill {
+    background: transparent;
+    border: none;
+    color: var(--color-text-muted, #9a9a9a);
+    font-size: 0.68rem;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease;
+}
+
+.weather-view-pill:hover {
+    color: var(--color-text-primary, #f0f0f0);
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.weather-view-pill.active {
+    background: rgba(212, 175, 55, 0.25);
+    color: var(--color-gold-light, #f1df99);
+}
+
+.weather-preset-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+    max-height: 185px;
+    overflow-y: auto;
+    padding-right: 2px;
+}
+
+.weather-preset-tile {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 6px;
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 5px;
+    color: var(--color-text-secondary, #cfcfcf);
+    font-size: 0.72rem;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+    min-width: 0;
+}
+
+.weather-preset-tile:hover {
+    border-color: rgba(212, 175, 55, 0.45);
+    background: rgba(212, 175, 55, 0.08);
+    color: var(--color-text-primary, #ffffff);
+}
+
+.weather-preset-tile.active {
+    border-color: var(--color-gold-base, #d4af37);
+    background: rgba(212, 175, 55, 0.2);
+    color: var(--color-gold-light, #f1df99);
+    font-weight: 600;
+}
+
+.weather-preset-tile-icon {
+    flex-shrink: 0;
+    font-size: 0.85rem;
+    line-height: 1;
+}
+
+.weather-preset-tile-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+}
+
+.weather-preset-tile-tag {
+    flex-shrink: 0;
+    font-size: 0.56rem;
     font-weight: 700;
-    font-size: 0.8rem;
-    padding: 4px 0;
+    padding: 1px 3px;
+    border-radius: 3px;
+    background: rgba(0, 0, 0, 0.35);
+    color: var(--color-text-muted, #9a9a9a);
+}
+
+.weather-preset-tile.active .weather-preset-tile-tag {
+    color: var(--color-gold-light, #f1df99);
+}
+
+/* ─── Switchable Local SVG Icon Pack ──────────────────────────────────────── */
+.vtt-pack-icon {
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    vertical-align: -0.125em;
+    background-color: currentColor;
+    -webkit-mask-image: var(--vtt-icon-url);
+    mask-image: var(--vtt-icon-url);
+    -webkit-mask-size: contain;
+    mask-size: contain;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    mask-position: center;
+    flex-shrink: 0;
+}
+
+.vtt-pack-icon.text-gradient-gold {
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
 }
 
 .layer-preset-select option {

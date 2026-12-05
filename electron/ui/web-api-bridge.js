@@ -859,7 +859,8 @@
                         fileName: `${preferred || `URL_${Date.now()}`}.json`,
                         content,
                         metadata: {
-                            name: params?.sourceName || preferred || '',
+                            code: params?.code || '',
+                            name: params?.sourceName || '',
                             author: params?.attribution || '',
                             license: params?.license || '',
                             licenseUrl: params?.licenseUrl || '',
@@ -874,6 +875,15 @@
                 }
             }
             return apiFetch('/api/sources/import-url', { method: 'POST', body: JSON.stringify(params) });
+        },
+        sourcesUploadAdventureImages: async (params) => {
+            if (isStatic()) return drv().uploadAdventureImages(params);
+            const form = new FormData();
+            form.append('code', params?.code || '');
+            for (const f of params?.files || []) {
+                form.append('files', f, f.webkitRelativePath || f.name);
+            }
+            return apiFetch('/api/sources/upload-adventure-images', { method: 'POST', body: form });
         },
         sourcesSyncToServer: () => {
             if (isStatic()) return Promise.resolve({ success: true });

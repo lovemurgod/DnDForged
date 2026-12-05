@@ -75,6 +75,9 @@ if (fs.existsSync(path.join(rootDir, 'resources'))) {
 copyDirFiltered(path.join(rootDir, 'vtt', 'js'), path.join(stageDir, 'vtt', 'js'));
 copyDirFiltered(path.join(rootDir, 'vtt', 'css'), path.join(stageDir, 'vtt', 'css'));
 copyDirFiltered(path.join(rootDir, 'vtt', 'lib'), path.join(stageDir, 'vtt', 'lib'));
+if (fs.existsSync(path.join(rootDir, 'vtt', 'vendor'))) {
+    copyDirFiltered(path.join(rootDir, 'vtt', 'vendor'), path.join(stageDir, 'vtt', 'vendor'));
+}
 if (fs.existsSync(path.join(rootDir, 'vtt', 'audio'))) {
     copyDirFiltered(path.join(rootDir, 'vtt', 'audio'), path.join(stageDir, 'vtt', 'audio'));
 }
@@ -95,6 +98,16 @@ for (const f of fs.readdirSync(path.join(rootDir, 'vtt', 'img'))) {
     if (fs.statSync(srcF).isFile() && (f.endsWith('.png') || f.endsWith('.svg') || f.endsWith('.ico'))) {
         fs.copyFileSync(srcF, path.join(stageVttImgDir, f));
     }
+}
+
+const vttWeatherImgDir = path.join(rootDir, 'vtt', 'img', 'weather');
+if (fs.existsSync(vttWeatherImgDir)) {
+    copyDirFiltered(vttWeatherImgDir, path.join(stageVttImgDir, 'weather'));
+}
+
+const vttIconsImgDir = path.join(rootDir, 'vtt', 'img', 'icons');
+if (fs.existsSync(vttIconsImgDir)) {
+    copyDirFiltered(vttIconsImgDir, path.join(stageVttImgDir, 'icons'));
 }
 
 // 6. Copy Root Application files

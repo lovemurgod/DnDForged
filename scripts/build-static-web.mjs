@@ -92,6 +92,16 @@ if (fs.existsSync(vttImgDir)) {
     }
 }
 
+const vttWeatherImgDir = path.join(vttImgDir, 'weather');
+if (fs.existsSync(vttWeatherImgDir)) {
+    copyDir(vttWeatherImgDir, path.join(playImgDir, 'weather'));
+}
+
+const vttIconsImgDir = path.join(vttImgDir, 'icons');
+if (fs.existsSync(vttIconsImgDir)) {
+    copyDir(vttIconsImgDir, path.join(playImgDir, 'icons'));
+}
+
 for (const file of fs.readdirSync(path.join(rootDir, 'vtt'))) {
     const p = path.join(rootDir, 'vtt', file);
     if (fs.statSync(p).isFile()) {

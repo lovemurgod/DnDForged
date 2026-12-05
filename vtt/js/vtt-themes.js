@@ -5,6 +5,7 @@
  */
 
 import { setActiveCursorTheme } from './canvas/vtt-canvas-cursors.js';
+import { ICON_PACKS, getIconPack, setIconPack } from './vtt-icons.js';
 
 export const THEMES = {
     classic: {
@@ -224,10 +225,12 @@ export function initVttThemes(vtt) {
     // Initial DOM setup
     applyTheme(currentThemeId, false);
     applyColorblindMode(currentColorblindId);
+    setIconPack(getIconPack());
 
     // Setup UI elements in Settings tab
     populateThemeSelector(currentThemeId);
     populateColorblindSelector(currentColorblindId);
+    setupIconPackControls();
     setupFontScaleControls();
     setupDiceSyncControls(syncDiceWithTheme);
     setupThemedCursorControls(vtt);
@@ -237,11 +240,19 @@ export function initVttThemes(vtt) {
     const themeApi = {
         THEMES,
         COLORBLIND_MODES,
+        ICON_PACKS,
         getCurrentTheme: () => currentThemeId,
         getCurrentColorblindMode: () => currentColorblindId,
+        getIconPack,
         getFontScale: () => parseFloat(localStorage.getItem('vtt_font_scale_v2')) || 1.0,
         setTheme: (id, syncDice = true) => applyTheme(id, syncDice),
         setColorblindMode: (id) => applyColorblindMode(id),
+        setIconPack: (id) => {
+            const applied = setIconPack(id);
+            const sel = document.getElementById('config-icon-pack-select');
+            if (sel) sel.value = applied;
+            return applied;
+        },
         setFontScale: (scale) => applyFontScale(scale, true),
         broadcastThemeToTable: (id) => broadcastTheme(vtt, id)
     };
@@ -542,6 +553,23 @@ export function initVttThemes(vtt) {
                 localStorage.setItem('vtt_theme_sync_dice', 'false');
             });
         }
+    }
+
+    function setupIconPackControls() {
+        const select = document.getElementById('config-icon-pack-select');
+        if (!select) return;
+        const activePack = getIconPack();
+        select.innerHTML = '';
+        Object.values(ICON_PACKS).forEach((pack) => {
+            const opt = document.createElement('option');
+            opt.value = pack.id;
+            opt.textContent = pack.name;
+            if (pack.id === activePack) opt.selected = true;
+            select.appendChild(opt);
+        });
+        select.addEventListener('change', (e) => {
+            setIconPack(e.target.value);
+        });
     }
 
     function setupThemedCursorControls(vtt) {

@@ -2,6 +2,7 @@
 // Handles panel DOM rendering, stat blocks, HP tracking, token avatars, legendary sections, and panel resizing.
 
 import { escapeHtml, resolveMonsterTokenUrl } from '../vtt-utils.js';
+import { renderVttIconHtml } from '../vtt-icons.js';
 import {
     buildTypeString,
     buildSpeedString,
@@ -815,7 +816,7 @@ export function buildAbilityEntryHtml(entry) {
                 data-table-json="${encodeURIComponent(JSON.stringify(tableInfo))}"
                 title="Roll ${escapeHtml(name)} Table"
                 style="margin-left: auto; margin-right: 6px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; background: rgba(212, 175, 55, 0.15); border: 1px solid var(--color-gold-base); color: var(--color-gold-light); cursor: pointer;">
-            <i class="fa-solid fa-dice-d20 text-gradient-gold"></i> Roll Table
+            ${renderVttIconHtml('d20', { extraClass: 'text-gradient-gold' })} Roll Table
         </button>
     `
         : '';
@@ -828,7 +829,7 @@ export function buildAbilityEntryHtml(entry) {
     `
         : `
         <div class="cs-ability-name cs-macro-trigger" title="Click to roll macro" style="cursor: pointer; flex: 0 0 auto;">
-            ${nameHtml} <i class="fa-solid fa-dice-d20" style="font-size: 0.85em; opacity: 0.6; margin-left: 2px;"></i>
+            ${nameHtml} ${renderVttIconHtml('d20', { inlineStyle: 'font-size: 0.85em; opacity: 0.6; margin-left: 2px;' })}
         </div>
     `;
 
@@ -1327,7 +1328,7 @@ export function renderStatBlock(m, panel = null, ctx = {}) {
                     </div>
                 </div>
                 <div class="cs-combat-stat-card cs-combat-stat-btn cs-roll-initiative-btn" style="cursor: pointer;" title="Roll Initiative">
-                    <i class="fa-solid fa-dice-d20 cs-combat-stat-icon" style="color: var(--color-gold-base);"></i>
+                    ${renderVttIconHtml('d20', { color: 'var(--color-gold-base)', extraClass: 'cs-combat-stat-icon' })}
                     <div class="cs-combat-stat-content">
                         <span class="cs-combat-stat-label">Initiative</span>
                         <span class="cs-combat-stat-value">${initModStr}</span>

@@ -45,7 +45,7 @@ import {
     renderPlacedTrapsList as renderPlacedTrapsListExt,
     distToSegmentSq as distToSegmentSqExt
 } from './vtt-canvas-traps.js';
-import { getLineIntersection as getLineIntersectionExt } from './vtt-canvas-visibility.js';
+import { getLineIntersection as getLineIntersectionExt, isWallSegmentVisible } from './vtt-canvas-visibility.js';
 import {
     cloneMapToolGeom as cloneMapToolGeomExt,
     getMapToolResizeHandleAt as getMapToolResizeHandleAtExt,
@@ -609,12 +609,13 @@ export function setupPointerInteraction(ctx = {}) {
                     if (Math.hypot(x - cogX, y - cogY) <= cogThresh) return { wallIdx: i, action: 'openSettings' };
                 } else {
                     if (wall.isSecret) continue;
-                    const nx = segLen > 0 ? -segDy / segLen : 0;
-                    const ny = segLen > 0 ? segDx / segLen : 0;
-                    const isVis =
-                        isPointVisible(midX + nx * 6, midY + ny * 6) ||
-                        isPointVisible(midX - nx * 6, midY - ny * 6) ||
-                        isPointVisible(midX, midY);
+                    const isVis = isWallSegmentVisible(
+                        activeCoords.x1,
+                        activeCoords.y1,
+                        activeCoords.x2,
+                        activeCoords.y2,
+                        isPointVisible
+                    );
                     if (!isVis) continue;
 
                     // Players only see and can toggle Open/Close dead center

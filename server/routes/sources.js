@@ -3,7 +3,16 @@ import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { rootDir, DATA_DIR, verifyGmOrSecret, loadSourcesConfig, getActiveIo, isValidAssetPath } from '../state.js';
+import multer from 'multer';
+import {
+    rootDir,
+    DATA_DIR,
+    ASSETS_DIR,
+    verifyGmOrSecret,
+    loadSourcesConfig,
+    getActiveIo,
+    isValidAssetPath
+} from '../state.js';
 import { SourceManager } from '../../electron/source-manager.js';
 
 export const sourcesRouter = express.Router();
@@ -409,6 +418,41 @@ sourcesRouter.post('/sources/import-url', verifyGmOrSecret, async (req, res) => 
         res.json(result);
     } catch (err) {
         console.error('[Sources] Error:', err);
+        res.status(500).json({ success: false, error: 'Internal server error' });
+    }
+});
+
+const advImageUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
+
+sourcesRouter.post('/sources/upload-adventure-images', verifyGmOrSecret, advImageUpload.array('files'), (req, res) => {
+    try {
+        const cleanCode =
+            String(req.body?.code || 'ADV')
+                .replace(/[^a-zA-Z0-9_-]/g, '')
+                .trim() || 'ADV';
+        const advRoot = path.resolve(ASSETS_DIR, 'img', 'adventure');
+        let uploaded = 0;
+        for (const file of req.files || []) {
+            const rawName = String(file.originalname || '').replace(/\\/g, '/');
+            let relPath = rawName;
+            const marker = rawName.toLowerCase().indexOf('img/adventure/');
+            if (marker !== -1) {
+                relPath = rawName.slice(marker + 'img/adventure/'.length);
+            } else {
+                const stripped = rawName.replace(/^\/+/, '');
+                relPath = stripped.toLowerCase().startsWith(`${cleanCode.toLowerCase()}/`)
+                    ? stripped
+                    : `${cleanCode}/${path.basename(stripped)}`;
+            }
+            const dest = path.resolve(advRoot, relPath);
+            if (!dest.startsWith(advRoot + path.sep)) continue;
+            fs.mkdirSync(path.dirname(dest), { recursive: true });
+            fs.writeFileSync(dest, file.buffer);
+            uploaded++;
+        }
+        res.json({ success: true, uploaded });
+    } catch (err) {
+        console.error('[Sources] Adventure image upload error:', err);
         res.status(500).json({ success: false, error: 'Internal server error' });
     }
 });

@@ -1075,6 +1075,7 @@ export function renderNotePins(ctx, context = {}) {
     if (!((isGmViewing && activeLayer === 'notes') || vtt.role !== 'GM')) return;
 
     const isRectInViewport = context.isRectInViewport || (() => true);
+    const isPointVisible = context.isPointVisible || (() => true);
     const hoveredNoteId = context.hoveredNoteId;
     const selectedNoteId = context.selectedNoteId;
     const zoom = (ctx.getTransform ? ctx.getTransform()?.a : 1) || 1;
@@ -1082,6 +1083,7 @@ export function renderNotePins(ctx, context = {}) {
     notes.forEach((note) => {
         const isPlayer = vtt.role !== 'GM';
         if (isPlayer && !note.visibleToPlayers) return;
+        if (!isPointVisible(note.x, note.y)) return;
 
         if (!isRectInViewport(note.x - 25, note.y - 25, 50, 50, 200)) return;
 

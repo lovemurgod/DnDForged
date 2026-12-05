@@ -2,6 +2,32 @@
 // Zero-allocation, high-performance 2D Canvas multi-layer particle simulation
 // Optimized for low-end mobile devices, integrated GPUs, and budget laptops.
 
+import { createNoise2D } from '../vendor/simplex-noise.js';
+
+export const BASELINE_CELL_PX = 70;
+
+export function computeGridScale(cellWidth = BASELINE_CELL_PX) {
+    const valid = typeof cellWidth === 'number' && cellWidth > 0 ? cellWidth : BASELINE_CELL_PX;
+    return Math.max(0.3, Math.min(3.2, valid / BASELINE_CELL_PX));
+}
+
+export function computeAreaScale(width, height, cellWidth = BASELINE_CELL_PX) {
+    const cell = Math.max(10, typeof cellWidth === 'number' && cellWidth > 0 ? cellWidth : BASELINE_CELL_PX);
+    const cols = Math.max(0, width) / cell;
+    const rows = Math.max(0, height) / cell;
+    return Math.max(0.6, Math.min(2.5, (cols * rows) / 560));
+}
+
+export function computeRainTail(x, y, vx, vy, length) {
+    const mag = Math.hypot(vx, vy);
+    const ux = mag > 1e-4 ? vx / mag : 0;
+    const uy = mag > 1e-4 ? vy / mag : 1;
+    return {
+        tailX: x - ux * length,
+        tailY: y - uy * length
+    };
+}
+
 export function initVttWeather(vtt) {
     const canvas = document.getElementById('vtt-canvas-weather');
     if (!canvas) {
@@ -28,6 +54,29 @@ export function initVttWeather(vtt) {
     let width = 0;
     let height = 0;
     let lastTime = 0;
+    let simTime = 0;
+
+    // 2D Simplex Noise flow-field sampler (bypassed on 'low' quality)
+    const noise2D = createNoise2D();
+    function sampleFlow(x, y, freq = 0.0022, amp = 36) {
+        if (currentQuality === 'low') return { fx: 0, fy: 0 };
+        const scale = freq / Math.max(0.35, getGridScale());
+        const nx = noise2D(x * scale + simTime * 0.14, y * scale);
+        const ny = noise2D(x * scale, y * scale + simTime * 0.14 + 41.7);
+        const scaledAmp = amp * getGridScale();
+        return { fx: nx * scaledAmp, fy: ny * scaledAmp };
+    }
+
+    // Grid-relative scaling baseline (70px per 5ft square = 1.0x)
+    let gridCellWidth = BASELINE_CELL_PX;
+
+    function getGridScale() {
+        return computeGridScale(gridCellWidth);
+    }
+
+    function getAreaScale() {
+        return computeAreaScale(width, height, gridCellWidth);
+    }
 
     // Maximum particle capacities per preset
     const PARTICLE_BUDGETS = {
@@ -46,18 +95,30 @@ export function initVttWeather(vtt) {
         ash: { high: 130, low: 55 },
         arcane: { high: 60, low: 28 },
         aurora: { high: 35, low: 18 },
-        void: { high: 40, low: 20 }
+        void: { high: 40, low: 20 },
+        // Top-Down Battlemap presets
+        td_rain: { high: 160, low: 65 },
+        td_storm: { high: 195, low: 80 },
+        td_hail: { high: 130, low: 55 },
+        td_snow: { high: 145, low: 60 },
+        td_leaves: { high: 55, low: 24 },
+        td_embers: { high: 85, low: 36 },
+        td_clouds: { high: 18, low: 8 },
+        td_canopy: { high: 36, low: 16 },
+        td_caustics: { high: 45, low: 20 },
+        td_mist: { high: 55, low: 24 },
+        td_swarm: { high: 65, low: 28 }
     };
 
     // Splash pool for rain/storm/hail ground ripples
-    const MAX_SPLASHES = 60;
+    const MAX_SPLASHES = 120;
     const splashes = [];
     for (let i = 0; i < MAX_SPLASHES; i++) {
         splashes.push({ active: false, x: 0, y: 0, r: 0, maxR: 12, alpha: 0, color: '#c8e1ff', isHail: false });
     }
 
     // Pre-allocated particle pool partitioned across up to 3 active layers
-    const MAX_POOL = 400;
+    const MAX_POOL = 900;
     const particles = [];
     for (let i = 0; i < MAX_POOL; i++) {
         particles.push({
@@ -140,7 +201,9 @@ export function initVttWeather(vtt) {
             spores: [],
             ash: [],
             arcane: [],
-            void: []
+            void: [],
+            swarm: [],
+            clouds: []
         };
     }
 
@@ -149,6 +212,67 @@ export function initVttWeather(vtt) {
         createLayerSpriteCollection(),
         createLayerSpriteCollection()
     ];
+
+    // Local packaged CC0 PNG sprites in vtt/img/weather/ (primary and only source)
+    const LOCAL_WEATHER_SPRITES = {
+        fog: ['img/weather/mist_01.png', 'img/weather/mist_02.png'],
+        leaves: ['img/weather/leaf_01.png', 'img/weather/leaf_02.png'],
+        snow: ['img/weather/snow_01.png', 'img/weather/snow_02.png'],
+        swarm: ['img/weather/swarm_01.png', 'img/weather/swarm_02.png'],
+        clouds: ['img/weather/cloud_01.png']
+    };
+    const cc0LoadedImages = { fog: [], leaves: [], snow: [], swarm: [], clouds: [] };
+
+    function preloadLocalWeatherSprites() {
+        if (typeof Image === 'undefined') return;
+        let refreshScheduled = false;
+        const scheduleRefresh = () => {
+            if (refreshScheduled) return;
+            refreshScheduled = true;
+            const flush = () => {
+                refreshScheduled = false;
+                for (let k = 0; k < activeConfig.effects.length && k < 3; k++) {
+                    initLayerSprites(k, activeConfig.effects[k].color, activeConfig.effects[k].colorStrength);
+                }
+                reseedPool();
+            };
+            if (typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(flush);
+            } else {
+                setTimeout(flush, 0);
+            }
+        };
+
+        for (const [key, paths] of Object.entries(LOCAL_WEATHER_SPRITES)) {
+            paths.forEach((src) => {
+                const img = new Image();
+                img.onload = () => {
+                    if (img.naturalWidth > 0) {
+                        cc0LoadedImages[key].push(img);
+                        scheduleRefresh();
+                    }
+                };
+                img.src = src;
+            });
+        }
+    }
+    preloadLocalWeatherSprites();
+
+    function buildTintedSpriteFromImage(img, baseHex, tintColor, effectiveStrength, targetSize = 128) {
+        const c = createOffscreen(targetSize, targetSize);
+        const cx = c.getContext('2d');
+        cx.drawImage(img, 0, 0, targetSize, targetSize);
+        if (effectiveStrength > 0.02 || baseHex !== '#ffffff') {
+            const rgb = blendColorRgb(baseHex, tintColor, effectiveStrength);
+            cx.globalCompositeOperation = 'source-atop';
+            cx.fillStyle = `rgb(${rgb.r}, ${rgb.g}, ${rgb.b})`;
+            cx.globalAlpha = baseHex !== '#ffffff' ? 0.94 : Math.min(0.95, 0.35 + effectiveStrength * 0.6);
+            cx.fillRect(0, 0, targetSize, targetSize);
+            cx.globalCompositeOperation = 'source-over';
+            cx.globalAlpha = 1.0;
+        }
+        return c;
+    }
 
     function createOffscreen(w, h) {
         const off = document.createElement('canvas');
@@ -173,49 +297,19 @@ export function initVttWeather(vtt) {
         spr.ash.length = 0;
         spr.arcane.length = 0;
         spr.void.length = 0;
+        spr.swarm.length = 0;
+        spr.clouds.length = 0;
 
         const effectiveStrength = Math.max(0, Math.min(1, tintStrength || 0));
 
-        // 1. Fog / Volumetric Mist Clouds (256px and 512px for lush, dense billowing)
-        [256, 512].forEach((sz) => {
-            const c = createOffscreen(sz, sz);
-            const cx = c.getContext('2d');
-            const half = sz / 2;
-            const grad = cx.createRadialGradient(half, half, 0, half, half, half);
-
-            const baseRgb = blendColorRgb('#f0f4fc', tintColor, effectiveStrength);
-            const midRgb = blendColorRgb('#d8e2f0', tintColor, effectiveStrength);
-            const outerRgb = blendColorRgb('#c0d0e4', tintColor, effectiveStrength);
-
-            grad.addColorStop(0, `rgba(${baseRgb.r}, ${baseRgb.g}, ${baseRgb.b}, 0.95)`);
-            grad.addColorStop(0.3, `rgba(${midRgb.r}, ${midRgb.g}, ${midRgb.b}, 0.75)`);
-            grad.addColorStop(0.65, `rgba(${outerRgb.r}, ${outerRgb.g}, ${outerRgb.b}, 0.35)`);
-            grad.addColorStop(0.85, `rgba(${outerRgb.r}, ${outerRgb.g}, ${outerRgb.b}, 0.12)`);
-            grad.addColorStop(1, `rgba(${outerRgb.r}, ${outerRgb.g}, ${outerRgb.b}, 0)`);
-
-            cx.fillStyle = grad;
-            cx.fillRect(0, 0, sz, sz);
-            spr.fog.push(c);
+        // 1. Fog / Volumetric Mist Clouds (from local vtt/img/weather/)
+        cc0LoadedImages.fog.forEach((img) => {
+            spr.fog.push(buildTintedSpriteFromImage(img, '#dce6f5', tintColor, effectiveStrength, 256));
         });
 
-        // 2. Snow Flakes (Soft glowing circles & faceted flakes)
-        [16, 28].forEach((sz) => {
-            const c = createOffscreen(sz, sz);
-            const cx = c.getContext('2d');
-            const half = sz / 2;
-            const sRgb = blendColorRgb('#ffffff', tintColor, effectiveStrength);
-
-            const grad = cx.createRadialGradient(half, half, 0, half, half, half);
-            grad.addColorStop(0, `rgba(${sRgb.r}, ${sRgb.g}, ${sRgb.b}, 1.0)`);
-            grad.addColorStop(0.45, `rgba(${sRgb.r}, ${sRgb.g}, ${sRgb.b}, 0.8)`);
-            grad.addColorStop(0.8, `rgba(${sRgb.r}, ${sRgb.g}, ${sRgb.b}, 0.25)`);
-            grad.addColorStop(1, `rgba(${sRgb.r}, ${sRgb.g}, ${sRgb.b}, 0)`);
-
-            cx.fillStyle = grad;
-            cx.beginPath();
-            cx.arc(half, half, half, 0, Math.PI * 2);
-            cx.fill();
-            spr.snow.push(c);
+        // 2. Snow Flakes (from local vtt/img/weather/)
+        cc0LoadedImages.snow.forEach((img) => {
+            spr.snow.push(buildTintedSpriteFromImage(img, '#ffffff', tintColor, effectiveStrength, 32));
         });
 
         // 3. Embers (Fiery glowing particles with incandescent cores)
@@ -250,27 +344,23 @@ export function initVttWeather(vtt) {
             spr.embers.push(c);
         });
 
-        // 4. Autumn Leaves (Autumn colors: Crimson, Amber, Russet)
+        // 4. Autumn Leaves (from local vtt/img/weather/)
         const leafColors = ['#c0392b', '#d35400', '#f39c12', '#a04000'];
-        leafColors.forEach((col) => {
-            const sz = 28;
-            const c = createOffscreen(sz, sz);
-            const cx = c.getContext('2d');
-            const lRgb = blendColorRgb(col, tintColor, effectiveStrength * 0.7);
+        if (cc0LoadedImages.leaves.length > 0) {
+            leafColors.forEach((col, idx) => {
+                const img = cc0LoadedImages.leaves[idx % cc0LoadedImages.leaves.length];
+                spr.leaves.push(buildTintedSpriteFromImage(img, col, tintColor, effectiveStrength * 0.7, 32));
+            });
+        }
 
-            cx.fillStyle = `rgb(${lRgb.r}, ${lRgb.g}, ${lRgb.b})`;
-            cx.beginPath();
-            cx.moveTo(14, 2);
-            cx.bezierCurveTo(24, 8, 25, 18, 14, 26);
-            cx.bezierCurveTo(3, 18, 4, 8, 14, 2);
-            cx.fill();
-            cx.strokeStyle = 'rgba(0, 0, 0, 0.25)';
-            cx.lineWidth = 1;
-            cx.beginPath();
-            cx.moveTo(14, 5);
-            cx.lineTo(14, 26);
-            cx.stroke();
-            spr.leaves.push(c);
+        // 4b. Swarm Sprites (from local vtt/img/weather/)
+        cc0LoadedImages.swarm.forEach((img) => {
+            spr.swarm.push(buildTintedSpriteFromImage(img, '#1b1921', tintColor, effectiveStrength, 32));
+        });
+
+        // 4c. Top-Down Cloud Shadow Sprite (from local vtt/img/weather/)
+        cc0LoadedImages.clouds.forEach((img) => {
+            spr.clouds.push(buildTintedSpriteFromImage(img, '#070b14', tintColor, effectiveStrength, 256));
         });
 
         // 5. Underwater Bubbles / Spores
@@ -522,7 +612,12 @@ export function initVttWeather(vtt) {
     // =========================================================================
     // Canvas Sizing (Matches 100% of Map Dimensions)
     // =========================================================================
-    function resize(customW, customH) {
+    function resize(customW, customH, cellWidth) {
+        let cellChanged = false;
+        if (typeof cellWidth === 'number' && cellWidth > 0 && Math.abs(gridCellWidth - cellWidth) >= 0.5) {
+            gridCellWidth = cellWidth;
+            cellChanged = true;
+        }
         let newW = customW;
         let newH = customH;
 
@@ -540,13 +635,16 @@ export function initVttWeather(vtt) {
         newW = Math.max(100, Math.floor(newW));
         newH = Math.max(100, Math.floor(newH));
 
-        if (canvas.width !== newW || canvas.height !== newH) {
+        const sizeChanged = canvas.width !== newW || canvas.height !== newH;
+        if (sizeChanged) {
             canvas.width = newW;
             canvas.height = newH;
             canvas.style.width = `${newW}px`;
             canvas.style.height = `${newH}px`;
             width = newW;
             height = newH;
+        }
+        if (sizeChanged || cellChanged) {
             reseedPool();
         }
 
@@ -556,12 +654,19 @@ export function initVttWeather(vtt) {
         }
     }
 
+    function setCellWidth(cellWidth) {
+        if (typeof cellWidth !== 'number' || cellWidth <= 0) return;
+        if (Math.abs(gridCellWidth - cellWidth) < 0.5) return;
+        gridCellWidth = cellWidth;
+        reseedPool();
+    }
+
     // =========================================================================
     // Ground Splash Spawning
     // =========================================================================
     function spawnSplash(x, y, zoomScale = 1.0, color = '#c8e1ff', isHail = false) {
         if (currentQuality === 'low' && Math.random() < 0.6) return;
-        const scale = Math.max(0.5, Math.min(3.0, zoomScale));
+        const scale = Math.max(0.25, Math.min(6.0, zoomScale));
         for (let i = 0; i < MAX_SPLASHES; i++) {
             if (!splashes[i].active) {
                 splashes[i].active = true;
@@ -591,8 +696,9 @@ export function initVttWeather(vtt) {
 
         const preset = layer.preset;
         const rad = ((layer.direction !== undefined ? layer.direction : 65) * Math.PI) / 180;
-        const speedMultiplier = Math.max(0.2, layer.speed || 1.0);
-        const zoomScale = Math.max(0.5, Math.min(3.0, layer.zoom || 1.0));
+        const gScale = getGridScale();
+        const speedMultiplier = Math.max(0.1, (layer.speed || 1.0) * gScale);
+        const zoomScale = Math.max(0.25, Math.min(6.0, (layer.zoom || 1.0) * gScale));
         const intensityMultiplier = Math.max(0.1, Math.min(1.0, layer.intensity || 0.7));
 
         if (isInitial) {
@@ -602,7 +708,16 @@ export function initVttWeather(vtt) {
             if (preset === 'underwater' || preset === 'embers' || preset === 'arcane') {
                 p.x = Math.random() * width;
                 p.y = height + 10 + Math.random() * 20;
-            } else if (preset === 'fireflies' || preset === 'spores') {
+            } else if (
+                preset === 'fireflies' ||
+                preset === 'spores' ||
+                preset === 'td_rain' ||
+                preset === 'td_storm' ||
+                preset === 'td_hail' ||
+                preset === 'td_embers' ||
+                preset === 'td_canopy' ||
+                preset === 'td_caustics'
+            ) {
                 p.x = Math.random() * width;
                 p.y = Math.random() * height;
             } else {
@@ -618,7 +733,8 @@ export function initVttWeather(vtt) {
                 const totalFlux = fluxH + fluxV || 1.0;
                 const pHorizontal = fluxH / totalFlux;
 
-                const margin = 40 + Math.random() * 50;
+                const isLargeDrift = preset === 'td_clouds' || preset === 'fog' || preset === 'td_mist';
+                const margin = isLargeDrift ? 220 * zoomScale : 40 + Math.random() * 50;
 
                 if (Math.random() < pHorizontal) {
                     // Ingress through horizontal boundary (Top if sinA >= 0, Bottom if sinA < 0)
@@ -832,6 +948,131 @@ export function initVttWeather(vtt) {
                 p.spriteIdx = sprColl.void.length > 0 ? Math.floor(Math.random() * sprColl.void.length) : 0;
                 break;
             }
+            case 'td_rain':
+            case 'td_storm': {
+                const isStorm = preset === 'td_storm';
+                const spd = (isStorm ? 360 + Math.random() * 180 : 240 + Math.random() * 120) * speedMultiplier;
+                p.vx = Math.cos(rad) * spd;
+                p.vy = Math.sin(rad) * spd;
+                p.size = (isStorm ? 1.4 + Math.random() * 0.8 : 1.1 + Math.random() * 0.6) * zoomScale;
+                p.length = (isStorm ? 14 + Math.random() * 10 : 9 + Math.random() * 8) * zoomScale;
+                p.maxAlpha = (isStorm ? 0.5 + Math.random() * 0.35 : 0.38 + Math.random() * 0.3) * intensityMultiplier;
+                p.alpha = p.maxAlpha;
+                p.maxLife = 0.22 + Math.random() * 0.3;
+                p.life = isInitial ? Math.random() * p.maxLife : 0;
+                break;
+            }
+            case 'td_hail': {
+                const spd = (260 + Math.random() * 140) * speedMultiplier;
+                p.vx = Math.cos(rad) * spd;
+                p.vy = Math.sin(rad) * spd;
+                p.size = (5 + Math.random() * 5) * zoomScale;
+                p.maxAlpha = (0.7 + Math.random() * 0.3) * intensityMultiplier;
+                p.alpha = p.maxAlpha;
+                p.maxLife = 0.2 + Math.random() * 0.25;
+                p.life = isInitial ? Math.random() * p.maxLife : 0;
+                p.spriteIdx = sprColl.hail.length > 0 ? Math.floor(Math.random() * sprColl.hail.length) : 0;
+                break;
+            }
+            case 'td_snow': {
+                const spd = (45 + Math.random() * 55) * speedMultiplier;
+                p.vx = Math.cos(rad) * spd;
+                p.vy = Math.sin(rad) * spd;
+                p.size = (9 + Math.random() * 10) * zoomScale;
+                p.maxAlpha = (0.5 + Math.random() * 0.4) * intensityMultiplier;
+                p.maxLife = 3.2 + Math.random() * 3.0;
+                p.life = isInitial ? Math.random() * p.maxLife : 0;
+                p.alpha = p.maxAlpha;
+                p.spriteIdx = sprColl.snow.length > 0 ? Math.floor(Math.random() * sprColl.snow.length) : 0;
+                break;
+            }
+            case 'td_leaves': {
+                const spd = (80 + Math.random() * 90) * speedMultiplier;
+                p.vx = Math.cos(rad) * spd;
+                p.vy = Math.sin(rad) * spd;
+                p.size = (16 + Math.random() * 14) * zoomScale;
+                p.maxAlpha = (0.6 + Math.random() * 0.35) * intensityMultiplier;
+                p.maxLife = 3.0 + Math.random() * 3.0;
+                p.life = isInitial ? Math.random() * p.maxLife : 0;
+                p.alpha = p.maxAlpha;
+                p.rot = Math.random() * Math.PI * 2;
+                p.vRot = (Math.random() - 0.5) * 2.2;
+                p.spriteIdx = sprColl.leaves.length > 0 ? Math.floor(Math.random() * sprColl.leaves.length) : 0;
+                break;
+            }
+            case 'td_embers': {
+                const spd = (35 + Math.random() * 45) * speedMultiplier;
+                p.vx = Math.cos(rad) * spd + (Math.random() - 0.5) * 18 * speedMultiplier;
+                p.vy = Math.sin(rad) * spd + (Math.random() - 0.5) * 18 * speedMultiplier;
+                p.size = (10 + Math.random() * 14) * zoomScale;
+                p.maxAlpha = (0.6 + Math.random() * 0.4) * intensityMultiplier;
+                p.maxLife = 2.4 + Math.random() * 2.6;
+                p.life = isInitial ? Math.random() * p.maxLife : 0;
+                p.alpha = 0;
+                p.spriteIdx = sprColl.embers.length > 0 ? Math.floor(Math.random() * sprColl.embers.length) : 0;
+                break;
+            }
+            case 'td_clouds': {
+                const spd = (24 + Math.random() * 26) * speedMultiplier;
+                p.vx = Math.cos(rad) * spd;
+                p.vy = Math.sin(rad) * spd;
+                p.size = (260 + Math.random() * 260) * zoomScale;
+                p.maxAlpha = (0.18 + Math.random() * 0.16) * intensityMultiplier;
+                p.life = isInitial ? 10 : 0;
+                p.alpha = p.maxAlpha;
+                p.rot = rad + (Math.random() - 0.5) * 0.4;
+                p.maxLife = 9999;
+                break;
+            }
+            case 'td_canopy': {
+                const spd = (6 + Math.random() * 8) * speedMultiplier;
+                p.vx = Math.cos(rad) * spd;
+                p.vy = Math.sin(rad) * spd;
+                p.size = (70 + Math.random() * 90) * zoomScale;
+                p.maxAlpha = (0.14 + Math.random() * 0.14) * intensityMultiplier;
+                p.maxLife = 6 + Math.random() * 6;
+                p.life = isInitial ? Math.random() * p.maxLife : 0;
+                p.alpha = p.maxAlpha;
+                p.spriteIdx = sprColl.sunlight.length > 0 ? Math.floor(Math.random() * sprColl.sunlight.length) : 0;
+                break;
+            }
+            case 'td_caustics': {
+                const spd = (18 + Math.random() * 22) * speedMultiplier;
+                p.vx = Math.cos(rad) * spd;
+                p.vy = Math.sin(rad) * spd;
+                p.size = (65 + Math.random() * 75) * zoomScale;
+                p.maxAlpha = (0.12 + Math.random() * 0.14) * intensityMultiplier;
+                p.maxLife = 5 + Math.random() * 5;
+                p.life = isInitial ? Math.random() * p.maxLife : 0;
+                p.alpha = p.maxAlpha;
+                p.rot = Math.random() * Math.PI * 2;
+                p.vRot = (Math.random() - 0.5) * 0.25;
+                break;
+            }
+            case 'td_mist': {
+                const spd = (26 + Math.random() * 28) * speedMultiplier;
+                p.vx = Math.cos(rad) * spd;
+                p.vy = Math.sin(rad) * spd;
+                p.size = (180 + Math.random() * 180) * zoomScale;
+                p.maxAlpha = (0.22 + Math.random() * 0.18) * intensityMultiplier;
+                p.alpha = p.maxAlpha;
+                p.rot = Math.random() * Math.PI * 2;
+                p.vRot = (Math.random() - 0.5) * 0.15;
+                p.maxLife = 9999;
+                p.spriteIdx = sprColl.fog.length > 0 ? Math.floor(Math.random() * sprColl.fog.length) : 0;
+                break;
+            }
+            case 'td_swarm': {
+                const spd = (95 + Math.random() * 85) * speedMultiplier;
+                p.vx = Math.cos(rad) * spd;
+                p.vy = Math.sin(rad) * spd;
+                p.size = (4 + Math.random() * 4.5) * zoomScale;
+                p.maxAlpha = (0.65 + Math.random() * 0.3) * intensityMultiplier;
+                p.alpha = p.maxAlpha;
+                p.rot = rad;
+                p.maxLife = 9999;
+                break;
+            }
             default:
                 p.active = false;
                 break;
@@ -850,13 +1091,18 @@ export function initVttWeather(vtt) {
         }
 
         let currentIdx = 0;
+        const areaScale = getAreaScale();
+        const perLayerCap = Math.floor(MAX_POOL / numLayers);
         for (let k = 0; k < numLayers; k++) {
             const layer = activeConfig.effects[k];
             const budget = PARTICLE_BUDGETS[layer.preset] || { high: 100, low: 40 };
             const base = currentQuality === 'low' ? budget.low : budget.high;
             const intensity = Math.max(0.1, Math.min(1.0, layer.intensity || 0.7));
             const multiScale = numLayers === 1 ? 1.0 : numLayers === 2 ? 0.75 : 0.6;
-            const layerBudget = Math.max(5, Math.round(base * intensity * multiScale));
+            const layerBudget = Math.min(
+                perLayerCap,
+                Math.max(5, Math.round(base * intensity * multiScale * areaScale))
+            );
 
             for (let i = 0; i < layerBudget && currentIdx < MAX_POOL; i++, currentIdx++) {
                 const p = particles[currentIdx];
@@ -887,6 +1133,7 @@ export function initVttWeather(vtt) {
         if (!lastTime) lastTime = timestamp;
         const dt = Math.min((timestamp - lastTime) / 1000, 0.1);
         lastTime = timestamp;
+        simTime += dt;
 
         if (currentQuality === 'off' || activeConfig.effects.length === 0 || width <= 0 || height <= 0) {
             ctx.clearRect(0, 0, width, height);
@@ -915,22 +1162,27 @@ export function initVttWeather(vtt) {
 
             switch (layer.preset) {
                 case 'rain':
+                case 'td_rain':
                     washColor = '#24354a';
                     washAlpha = 0.12 * intensity;
                     break;
                 case 'storm':
+                case 'td_storm':
                     washColor = '#0f1726';
                     washAlpha = 0.22 * intensity;
                     break;
                 case 'snow':
+                case 'td_snow':
                     washColor = '#cce3f5';
                     washAlpha = 0.08 * intensity;
                     break;
                 case 'hail':
+                case 'td_hail':
                     washColor = '#7a96b8';
                     washAlpha = 0.14 * intensity;
                     break;
                 case 'fog':
+                case 'td_mist':
                     washColor = '#cbd7e6';
                     washAlpha = 0.18 * intensity;
                     break;
@@ -939,10 +1191,12 @@ export function initVttWeather(vtt) {
                     washAlpha = 0.18 * intensity;
                     break;
                 case 'sunlight':
+                case 'td_canopy':
                     washColor = '#f5c862';
                     washAlpha = 0.14 * intensity;
                     break;
                 case 'leaves':
+                case 'td_leaves':
                     washColor = '#a65e28';
                     washAlpha = 0.08 * intensity;
                     break;
@@ -955,10 +1209,12 @@ export function initVttWeather(vtt) {
                     washAlpha = 0.16 * intensity;
                     break;
                 case 'underwater':
+                case 'td_caustics':
                     washColor = '#0d4775';
                     washAlpha = 0.2 * intensity;
                     break;
                 case 'embers':
+                case 'td_embers':
                     washColor = '#5e1d0c';
                     washAlpha = 0.14 * intensity;
                     break;
@@ -1014,7 +1270,7 @@ export function initVttWeather(vtt) {
         let hasStorm = false;
         for (let k = 0; k < activeConfig.effects.length; k++) {
             const layer = activeConfig.effects[k];
-            if (layer.preset === 'storm') hasStorm = true;
+            if (layer.preset === 'storm' || layer.preset === 'td_storm') hasStorm = true;
             renderLayer(dt, k, layer);
         }
 
@@ -1086,6 +1342,39 @@ export function initVttWeather(vtt) {
             case 'void':
                 renderVoid(dt, layerIdx, layer);
                 break;
+            case 'td_rain':
+                renderTopDownRainStorm(dt, layerIdx, layer, false);
+                break;
+            case 'td_storm':
+                renderTopDownRainStorm(dt, layerIdx, layer, true);
+                break;
+            case 'td_hail':
+                renderTopDownHail(dt, layerIdx, layer);
+                break;
+            case 'td_snow':
+                renderTopDownDepthParticles(dt, layerIdx, layer, 'snow', false);
+                break;
+            case 'td_leaves':
+                renderTopDownDepthParticles(dt, layerIdx, layer, 'leaves', false);
+                break;
+            case 'td_embers':
+                renderTopDownDepthParticles(dt, layerIdx, layer, 'embers', true);
+                break;
+            case 'td_clouds':
+                renderTopDownClouds(dt, layerIdx, layer);
+                break;
+            case 'td_canopy':
+                renderTopDownCanopy(dt, layerIdx, layer);
+                break;
+            case 'td_caustics':
+                renderTopDownCaustics(dt, layerIdx, layer);
+                break;
+            case 'td_mist':
+                renderFog(dt, layerIdx, layer);
+                break;
+            case 'td_swarm':
+                renderTopDownSwarm(dt, layerIdx, layer);
+                break;
         }
     }
 
@@ -1096,7 +1385,7 @@ export function initVttWeather(vtt) {
         ctx.lineCap = 'round';
         ctx.beginPath();
 
-        const zoomScale = Math.max(0.5, Math.min(3.0, layer.zoom || 1.0));
+        const zoomScale = Math.max(0.25, Math.min(6.0, (layer.zoom || 1.0) * getGridScale()));
 
         for (let i = 0; i < MAX_POOL; i++) {
             const p = particles[i];
@@ -1105,8 +1394,7 @@ export function initVttWeather(vtt) {
             p.x += p.vx * dt;
             p.y += p.vy * dt;
 
-            const tailX = p.x - (p.vx / 500) * p.length;
-            const tailY = p.y - (p.vy / 500) * p.length;
+            const { tailX, tailY } = computeRainTail(p.x, p.y, p.vx, p.vy, p.length);
 
             ctx.lineWidth = p.size;
             ctx.moveTo(tailX, tailY);
@@ -1163,10 +1451,12 @@ export function initVttWeather(vtt) {
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
             p.phase += dt * 2.2;
-            const sway = Math.sin(p.phase) * 22;
+            const gScale = getGridScale();
+            const sway = Math.sin(p.phase) * 22 * gScale;
+            const flow = sampleFlow(p.x, p.y, 0.0022, 28);
 
-            p.x += (p.vx + sway) * dt;
-            p.y += p.vy * dt;
+            p.x += (p.vx + sway + flow.fx) * dt;
+            p.y += (p.vy + flow.fy * 0.4) * dt;
 
             const spr = sprColl.snow[p.spriteIdx] || sprColl.snow[0];
             if (spr) {
@@ -1189,8 +1479,9 @@ export function initVttWeather(vtt) {
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
             p.life += dt;
-            p.x += p.vx * dt;
-            p.y += p.vy * dt;
+            const flow = sampleFlow(p.x, p.y, 0.0012, 24);
+            p.x += (p.vx + flow.fx) * dt;
+            p.y += (p.vy + flow.fy) * dt;
             p.rot += p.vRot * dt;
 
             const halfLife = p.maxLife / 2;
@@ -1232,8 +1523,10 @@ export function initVttWeather(vtt) {
 
             p.life += dt;
             p.phase += dt * 3.5;
-            p.x += (p.vx + Math.sin(p.phase) * 18) * dt;
-            p.y += p.vy * dt;
+            const gScale = getGridScale();
+            const flow = sampleFlow(p.x, p.y, 0.003, 38);
+            p.x += (p.vx + Math.sin(p.phase) * 18 * gScale + flow.fx) * dt;
+            p.y += (p.vy + flow.fy * 0.6) * dt;
 
             const progress = p.life / p.maxLife;
             const flicker = 0.85 + Math.sin(p.phase * 2) * 0.15;
@@ -1260,9 +1553,11 @@ export function initVttWeather(vtt) {
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
             p.phase += dt * 2.8;
-            const flutter = Math.sin(p.phase) * 45;
-            p.x += (p.vx + flutter) * dt;
-            p.y += p.vy * dt;
+            const gScale = getGridScale();
+            const flutter = Math.sin(p.phase) * 45 * gScale;
+            const flow = sampleFlow(p.x, p.y, 0.002, 46);
+            p.x += (p.vx + flutter + flow.fx) * dt;
+            p.y += (p.vy + flow.fy * 0.5) * dt;
             p.rot += (p.vRot + Math.cos(p.phase) * 1.5) * dt;
 
             const spr = sprColl.leaves[p.spriteIdx] || sprColl.leaves[0];
@@ -1340,7 +1635,7 @@ export function initVttWeather(vtt) {
     // --- Hail Renderer ---
     function renderHail(dt, layerIdx, layer) {
         const sprColl = spritesByLayer[layerIdx] || spritesByLayer[0];
-        const zoomScale = Math.max(0.5, Math.min(3.0, layer.zoom || 1.0));
+        const zoomScale = Math.max(0.25, Math.min(6.0, (layer.zoom || 1.0) * getGridScale()));
         const baseColor = layer.colorStrength > 0.05 ? layer.color : '#e2f4ff';
 
         for (let i = 0; i < MAX_POOL; i++) {
@@ -1637,7 +1932,7 @@ export function initVttWeather(vtt) {
         const sprColl = spritesByLayer[layerIdx] || spritesByLayer[0];
         const intensity = Math.max(0.1, Math.min(1.0, layer.intensity || 0.7));
         const speedMultiplier = Math.max(0.2, layer.speed || 1.0);
-        const zoomScale = Math.max(0.5, Math.min(3.0, layer.zoom || 1.0));
+        const zoomScale = Math.max(0.25, Math.min(6.0, (layer.zoom || 1.0) * getGridScale()));
         const rad = ((layer.direction !== undefined ? layer.direction : 65) * Math.PI) / 180;
 
         voidAnimTimer += dt * speedMultiplier;
@@ -1728,8 +2023,9 @@ export function initVttWeather(vtt) {
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
             p.life += dt;
-            p.x += p.vx * dt;
-            p.y += p.vy * dt;
+            const flow = sampleFlow(p.x, p.y, 0.0012, 24);
+            p.x += (p.vx + flow.fx) * dt;
+            p.y += (p.vy + flow.fy) * dt;
             p.rot += p.vRot * dt;
 
             const halfLife = p.maxLife / 2;
@@ -1763,6 +2059,256 @@ export function initVttWeather(vtt) {
             }
         }
         ctx.globalAlpha = 1.0;
+    }
+
+    // =========================================================================
+    // Top-Down Battlemap Renderers
+    // =========================================================================
+    function renderTopDownRainStorm(dt, layerIdx, layer, isStorm) {
+        ctx.save();
+        const baseColor = layer.colorStrength > 0.05 ? layer.color : isStorm ? '#d7ebff' : '#c8e1ff';
+        const zoomScale = Math.max(0.25, Math.min(6.0, (layer.zoom || 1.0) * getGridScale()));
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+
+        for (let i = 0; i < MAX_POOL; i++) {
+            const p = particles[i];
+            if (!p.active || p.layerIdx !== layerIdx) continue;
+
+            p.life += dt;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+
+            const progress = Math.min(1, p.life / p.maxLife);
+            const tailScale = 1 - progress * 0.45;
+            const { tailX, tailY } = computeRainTail(p.x, p.y, p.vx, p.vy, p.length * tailScale);
+
+            ctx.lineWidth = p.size;
+            ctx.moveTo(tailX, tailY);
+            ctx.lineTo(p.x, p.y);
+
+            if (p.life >= p.maxLife || p.x < -60 || p.x > width + 60 || p.y < -60 || p.y > height + 60) {
+                if (p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height && Math.random() < (isStorm ? 0.5 : 0.38)) {
+                    spawnSplash(p.x, p.y, zoomScale * 0.85, baseColor, false);
+                }
+                initParticle(p, false);
+            }
+        }
+        ctx.strokeStyle = hexToRgba(baseColor, isStorm ? 0.72 : 0.6);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    function renderTopDownHail(dt, layerIdx, layer) {
+        const sprColl = spritesByLayer[layerIdx] || spritesByLayer[0];
+        const baseColor = layer.colorStrength > 0.05 ? layer.color : '#eaf6ff';
+        const zoomScale = Math.max(0.25, Math.min(6.0, (layer.zoom || 1.0) * getGridScale()));
+
+        for (let i = 0; i < MAX_POOL; i++) {
+            const p = particles[i];
+            if (!p.active || p.layerIdx !== layerIdx) continue;
+
+            p.life += dt;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+
+            const progress = Math.min(1, p.life / p.maxLife);
+            const scale = 1.2 - progress * 0.55;
+            const drawSize = p.size * scale;
+
+            ctx.globalAlpha = p.alpha;
+            if (sprColl.hail && sprColl.hail.length > 0) {
+                const img = sprColl.hail[p.spriteIdx % sprColl.hail.length];
+                ctx.drawImage(img, p.x - drawSize / 2, p.y - drawSize / 2, drawSize, drawSize);
+            } else {
+                ctx.fillStyle = baseColor;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, drawSize / 2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            if (p.life >= p.maxLife || p.x < -60 || p.x > width + 60 || p.y < -60 || p.y > height + 60) {
+                if (p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height && Math.random() < 0.55) {
+                    spawnSplash(p.x, p.y, zoomScale * 0.85, baseColor, true);
+                }
+                initParticle(p, false);
+            }
+        }
+        ctx.globalAlpha = 1.0;
+    }
+
+    function renderTopDownDepthParticles(dt, layerIdx, layer, sprKey, rising) {
+        const sprColl = spritesByLayer[layerIdx] || spritesByLayer[0];
+        const sprites = sprColl[sprKey] || [];
+        const hasRot = sprKey === 'leaves';
+
+        for (let i = 0; i < MAX_POOL; i++) {
+            const p = particles[i];
+            if (!p.active || p.layerIdx !== layerIdx) continue;
+
+            p.life += dt;
+            p.phase += dt * (rising ? 2.6 : 1.5);
+            const gScale = getGridScale();
+            const flow = sampleFlow(p.x, p.y, 0.0024, rising ? 36 : 42);
+            p.x += (p.vx + flow.fx) * dt + Math.sin(p.phase) * dt * 16 * gScale;
+            p.y += (p.vy + flow.fy) * dt + Math.cos(p.phase * 0.8) * dt * 12 * gScale;
+            if (hasRot) p.rot += p.vRot * dt;
+
+            const t = Math.min(1, p.life / p.maxLife);
+            // Rising embers grow closer to camera; falling snow/leaves shrink toward ground
+            const depthScale = rising ? 0.5 + t * 0.95 : 1.3 - t * 0.7;
+            const fade = t < 0.15 ? t / 0.15 : t > 0.78 ? Math.max(0, (1 - t) / 0.22) : 1;
+            const drawSize = p.size * depthScale;
+
+            ctx.globalAlpha = p.maxAlpha * fade;
+            if (sprites.length > 0) {
+                const img = sprites[p.spriteIdx % sprites.length];
+                if (hasRot) {
+                    ctx.save();
+                    ctx.translate(p.x, p.y);
+                    ctx.rotate(p.rot);
+                    ctx.drawImage(img, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+                    ctx.restore();
+                } else {
+                    ctx.drawImage(img, p.x - drawSize / 2, p.y - drawSize / 2, drawSize, drawSize);
+                }
+            }
+
+            if (p.life >= p.maxLife || p.x < -120 || p.x > width + 120 || p.y < -120 || p.y > height + 120) {
+                initParticle(p, false);
+            }
+        }
+        ctx.globalAlpha = 1.0;
+    }
+
+    function renderTopDownClouds(dt, layerIdx, _layer) {
+        const sprColl = spritesByLayer[layerIdx] || spritesByLayer[0];
+        const cloudSpr = sprColl.clouds && sprColl.clouds[0];
+        if (!cloudSpr) return;
+        ctx.save();
+        for (let i = 0; i < MAX_POOL; i++) {
+            const p = particles[i];
+            if (!p.active || p.layerIdx !== layerIdx) continue;
+
+            p.life += dt;
+            const flow = sampleFlow(p.x, p.y, 0.0008, 14);
+            p.x += (p.vx + flow.fx) * dt;
+            p.y += (p.vy + flow.fy) * dt;
+
+            const w = p.size * 1.4;
+            const h = p.size * 0.9;
+            const fadeIn = Math.min(1, p.life / 0.8);
+            ctx.save();
+            ctx.globalAlpha = p.maxAlpha * fadeIn;
+            ctx.translate(p.x, p.y);
+            ctx.rotate(p.rot);
+            ctx.drawImage(cloudSpr, -w / 2, -h / 2, w, h);
+            ctx.restore();
+
+            const margin = p.size * 0.9;
+            if (p.x < -margin || p.x > width + margin || p.y < -margin || p.y > height + margin) {
+                initParticle(p, false);
+            }
+        }
+        ctx.restore();
+    }
+
+    function renderTopDownCanopy(dt, layerIdx, layer) {
+        const sprColl = spritesByLayer[layerIdx] || spritesByLayer[0];
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        for (let i = 0; i < MAX_POOL; i++) {
+            const p = particles[i];
+            if (!p.active || p.layerIdx !== layerIdx) continue;
+
+            p.life += dt;
+            p.phase += dt * 0.9;
+            const gScale = getGridScale();
+            const flow = sampleFlow(p.x, p.y, 0.002, 16);
+            p.x += (p.vx + flow.fx) * dt + Math.sin(p.phase) * dt * 8 * gScale;
+            p.y += (p.vy + flow.fy) * dt + Math.cos(p.phase * 0.7) * dt * 6 * gScale;
+
+            const t = Math.min(1, p.life / p.maxLife);
+            const pulse = t < 0.25 ? t / 0.25 : t > 0.7 ? Math.max(0, (1 - t) / 0.3) : 1;
+            ctx.globalAlpha = p.maxAlpha * pulse;
+
+            if (sprColl.sunlight && sprColl.sunlight.length > 0) {
+                const img = sprColl.sunlight[p.spriteIdx % sprColl.sunlight.length];
+                ctx.drawImage(img, p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+            }
+            if (p.life >= p.maxLife) {
+                initParticle(p, false);
+            }
+        }
+        ctx.restore();
+    }
+
+    function renderTopDownCaustics(dt, layerIdx, layer) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        const baseColor = layer.colorStrength > 0.05 ? layer.color : '#8ae6ff';
+        for (let i = 0; i < MAX_POOL; i++) {
+            const p = particles[i];
+            if (!p.active || p.layerIdx !== layerIdx) continue;
+
+            p.life += dt;
+            p.phase += dt * 1.4;
+            p.rot += p.vRot * dt;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+
+            const t = Math.min(1, p.life / p.maxLife);
+            const fade = t < 0.2 ? t / 0.2 : t > 0.75 ? Math.max(0, (1 - t) / 0.25) : 1;
+            const r = p.size * 0.5 * (0.85 + 0.2 * Math.sin(p.phase));
+
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.rotate(p.rot);
+            ctx.strokeStyle = hexToRgba(baseColor, p.maxAlpha * fade);
+            ctx.lineWidth = Math.max(1.5, p.size * 0.06);
+            ctx.beginPath();
+            ctx.ellipse(0, 0, r, r * 0.62, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+
+            if (p.life >= p.maxLife || p.x < -120 || p.x > width + 120 || p.y < -120 || p.y > height + 120) {
+                initParticle(p, false);
+            }
+        }
+        ctx.restore();
+    }
+
+    function renderTopDownSwarm(dt, layerIdx, _layer) {
+        const sprColl = spritesByLayer[layerIdx] || spritesByLayer[0];
+        if (!sprColl.swarm || sprColl.swarm.length === 0) return;
+        ctx.save();
+        for (let i = 0; i < MAX_POOL; i++) {
+            const p = particles[i];
+            if (!p.active || p.layerIdx !== layerIdx) continue;
+
+            p.phase += dt * 9.0;
+            const gScale = getGridScale();
+            const flow = sampleFlow(p.x, p.y, 0.0032, 65);
+            const perpX = -Math.sin(p.rot);
+            const perpY = Math.cos(p.rot);
+            const jitter = Math.sin(p.phase) * 45 * gScale * dt;
+            p.x += (p.vx + flow.fx) * dt + perpX * jitter;
+            p.y += (p.vy + flow.fy) * dt + perpY * jitter;
+
+            const img = sprColl.swarm[p.spriteIdx % sprColl.swarm.length];
+            const drawSz = p.size * 2.2;
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.rotate(p.rot + Math.PI / 2);
+            ctx.globalAlpha = p.maxAlpha;
+            ctx.drawImage(img, -drawSz / 2, -drawSz / 2, drawSz, drawSz);
+            ctx.restore();
+
+            if (p.x < -80 || p.x > width + 80 || p.y < -80 || p.y > height + 80) {
+                initParticle(p, false);
+            }
+        }
+        ctx.restore();
     }
 
     // =========================================================================
@@ -1912,6 +2458,7 @@ export function initVttWeather(vtt) {
         setQuality,
         getQuality,
         resize,
+        setCellWidth,
         pause,
         resume,
         isPaused: () => isPaused,

@@ -17,13 +17,21 @@ function setFilteredCache(key, val) {
 }
 import {
     DATA_DIR,
+    ASSETS_DIR,
     VTT_DATA_DIR,
     extractSubdomain,
     getDisabledSourcesSet,
+    loadSourcesConfig,
     loadCustomEntities,
     extractEntityArray,
     onDatabaseDirectoryChanged
 } from '../state.js';
+import { normalizeMonsterList } from '../../vtt/js/shared/fiveetools-normalizer.js';
+import {
+    extractHandoutsFromAdventure,
+    extractMapCatalogFromAdventure,
+    normalizeAdventureDataPayload
+} from '../../vtt/js/shared/adventure-extractor.js';
 
 export const compendiumRouter = express.Router();
 
@@ -765,10 +773,60 @@ function getHandoutPartition(source) {
     return null;
 }
 
+function loadCustomAdventureSources() {
+    const advDir = path.join(DATA_DIR, 'sources', 'adventures');
+    if (!fs.existsSync(advDir)) return [];
+    const cfg = loadSourcesConfig() || {};
+    const metaList = Array.isArray(cfg.customSources) ? cfg.customSources : [];
+    const out = [];
+    for (const file of fs.readdirSync(advDir)) {
+        if (!file.endsWith('.json')) continue;
+        try {
+            const raw = JSON.parse(fs.readFileSync(path.join(advDir, file), 'utf8'));
+            const meta = metaList.find((m) => m.category === 'adventures' && m.fileName === file) || {};
+            const code = String(
+                meta.id || meta.code || raw?.adventure?.[0]?.id || file.replace(/\.json$/i, '')
+            ).toUpperCase();
+            out.push({
+                code,
+                fileName: file,
+                name: meta.name || raw?.adventure?.[0]?.name || code,
+                author: meta.author || '',
+                imageBaseUrl: meta.imageBaseUrl || '',
+                data: raw
+            });
+        } catch (_) {}
+    }
+    return out;
+}
+
+function resolveRemoteAdventureImg(relPath, imageBaseUrl) {
+    if (!relPath || !imageBaseUrl) return relPath;
+    if (/^(https?:|data:|blob:)/i.test(relPath)) return relPath;
+    const base = String(imageBaseUrl).trim().replace(/\/+$/, '');
+    const cleanRel = String(relPath).replace(/^\/+/, '');
+    if (base.toLowerCase().endsWith('/img') && cleanRel.toLowerCase().startsWith('img/')) {
+        return `${base}/${cleanRel.slice(4)}`;
+    }
+    return `${base}/${cleanRel}`;
+}
+
 compendiumRouter.get(
     ['/api/handouts/catalog', '/data/handouts-catalog.json', '/vtt/data/handouts-catalog.json'],
     (req, res) => {
-        const catalog = getRawHandoutsCatalog();
+        const catalog = [...getRawHandoutsCatalog()];
+        const existingIds = new Set(catalog.map((c) => String(c.id || c.source || '').toUpperCase()));
+        for (const adv of loadCustomAdventureSources()) {
+            if (existingIds.has(adv.code)) continue;
+            const { catalogEntry } = extractHandoutsFromAdventure(adv.data, adv.code, {
+                name: adv.name,
+                author: adv.author
+            });
+            if (catalogEntry && catalogEntry.handoutCount > 0) {
+                catalog.push(catalogEntry);
+                existingIds.add(adv.code);
+            }
+        }
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         res.setHeader('Cache-Control', 'public, max-age=3600');
         res.json(catalog);
@@ -781,12 +839,84 @@ compendiumRouter.get('/api/handouts/:source', (req, res) => {
         return res.status(400).json({ error: 'Invalid source parameter' });
     }
     const partition = getHandoutPartition(source);
-    if (!partition) {
-        return res.status(404).json({ error: `Handout source partition '${source}' not found` });
+    if (partition) {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        return res.json(partition);
+    }
+    const srcLower = source.toLowerCase();
+    const adv = loadCustomAdventureSources().find((a) => a.code.toLowerCase() === srcLower);
+    if (adv) {
+        const { handouts } = extractHandoutsFromAdventure(adv.data, adv.code, {
+            name: adv.name,
+            author: adv.author
+        });
+        if (adv.imageBaseUrl) {
+            for (const h of handouts) {
+                if (h.url && !/^(https?:|data:|blob:)/i.test(h.url)) {
+                    const localAsset = path.join(ASSETS_DIR, h.url.replace(/^\/+/, ''));
+                    if (!fs.existsSync(localAsset)) {
+                        h.url = resolveRemoteAdventureImg(h.url, adv.imageBaseUrl);
+                    }
+                }
+            }
+        }
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        return res.json(handouts);
+    }
+    return res.status(404).json({ error: `Handout source partition '${source}' not found` });
+});
+
+compendiumRouter.get(['/data/generated/gendata-maps.json', '/vtt/data/generated/gendata-maps.json'], (req, res) => {
+    let baseMaps = {};
+    const builtPath = path.join(VTT_DATA_DIR, 'generated', 'gendata-maps.json');
+    if (fs.existsSync(builtPath)) {
+        try {
+            baseMaps = JSON.parse(fs.readFileSync(builtPath, 'utf8'));
+        } catch (_) {}
+    }
+    for (const adv of loadCustomAdventureSources()) {
+        const entry = extractMapCatalogFromAdventure(adv.data, adv.code, {
+            name: adv.name,
+            author: adv.author,
+            imageBaseUrl: adv.imageBaseUrl
+        });
+        if (entry && entry.id) {
+            baseMaps[entry.id] = entry;
+        }
+    }
+    if (Object.keys(baseMaps).length === 0) {
+        return res.status(404).json({ error: 'No map catalog available' });
     }
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    res.json(partition);
+    return res.json(baseMaps);
+});
+
+compendiumRouter.get(
+    ['/data/adventure/adventure-:source.json', '/vtt/data/adventure/adventure-:source.json'],
+    (req, res, next) => {
+        const srcLower = String(req.params.source || '').toLowerCase();
+        if (!isValidCompendiumParam(srcLower)) return next();
+        const builtPath = path.join(VTT_DATA_DIR, 'adventure', `adventure-${srcLower}.json`);
+        if (fs.existsSync(builtPath)) return next();
+        const adv = loadCustomAdventureSources().find((a) => a.code.toLowerCase() === srcLower);
+        if (!adv) return next();
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        return res.json(normalizeAdventureDataPayload(adv.data));
+    }
+);
+
+compendiumRouter.get(['/img/adventure/*', '/vtt/img/adventure/*'], (req, res, next) => {
+    const rel = String(req.params[0] || '')
+        .replace(/\\/g, '/')
+        .replace(/^\/+/, '');
+    if (!rel || rel.includes('..')) return next();
+    const localAsset = path.resolve(ASSETS_DIR, 'img', 'adventure', rel);
+    const allowedRoot = path.resolve(ASSETS_DIR, 'img', 'adventure');
+    if (localAsset.startsWith(allowedRoot) && fs.existsSync(localAsset)) {
+        return res.sendFile(localAsset);
+    }
+    return next();
 });
 
 // Endpoint to get disabled sources for campaign/global
@@ -843,12 +973,12 @@ compendiumRouter.get(
         '/vtt/data/bestiary-catalog.json',
         '/5etools-src/data/bestiary-catalog.json'
     ],
-    (req, res) => {
+    async (req, res) => {
         const campId = req.query.campaignId || extractSubdomain(req.headers.host);
         const disabledSet = getDisabledSourcesSet(campId);
-        const customMonsters = loadCustomEntities('bestiary');
+        const customMonstersRaw = loadCustomEntities('bestiary');
 
-        if (disabledSet.size === 0 && customMonsters.length === 0) {
+        if (disabledSet.size === 0 && customMonstersRaw.length === 0) {
             loadGzippedBestiaryCatalog();
             if (!gzippedBestiaryCatalogBuf) return res.status(404).send('Bestiary catalog not found');
             if (bestiaryCatalogEtag && req.headers['if-none-match'] === bestiaryCatalogEtag) {
@@ -862,7 +992,7 @@ compendiumRouter.get(
             return res.send(gzippedBestiaryCatalogBuf);
         }
 
-        const cacheKey = `bestiary|${[...disabledSet].sort().join(',')}|${customMonsters.length}`;
+        const cacheKey = `bestiary|${[...disabledSet].sort().join(',')}|${customMonstersRaw.length}`;
         const cached = filteredCatalogGzipCache.get(cacheKey);
         if (cached) {
             if (req.headers['if-none-match'] === cached.etag) return res.status(304).end();
@@ -875,40 +1005,16 @@ compendiumRouter.get(
 
         const raw = getRawBestiaryCatalog();
         const filtered = raw.filter((m) => !disabledSet.has(String(m.source || 'MM').toUpperCase()));
+        const customMonsters = await getNormalizedCustomBestiary(customMonstersRaw);
         for (const cm of customMonsters) {
             if (!disabledSet.has(String(cm.source).toUpperCase())) {
-                const rawAc = Array.isArray(cm.ac) ? cm.ac[0] : cm.ac;
-                const parsedAc =
-                    typeof rawAc === 'object' && rawAc !== null
-                        ? rawAc.ac || rawAc.value || 10
-                        : parseInt(rawAc, 10) || 10;
-
-                const parsedHp =
-                    typeof cm.hp === 'object' && cm.hp !== null ? cm.hp.average || 10 : parseInt(cm.hp, 10) || 10;
-
-                const genId =
-                    cm.id ||
-                    `creature_${(cm.name || 'unnamed').toLowerCase().replace(/[^a-z0-9]/g, '_')}_${(cm.source || 'mybrew').toLowerCase()}`;
-
-                filtered.push({
-                    id: genId,
-                    name: cm.name || 'Unnamed Creature',
-                    source: cm.source || 'MYBREW',
-                    type:
-                        typeof cm.type === 'object' && cm.type !== null
-                            ? cm.type.type || 'humanoid'
-                            : cm.type || 'humanoid',
-                    cr: cm.cr !== undefined ? String(cm.cr) : '0',
-                    crNumeric: cm.crNumeric !== undefined ? cm.crNumeric : parseFloat(cm.cr) || 0,
-                    hp: parsedHp,
-                    ac: parsedAc
-                });
+                filtered.push(cm);
             }
         }
 
         gzipAsync(Buffer.from(JSON.stringify(filtered)))
             .then((buf) => {
-                const etag = `"bestiary-f-${buf.length}-${customMonsters.length}"`;
+                const etag = `"bestiary-f-${buf.length}-${customMonstersRaw.length}"`;
                 setFilteredCache(cacheKey, { buf, etag });
                 res.setHeader('Content-Type', 'application/json; charset=utf-8');
                 res.setHeader('Content-Encoding', 'gzip');
@@ -921,6 +1027,49 @@ compendiumRouter.get(
 );
 
 const creaturePartitionCache = new Map();
+let normalizedCustomBestiaryCache = null;
+
+async function lookupServerBaseMonster(name, source) {
+    const targetName = String(name || '').toLowerCase();
+    const targetSrc = String(source || 'MM').toLowerCase();
+    if (!targetName) return null;
+    const partPath = path.join(VTT_DATA_DIR, 'bestiary-normalized', `bestiary-${targetSrc}.json`);
+    if (path.resolve(partPath).startsWith(path.resolve(VTT_DATA_DIR)) && fs.existsSync(partPath)) {
+        try {
+            let part = creaturePartitionCache.get(targetSrc);
+            if (!part) {
+                part = JSON.parse(fs.readFileSync(partPath, 'utf8'));
+                creaturePartitionCache.set(targetSrc, part);
+            }
+            const found = Array.isArray(part)
+                ? part.find((m) => String(m?.name || '').toLowerCase() === targetName)
+                : null;
+            if (found) return found;
+        } catch (_) {}
+    }
+    const catalog = getRawBestiaryCatalog();
+    return (
+        catalog.find(
+            (m) =>
+                String(m?.name || '').toLowerCase() === targetName &&
+                String(m?.source || '').toLowerCase() === targetSrc
+        ) || null
+    );
+}
+
+async function getNormalizedCustomBestiary(rawListOverride = null) {
+    if (!rawListOverride && normalizedCustomBestiaryCache) {
+        return normalizedCustomBestiaryCache;
+    }
+    const rawList = rawListOverride || loadCustomEntities('bestiary');
+    if (!rawList.length) {
+        if (!rawListOverride) normalizedCustomBestiaryCache = [];
+        return [];
+    }
+    const normalized = await normalizeMonsterList(rawList, 'MYBREW', lookupServerBaseMonster);
+    if (!rawListOverride) normalizedCustomBestiaryCache = normalized;
+    return normalized;
+}
 
 function getCreaturePartition(source) {
     if (!isValidCompendiumParam(source)) return null;
@@ -952,12 +1101,19 @@ function getCreaturePartition(source) {
     return null;
 }
 
-compendiumRouter.get('/api/creature/:source/:id', (req, res) => {
+compendiumRouter.get('/api/creature/:source/:id', async (req, res) => {
     const { source, id } = req.params;
     if (!isValidCompendiumParam(source)) {
         return res.status(400).json({ error: 'Invalid source parameter' });
     }
-    const partition = getCreaturePartition(source);
+    let partition = getCreaturePartition(source);
+    const srcLower = source.toLowerCase();
+    const customList = (await getNormalizedCustomBestiary()).filter(
+        (m) => String(m.source || '').toLowerCase() === srcLower
+    );
+    if (customList.length > 0) {
+        partition = partition ? [...customList, ...partition] : customList;
+    }
     if (!partition) {
         return res.status(404).json({ error: `Bestiary source '${source}' not found` });
     }
@@ -1783,6 +1939,7 @@ export function invalidateCompendiumCaches() {
     spellPartitionEvictions = 0;
     itemPartitionCache.clear();
     creaturePartitionCache.clear();
+    normalizedCustomBestiaryCache = null;
     compendiumPartitionCache.clear();
     handoutPartitionCache.clear();
     loadGzippedSpellsCatalog();

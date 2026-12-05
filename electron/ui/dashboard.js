@@ -238,6 +238,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const btnSaveCampaignDetails = document.getElementById('btn-save-campaign-details');
     const btnDeleteCampaign = document.getElementById('btn-delete-campaign');
     const btnGmImportCampaign = document.getElementById('btn-gm-import-campaign');
+    const btnGmLocalizeDiscord = document.getElementById('btn-gm-localize-discord');
     const btnDuplicateCampaign = document.getElementById('btn-duplicate-campaign');
     const btnExportCampaign = document.getElementById('btn-export-campaign');
     const statEntitiesCount = document.getElementById('stat-entities-count');
@@ -870,19 +871,45 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     function resolveMediaUrl(url) {
         if (!url || typeof url !== 'string') return '';
+        const trimmed = url.trim();
+        if (!trimmed) return '';
         if (
-            url.startsWith('http://') ||
-            url.startsWith('https://') ||
-            url.startsWith('data:') ||
-            url.startsWith('blob:')
+            trimmed.startsWith('http://') ||
+            trimmed.startsWith('https://') ||
+            trimmed.startsWith('data:') ||
+            trimmed.startsWith('blob:') ||
+            trimmed.startsWith('forgedvtt-asset://')
         ) {
-            return url;
+            return trimmed;
         }
-        if (url.startsWith('/')) {
-            const base = currentStatus?.localUrl || 'http://127.0.0.1:3000';
-            return `${base}${url}`;
+        if (currentStatus?.staticWebMode) {
+            const rel = trimmed.replace(/^\/+/, '');
+            if (rel.startsWith('img/') || rel.startsWith('favicon.svg')) {
+                return `../play/${rel}`;
+            }
+            return trimmed;
         }
-        return url;
+        const base = currentStatus?.localUrl || `http://127.0.0.1:${currentStatus?.port || 5050}`;
+        const normalized = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+        return `${base}${normalized}`;
+    }
+
+    function resolveCharCardTokenUrl(ch) {
+        if (!ch || typeof ch !== 'object') return '';
+        if (Array.isArray(ch.tokenImages) && ch.tokenImages.length > 0 && ch.activeTokenIndex !== -1) {
+            const idx =
+                typeof ch.activeTokenIndex === 'number' &&
+                ch.activeTokenIndex >= 0 &&
+                ch.activeTokenIndex < ch.tokenImages.length
+                    ? ch.activeTokenIndex
+                    : 0;
+            const activeEntry = ch.tokenImages[idx] || ch.tokenImages[0];
+            const activeUrl = typeof activeEntry === 'string' ? activeEntry : activeEntry?.url || '';
+            if (activeUrl && activeUrl !== 'img/logo.png') {
+                return activeUrl;
+            }
+        }
+        return ch.tokenImage || ch.avatar || ch.img || '';
     }
 
     function renderCampaignEntities(camp) {
@@ -1018,8 +1045,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             charList.forEach((ch) => {
                 const card = document.createElement('div');
                 card.className = 'entity-card';
-                const rawImg = ch.tokenImage || ch.avatar || ch.img || '';
+                const rawImg = resolveCharCardTokenUrl(ch);
                 const img = resolveMediaUrl(rawImg);
+                const isVideoThumb = /\.(mp4|webm|ogg|m4v|mov)(\?|$)/i.test(img || '');
                 const subtitle =
                     ch.class ||
                     ch.race ||
@@ -1032,8 +1060,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const safeImg = img ? escapeHtml(img).replace(/'/g, '%27') : '';
                 const safeCharName = escapeHtml(ch.name || 'Unnamed');
                 card.innerHTML = `
-          <div class="entity-card-thumb" style="${safeImg ? `background-image: url('${safeImg}')` : ''}">
-            ${!safeImg ? `<span class="entity-thumb-icon">${iconFallback}</span>` : ''}
+          <div class="entity-card-thumb" style="${safeImg && !isVideoThumb ? `background-image: url('${safeImg}')` : ''}">
+            ${isVideoThumb && safeImg ? `<video src="${safeImg}" muted playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;pointer-events:none;"></video>` : !safeImg ? `<span class="entity-thumb-icon">${iconFallback}</span>` : ''}
           </div>
           <div class="entity-card-info">
             <h4 class="entity-card-title" title="${safeCharName}">${safeCharName}</h4>
@@ -1314,6 +1342,41 @@ document.addEventListener('DOMContentLoaded', async () => {
             prepStorageEl.textContent = storageLabel;
         }
     }
+
+    btnGmLocalizeDiscord?.addEventListener('click', async () => {
+        if (!selectedCampaign?.id) {
+            alert('Please select a campaign first.');
+            return;
+        }
+        if (typeof api?.gmLocalizeDiscordMedia !== 'function') {
+            alert('Localizing Discord media is only available in the Desktop App.');
+            return;
+        }
+        const origHtml = btnGmLocalizeDiscord.innerHTML;
+        btnGmLocalizeDiscord.disabled = true;
+        btnGmLocalizeDiscord.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Localizing...';
+        try {
+            const res = await api.gmLocalizeDiscordMedia(selectedCampaign.id);
+            if (res?.success) {
+                await loadGmCampaigns();
+                const refreshed = currentCampaigns.find((c) => c.id === selectedCampaign.id);
+                if (refreshed) selectCampaign(refreshed);
+                alert(
+                    `Localized ${res.localizedCount || 0} Discord media reference(s) to /assets/discord-localized/.` +
+                        (res.failedCount
+                            ? `\n(${res.failedCount} expired or uncached URL(s) could not be fetched.)`
+                            : '')
+                );
+            } else {
+                alert(`Failed to localize Discord media: ${res?.error || 'Unknown error'}`);
+            }
+        } catch (err) {
+            alert(`Error localizing Discord media: ${err.message}`);
+        } finally {
+            btnGmLocalizeDiscord.disabled = false;
+            btnGmLocalizeDiscord.innerHTML = origHtml;
+        }
+    });
 
     btnGmImportCampaign?.addEventListener('click', async () => {
         btnGmImportCampaign.disabled = true;
@@ -2171,6 +2234,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     const editSourceLicense = document.getElementById('edit-source-license');
     const editSourceLicenseUrl = document.getElementById('edit-source-license-url');
     const editSourceAttribution = document.getElementById('edit-source-attribution');
+    const editSourceAdventureAssets = document.getElementById('edit-source-adventure-assets');
+    const editSourceImageBaseUrl = document.getElementById('edit-source-image-base-url');
+    const btnUploadAdventureFolder = document.getElementById('btn-upload-adventure-folder');
+    const inputAdventureImagesFolder = document.getElementById('input-adventure-images-folder');
+    const btnUploadAdventureImages = document.getElementById('btn-upload-adventure-images');
+    const inputAdventureImagesFiles = document.getElementById('input-adventure-images-files');
+    const adventureImagesStatus = document.getElementById('adventure-images-status');
     const btnRevealSourceFile = document.getElementById('btn-reveal-source-file');
     const jsonSyntaxStatus = document.getElementById('json-syntax-status');
     const jsonEntryCounter = document.getElementById('json-entry-counter');
@@ -3121,6 +3191,17 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (editSourceAttribution) {
                 editSourceAttribution.value = res.source.attribution || '';
                 editSourceAttribution.readOnly = !isCustom;
+            }
+            if (editSourceAdventureAssets) {
+                const isAdventure = category === 'adventures' && isCustom;
+                editSourceAdventureAssets.classList.toggle('vtt-hidden', !isAdventure);
+                if (editSourceImageBaseUrl) {
+                    editSourceImageBaseUrl.value = res.source.imageBaseUrl || '';
+                    editSourceImageBaseUrl.readOnly = !isCustom;
+                }
+                if (adventureImagesStatus) {
+                    adventureImagesStatus.textContent = '';
+                }
             }
 
             // Populate JSON tab
@@ -6941,6 +7022,7 @@ Shortbow. Ranged Weapon Attack: +4 to hit, range 80/320 ft., one target. Hit: 5 
                     license: editSourceLicense ? editSourceLicense.value.trim() : undefined,
                     licenseUrl: editSourceLicenseUrl ? editSourceLicenseUrl.value.trim() : undefined,
                     attribution: editSourceAttribution ? editSourceAttribution.value.trim() : undefined,
+                    imageBaseUrl: editSourceImageBaseUrl ? editSourceImageBaseUrl.value.trim() : undefined,
                     rawJson: editSourceJsonEditor.value
                 };
 
@@ -6967,6 +7049,66 @@ Shortbow. Ranged Weapon Attack: +4 to hit, range 80/320 ft., one target. Hit: 5 
                 btnEditModalSave.disabled = false;
                 editSaveStatus.textContent = '';
             }
+        });
+    }
+
+    async function handleAdventureImageUpload(fileList) {
+        if (!activeEditingSource || !fileList?.length) return;
+        const files = Array.from(fileList).filter((f) => !f.type || f.type.startsWith('image/'));
+        if (!files.length) {
+            if (adventureImagesStatus) adventureImagesStatus.textContent = 'No image files found in selection.';
+            return;
+        }
+        if (adventureImagesStatus) {
+            adventureImagesStatus.textContent = `Uploading ${files.length} image(s)...`;
+        }
+        try {
+            const payloadFiles = window.electronAPI
+                ? await Promise.all(
+                      files.map(async (f) => ({
+                          name: f.name,
+                          relativePath: f.webkitRelativePath || f.name,
+                          bytes: new Uint8Array(await f.arrayBuffer())
+                      }))
+                  )
+                : files;
+            const res = await api.sourcesUploadAdventureImages({
+                code: activeEditingSource.code,
+                files: payloadFiles
+            });
+            if (res?.success) {
+                if (adventureImagesStatus) {
+                    adventureImagesStatus.textContent = `✅ Stored ${res.uploaded || files.length} artwork file(s) for ${activeEditingSource.code}.`;
+                }
+            } else if (adventureImagesStatus) {
+                adventureImagesStatus.textContent = `❌ ${res?.error || 'Upload failed'}`;
+            }
+        } catch (err) {
+            if (adventureImagesStatus) {
+                adventureImagesStatus.textContent = `❌ ${err.message}`;
+            }
+        }
+    }
+
+    if (btnUploadAdventureFolder && inputAdventureImagesFolder) {
+        btnUploadAdventureFolder.addEventListener('click', () => {
+            if (!activeEditingSource) return;
+            inputAdventureImagesFolder.value = '';
+            inputAdventureImagesFolder.click();
+        });
+        inputAdventureImagesFolder.addEventListener('change', () => {
+            handleAdventureImageUpload(inputAdventureImagesFolder.files);
+        });
+    }
+
+    if (btnUploadAdventureImages && inputAdventureImagesFiles) {
+        btnUploadAdventureImages.addEventListener('click', () => {
+            if (!activeEditingSource) return;
+            inputAdventureImagesFiles.value = '';
+            inputAdventureImagesFiles.click();
+        });
+        inputAdventureImagesFiles.addEventListener('change', () => {
+            handleAdventureImageUpload(inputAdventureImagesFiles.files);
         });
     }
 

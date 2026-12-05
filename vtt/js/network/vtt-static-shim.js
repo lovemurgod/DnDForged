@@ -534,7 +534,7 @@
     }
 
     global.__resolveStaticAssetUrl = function (url) {
-        if (typeof url !== 'string') return null;
+        if (!global.__FORGEDVTT_STATIC_WEB__ || typeof url !== 'string') return null;
         const cleanUrl = url.split('?')[0].trim();
         const cachedClean = blobCacheGet(cleanUrl);
         if (cachedClean) {
@@ -664,9 +664,20 @@
         async getBlob(urlOrId) {
             const fromDir = await readFileFromDirHandle(urlOrId);
             if (fromDir?.blob) return fromDir;
-            const assetId = getAssetIdFromUrl(urlOrId) || String(urlOrId || '').trim();
-            if (!assetId) return null;
-            return await idbGet(assetId, ASSET_STORE);
+            const clean = String(urlOrId || '')
+                .split('?')[0]
+                .trim();
+            const noLead = clean.replace(/^\/+/, '').replace(/^play\//, '');
+            const assetId = getAssetIdFromUrl(urlOrId);
+            if (assetId) {
+                const byId = await idbGet(assetId, ASSET_STORE);
+                if (byId) return byId;
+            }
+            if (noLead) {
+                const byPath = await idbGet(noLead, ASSET_STORE);
+                if (byPath) return byPath;
+            }
+            return null;
         },
 
         async listAllBlobs() {
@@ -1161,8 +1172,70 @@
         feats: ['feat', 'entries', 'items'],
         backgrounds: ['background', 'entries', 'items'],
         optionalfeatures: ['optionalfeature', 'entries', 'items'],
-        handouts: ['handout', 'entries', 'items']
+        handouts: ['handout', 'entries', 'items'],
+        adventures: ['adventure', 'adventureData', 'data', 'entries']
     };
+
+    let _normalizerPromise = null;
+    function getSharedNormalizer() {
+        if (!_normalizerPromise) {
+            _normalizerPromise = import('../shared/fiveetools-normalizer.js').catch(() => null);
+        }
+        return _normalizerPromise;
+    }
+
+    let _adventureExtractorPromise = null;
+    function getAdventureExtractor() {
+        if (!_adventureExtractorPromise) {
+            _adventureExtractorPromise = import('../shared/adventure-extractor.js').catch(() => null);
+        }
+        return _adventureExtractorPromise;
+    }
+
+    const _normalizedPartitionCache = new Map();
+    async function lookupBaseMonster(name, source) {
+        const targetName = String(name || '').toLowerCase();
+        const targetSrc = String(source || 'MM').toLowerCase();
+        if (!targetName) return null;
+        let part = _normalizedPartitionCache.get(targetSrc);
+        if (part === undefined) {
+            part = null;
+            try {
+                const res = await originalFetch(`data/bestiary-normalized/bestiary-${targetSrc}.json`);
+                if (res && res.ok) {
+                    const parsed = await res.json();
+                    part = Array.isArray(parsed) ? parsed : parsed?.entries || parsed?.items || [];
+                }
+            } catch (_) {}
+            _normalizedPartitionCache.set(targetSrc, part);
+        }
+        if (Array.isArray(part)) {
+            const found = part.find((m) => String(m?.name || '').toLowerCase() === targetName);
+            if (found) return found;
+        }
+        const catalog = _staticCatalogCache.get('data/bestiary-catalog.json');
+        if (Array.isArray(catalog)) {
+            return (
+                catalog.find(
+                    (m) =>
+                        String(m?.name || '').toLowerCase() === targetName &&
+                        String(m?.source || '').toLowerCase() === targetSrc
+                ) || null
+            );
+        }
+        return null;
+    }
+
+    function resolveAdventureImageUrl(relPath, imageBaseUrl) {
+        if (!relPath || !imageBaseUrl) return relPath;
+        if (/^(https?:|data:|blob:)/i.test(relPath)) return relPath;
+        const base = String(imageBaseUrl).trim().replace(/\/+$/, '');
+        const cleanRel = String(relPath).replace(/^\/+/, '');
+        if (base.toLowerCase().endsWith('/img') && cleanRel.toLowerCase().startsWith('img/')) {
+            return `${base}/${cleanRel.slice(4)}`;
+        }
+        return `${base}/${cleanRel}`;
+    }
 
     function expandDisabledSourceCodes(rawList) {
         const out = new Set();
@@ -1231,6 +1304,18 @@
                     }
                 }
             }
+            if (category === 'bestiary' && list.length > 0) {
+                const normalizer = await getSharedNormalizer();
+                if (normalizer?.normalizeMonsterList) {
+                    const normalized = await normalizer.normalizeMonsterList(
+                        list,
+                        src.code || 'CUSTOM',
+                        lookupBaseMonster
+                    );
+                    entries.push(...normalized);
+                    continue;
+                }
+            }
             for (const entry of list) {
                 if (!entry || typeof entry !== 'object') continue;
                 const entrySrc = entry.source || src.code || 'CUSTOM';
@@ -1286,6 +1371,24 @@
         }
 
         const customEntries = await getEnabledCustomEntries(cType, disabled);
+        if (cType === 'handouts') {
+            const extractor = await getAdventureExtractor();
+            const sourcesConfig = await idbGet('sourcesConfig').catch(() => null);
+            const advSources = (sourcesConfig?.customSources || []).filter(
+                (s) => s && s.category === 'adventures' && !disabled.has(String(s.code || '').toUpperCase())
+            );
+            if (extractor?.extractHandoutsFromAdventure && advSources.length > 0) {
+                for (const advSrc of advSources) {
+                    const { catalogEntry } = extractor.extractHandoutsFromAdventure(advSrc.data, advSrc.code, {
+                        name: advSrc.name,
+                        author: advSrc.author
+                    });
+                    if (catalogEntry && catalogEntry.handoutCount > 0) {
+                        customEntries.push(catalogEntry);
+                    }
+                }
+            }
+        }
         const filteredBase = disabled.size
             ? baseEntries.filter((e) => !disabled.has(String(e?.source || '').toUpperCase()))
             : baseEntries;
@@ -1673,6 +1776,51 @@
             }
         }
 
+        if (pathname === '/data/generated/gendata-maps.json' || pathname === 'data/generated/gendata-maps.json') {
+            let baseMaps = {};
+            try {
+                const res = await originalFetch('data/generated/gendata-maps.json', init);
+                if (res && res.ok) baseMaps = await res.json();
+            } catch (_) {}
+            const extractor = await getAdventureExtractor();
+            const sourcesConfig = await idbGet('sourcesConfig').catch(() => null);
+            const advSources = (sourcesConfig?.customSources || []).filter((s) => s && s.category === 'adventures');
+            if (extractor?.extractMapCatalogFromAdventure && advSources.length > 0) {
+                for (const advSrc of advSources) {
+                    const entry = extractor.extractMapCatalogFromAdventure(advSrc.data, advSrc.code, {
+                        name: advSrc.name,
+                        author: advSrc.author,
+                        imageBaseUrl: advSrc.imageBaseUrl
+                    });
+                    if (entry && entry.id) {
+                        baseMaps[entry.id] = entry;
+                    }
+                }
+            }
+            if (Object.keys(baseMaps).length > 0) {
+                return jsonResponse(baseMaps);
+            }
+            return jsonResponse({ error: 'No maps catalog available' }, 404);
+        }
+
+        const advDataMatch = pathname.match(/^\/?data\/adventure\/adventure-([^/]+)\.json$/i);
+        if (advDataMatch) {
+            const srcLower = decodeURIComponent(advDataMatch[1]).toLowerCase();
+            try {
+                const res = await originalFetch(`data/adventure/adventure-${srcLower}.json`, init);
+                if (res && res.ok) return res;
+            } catch (_) {}
+            const extractor = await getAdventureExtractor();
+            const sourcesConfig = await idbGet('sourcesConfig').catch(() => null);
+            const advSrc = (sourcesConfig?.customSources || []).find(
+                (s) => s && s.category === 'adventures' && String(s.code || '').toLowerCase() === srcLower
+            );
+            if (advSrc && extractor?.normalizeAdventureDataPayload) {
+                return jsonResponse(extractor.normalizeAdventureDataPayload(advSrc.data));
+            }
+            return jsonResponse({ error: `Adventure ${srcLower} not found` }, 404);
+        }
+
         const handoutsSrcMatch = pathname.match(/^\/api\/handouts\/([^/]+)$/i);
         if (handoutsSrcMatch) {
             const srcLower = decodeURIComponent(handoutsSrcMatch[1]).toLowerCase();
@@ -1680,7 +1828,29 @@
                 const res = await originalFetch(`data/handouts-normalized/handouts-${srcLower}.json`, init);
                 if (res && res.ok) return res;
             } catch (_) {
-                /* fall through to 404 */
+                /* fall through to custom adventure sources */
+            }
+            const extractor = await getAdventureExtractor();
+            const sourcesConfig = await idbGet('sourcesConfig').catch(() => null);
+            const advSrc = (sourcesConfig?.customSources || []).find(
+                (s) => s && s.category === 'adventures' && String(s.code || '').toLowerCase() === srcLower
+            );
+            if (advSrc && extractor?.extractHandoutsFromAdventure) {
+                const { handouts } = extractor.extractHandoutsFromAdventure(advSrc.data, advSrc.code, {
+                    name: advSrc.name,
+                    author: advSrc.author
+                });
+                if (advSrc.imageBaseUrl) {
+                    for (const h of handouts) {
+                        if (h.url && !/^(https?:|data:|blob:)/i.test(h.url)) {
+                            const localBlob = await global.__staticAssetStore?.getBlob?.(h.url).catch(() => null);
+                            if (!localBlob?.blob) {
+                                h.url = resolveAdventureImageUrl(h.url, advSrc.imageBaseUrl);
+                            }
+                        }
+                    }
+                }
+                return jsonResponse(handouts);
             }
             return jsonResponse({ error: `Handouts for ${srcLower} not found` }, 404);
         }

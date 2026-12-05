@@ -71,8 +71,37 @@
                 entryCount = rawJson.entries.length;
             }
         }
-        const metaSrc = rawJson._meta?.sources?.[0]?.json || rawJson._meta?.sources?.[0]?.abbreviation || '';
-        return { category: detectedCategory, entryCount, sourceCode: String(metaSrc || '').toUpperCase() };
+        let metaSrc = rawJson._meta?.sources?.[0]?.json || rawJson._meta?.sources?.[0]?.abbreviation || '';
+        if (!metaSrc && rawJson._meta?.otherSources && typeof rawJson._meta.otherSources === 'object') {
+            for (const catMap of Object.values(rawJson._meta.otherSources)) {
+                if (catMap && typeof catMap === 'object') {
+                    const firstVal = Object.values(catMap).find((v) => typeof v === 'string' && v.trim());
+                    if (firstVal) {
+                        metaSrc = firstVal;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!metaSrc && !Array.isArray(rawJson)) {
+            if (typeof rawJson.source === 'string' && rawJson.source.trim()) {
+                metaSrc = rawJson.source;
+            } else {
+                for (const [k] of keyMap) {
+                    if (Array.isArray(rawJson[k]) && rawJson[k][0]?.source) {
+                        metaSrc = rawJson[k][0].source;
+                        break;
+                    }
+                }
+            }
+        }
+        return {
+            category: detectedCategory,
+            entryCount,
+            sourceCode: String(metaSrc || '')
+                .trim()
+                .toUpperCase()
+        };
     }
 
     const SOURCE_CATEGORIES = [
@@ -1275,6 +1304,7 @@
             licenseUrl,
             attribution,
             description,
+            imageBaseUrl,
             data,
             overwrite = false
         }) {
@@ -1292,6 +1322,7 @@
                 licenseUrl: licenseUrl || '',
                 attribution: attribution || '',
                 description: description || '',
+                ...(imageBaseUrl ? { imageBaseUrl: String(imageBaseUrl).trim() } : {}),
                 data: data && typeof data === 'object' ? data : {},
                 isCustom: true,
                 isBuiltin: false
@@ -1322,7 +1353,7 @@
             }
             const detected = detectCategoryAndEntries(parsed);
             const resolvedCategory = category || detected.category || 'bestiary';
-            const rawCode = (fileName || detected.sourceCode || 'custom').replace(/\.json$/i, '');
+            const rawCode = (metadata.code || detected.sourceCode || fileName || 'custom').replace(/\.json$/i, '');
             const code = sanitizeFilenamePart(rawCode).toUpperCase() || 'CUSTOM';
             return await this.createCustomSource({
                 category: resolvedCategory,
@@ -1332,9 +1363,65 @@
                 license: metadata.license || '',
                 licenseUrl: metadata.licenseUrl || '',
                 attribution: metadata.attribution || '',
+                imageBaseUrl: metadata.imageBaseUrl || '',
                 data: parsed,
                 overwrite
             });
+        }
+
+        async uploadAdventureImages({ code, files = [] }) {
+            const cleanCode = sanitizeFilenamePart(code || 'ADV');
+            let uploaded = 0;
+            const db = await openIdb().catch(() => null);
+            for (const file of files) {
+                if (!file) continue;
+                const relRaw = String(file.webkitRelativePath || file.relativePath || file.name || '').replace(
+                    /\\/g,
+                    '/'
+                );
+                let relPath = relRaw;
+                const advMarker = relRaw.toLowerCase().indexOf('img/adventure/');
+                if (advMarker !== -1) {
+                    relPath = relRaw.slice(advMarker);
+                } else {
+                    const stripped = relRaw.replace(/^\/+/, '');
+                    const firstSlash = stripped.indexOf('/');
+                    const subPath = firstSlash !== -1 ? stripped.slice(firstSlash + 1) : stripped;
+                    relPath = subPath.toLowerCase().startsWith(`${cleanCode.toLowerCase()}/`)
+                        ? `img/adventure/${subPath}`
+                        : `img/adventure/${cleanCode}/${subPath || file.name}`;
+                }
+                relPath = relPath.replace(/^\/+/, '');
+                if (db && db.objectStoreNames.contains('assets')) {
+                    await new Promise((resolve, reject) => {
+                        const tx = db.transaction('assets', 'readwrite');
+                        tx.objectStore('assets').put({
+                            id: relPath,
+                            path: `/${relPath}`,
+                            name: file.name,
+                            mimeType: file.type || 'image/webp',
+                            blob: file
+                        });
+                        tx.oncomplete = () => resolve();
+                        tx.onerror = () => reject(tx.error || new Error('Failed to store adventure image'));
+                    });
+                }
+                if (this._dirHandle) {
+                    try {
+                        const parts = ['assets', ...relPath.split('/').filter(Boolean)];
+                        let dir = this._dirHandle;
+                        for (let i = 0; i < parts.length - 1; i++) {
+                            dir = await dir.getDirectoryHandle(parts[i], { create: true });
+                        }
+                        const fh = await dir.getFileHandle(parts[parts.length - 1], { create: true });
+                        const writable = await fh.createWritable();
+                        await writable.write(file);
+                        await writable.close();
+                    } catch (_) {}
+                }
+                uploaded++;
+            }
+            return { success: true, uploaded };
         }
 
         exportSource({ category, code }) {

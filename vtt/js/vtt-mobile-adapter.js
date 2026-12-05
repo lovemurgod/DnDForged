@@ -1728,6 +1728,12 @@ export function initVttMobileAdapter(vtt) {
             if (mobileBackdrop) mobileBackdrop.classList.add('active');
         }
 
+        const mobileConeOptions = document.getElementById('mobile-cone-options');
+        const mobileConePreset = document.getElementById('mobile-cone-preset');
+        const mobileConeAngle = document.getElementById('mobile-cone-angle');
+        const desktopConePreset = document.getElementById('measure-cone-preset');
+        const desktopConeAngle = document.getElementById('measure-cone-angle');
+
         shapeOpts.forEach((btn) => {
             btn.addEventListener('click', () => {
                 const shape = btn.dataset.shape;
@@ -1738,10 +1744,53 @@ export function initVttMobileAdapter(vtt) {
                 }
                 if (pillText) pillText.textContent = shapeNameMap[shape] || shape;
                 if (pillIcon) pillIcon.className = shapeIconMap[shape] || 'fa-solid fa-shapes';
-                // Minimize modal to top-left pill
-                minimizeShapeSheet(false);
+                if (shape === 'cone') {
+                    if (mobileConeOptions) mobileConeOptions.classList.remove('vtt-hidden');
+                    if (mobileConePreset && desktopConePreset) mobileConePreset.value = desktopConePreset.value;
+                    if (mobileConeAngle && desktopConeAngle) mobileConeAngle.value = desktopConeAngle.value;
+                } else {
+                    if (mobileConeOptions) mobileConeOptions.classList.add('vtt-hidden');
+                    // Minimize modal to top-left pill
+                    minimizeShapeSheet(false);
+                }
             });
         });
+
+        if (mobileConePreset && mobileConeAngle) {
+            mobileConePreset.addEventListener('change', () => {
+                if (mobileConePreset.value !== 'custom') {
+                    mobileConeAngle.value = mobileConePreset.value;
+                }
+                if (desktopConePreset) {
+                    desktopConePreset.value = mobileConePreset.value;
+                    desktopConePreset.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                if (desktopConeAngle && mobileConePreset.value !== 'custom') {
+                    desktopConeAngle.value = mobileConePreset.value;
+                    desktopConeAngle.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+                if (mobileConePreset.value !== 'custom') {
+                    minimizeShapeSheet(false);
+                }
+            });
+
+            mobileConeAngle.addEventListener('input', () => {
+                const val = parseFloat(mobileConeAngle.value);
+                if (Math.abs(val - 53.13) < 0.1) {
+                    mobileConePreset.value = '53.13';
+                } else if (Math.abs(val - 60) < 0.1) {
+                    mobileConePreset.value = '60';
+                } else if (Math.abs(val - 90) < 0.1) {
+                    mobileConePreset.value = '90';
+                } else {
+                    mobileConePreset.value = 'custom';
+                }
+                if (desktopConeAngle) {
+                    desktopConeAngle.value = mobileConeAngle.value;
+                    desktopConeAngle.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+            });
+        }
 
         colorSwatches.forEach((swatch) => {
             swatch.addEventListener('click', () => {

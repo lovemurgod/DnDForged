@@ -6,6 +6,7 @@
 
 import { CONDITION_ICONS } from './vtt-canvas-token-rollers.js';
 import { getSafeVttUrl, escapeHtml } from '../../vtt-utils.js';
+import { isTokenBoundsVisible } from '../vtt-canvas-visibility.js';
 
 function buildInitialTokenSvgDataUrl(name, color) {
     const initial = escapeHtml((name || 'C').charAt(0).toUpperCase());
@@ -563,7 +564,7 @@ export function renderTokenAurasPass(ctxFloor, tokens, grid, vtt, activeLayer, o
             }
 
             // Respect Fog of War / Player Line of Sight
-            if (vtt.role !== 'GM' && !isPointVisible(tx, ty)) {
+            if (vtt.role !== 'GM' && !isTokenBoundsVisible(token.x, token.y, drawW, drawH, isPointVisible)) {
                 return;
             }
 
@@ -732,7 +733,13 @@ export function renderTokensLayer(context = {}) {
             const shudder = getTokenShudderOffset(id);
             const basePos = tokenAnimations[id]?.currentPos || { x: token.x, y: token.y };
             const renderPos = { x: basePos.x + shudder.x, y: basePos.y + shudder.y };
-            const { drawW, drawH } = getTokenDrawDimensions(token);
+            const { drawW, drawH, tokenRadius } = getTokenDrawDimensions(token);
+            const tx = renderPos.x + drawW / 2;
+            const ty = renderPos.y + drawH / 2;
+            const isDraggingControlled =
+                isTokenControlledByPlayer(token) && (id === dragTargetId || id === activeDragTokenId);
+            const isLitVisible =
+                isDraggingControlled || isTokenBoundsVisible(renderPos.x, renderPos.y, drawW, drawH, isPointVisible);
 
             const tokenLayer = token.layer || 'token';
             const cleanImgUrl = token.img ? token.img.split('?')[0].toLowerCase() : '';
@@ -1042,17 +1049,22 @@ export function renderTokensLayer(context = {}) {
                     node.style.filter = 'none';
                 }
 
-                // Hide if on wrong layer or explicitly hidden
+                // Hide if on wrong layer, explicitly hidden, or hidden by dynamic lighting for players
                 if (
                     (tokenLayer === 'gm' && vtt.role !== 'GM') ||
                     (token.isVisible === false && vtt.role !== 'GM') ||
-                    (token.hidden && vtt.role !== 'GM')
+                    (token.hidden && vtt.role !== 'GM') ||
+                    (!isLitVisible && vtt.role !== 'GM')
                 ) {
                     node.style.display = 'none';
                     if (node.tagName === 'VIDEO' && !node.paused) {
                         try {
                             node.pause();
                         } catch (e) {}
+                    }
+                    const hiddenFrameNode = getCachedTokenNode(id, 'frameNode', 'token_frame_' + id);
+                    if (hiddenFrameNode && hiddenFrameNode.style.display !== 'none') {
+                        hiddenFrameNode.style.display = 'none';
                     }
                 } else {
                     node.style.display = 'block';
@@ -1089,16 +1101,15 @@ export function renderTokensLayer(context = {}) {
                 return;
             }
 
-            // GM Layer tokens and invisible tokens are hidden from players
-            if ((tokenLayer === 'gm' || token.isVisible === false || token.hidden) && vtt.role !== 'GM') {
+            // GM Layer tokens, invisible tokens, and tokens hidden by dynamic lighting are hidden
+            if (
+                ((tokenLayer === 'gm' || token.isVisible === false || token.hidden) && vtt.role !== 'GM') ||
+                !isLitVisible
+            ) {
                 const uiNode = getCachedTokenNode(id, 'uiNode', 'token_ui_' + id);
                 if (uiNode && uiNode.style.display !== 'none') uiNode.style.display = 'none';
                 return;
             }
-
-            const { tokenRadius } = getTokenDrawDimensions(token);
-            const tx = renderPos.x + drawW / 2;
-            const ty = renderPos.y + drawH / 2;
 
             // Draw ghost token if currently dragging this token
             if (id === dragTargetId) {
@@ -2088,12 +2099,28 @@ export function renderActivePingsPass(ctxInteraction, pings = null, options = {}
     });
 }
 
-export function renderActiveDamageFXPass(ctxInteraction, fxList = null, renderDamageFXBurstFn = renderDamageFXBurst) {
+export function renderActiveDamageFXPass(
+    ctxInteraction,
+    fxList = null,
+    renderDamageFXBurstFn = renderDamageFXBurst,
+    options = {}
+) {
     const list = fxList && fxList.length > 0 ? fxList : activeDamageFX;
     if (!ctxInteraction || !list || list.length === 0) return;
+    const isPointVisible = options.isPointVisible || tokenRendererContext.isPointVisible || (() => true);
     const now = Date.now();
     const burstFn = typeof renderDamageFXBurstFn === 'function' ? renderDamageFXBurstFn : renderDamageFXBurst;
     list.forEach((fx) => {
+        const fxToken = fx.tokenId ? tokenRendererContext.tokens?.[fx.tokenId] : null;
+        let fxVisible = false;
+        if (fxToken && typeof tokenRendererContext.getTokenDrawDimensions === 'function') {
+            const { drawW, drawH } = tokenRendererContext.getTokenDrawDimensions(fxToken);
+            fxVisible = isTokenBoundsVisible(fxToken.x, fxToken.y, drawW, drawH, isPointVisible);
+        } else {
+            const r = Math.max(18, fx.radius || 25);
+            fxVisible = isTokenBoundsVisible(fx.x - r, fx.y - r, r * 2, r * 2, isPointVisible);
+        }
+        if (!fxVisible) return;
         const elapsed = now - fx.startTime;
         if (elapsed >= fx.duration) return;
         const progress = elapsed / fx.duration;

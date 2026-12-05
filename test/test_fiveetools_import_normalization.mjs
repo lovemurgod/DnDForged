@@ -1,0 +1,140 @@
+/**
+ * test/test_fiveetools_import_normalization.mjs
+ * Verifies 5eTools bestiary _copy resolution, monster normalization (e.g., Curse of Strahd),
+ * source code detection, and adventure map/handout extraction.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+import { detect5etoolsSourceCode, normalizeMonsterList } from '../vtt/js/shared/fiveetools-normalizer.js';
+import {
+    extractHandoutsFromAdventure,
+    extractMapCatalogFromAdventure,
+    normalizeAdventureDataPayload
+} from '../vtt/js/shared/adventure-extractor.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const rootDir = path.join(__dirname, '..');
+
+test('detect5etoolsSourceCode detects CoS from bestiary-cos.json instead of filename', () => {
+    const cosPath = path.join(rootDir, '5etools-src', 'data', 'bestiary', 'bestiary-cos.json');
+    const cosJson = JSON.parse(fs.readFileSync(cosPath, 'utf8'));
+    const code = detect5etoolsSourceCode(cosJson, 'bestiary-cos.json');
+    assert.equal(code, 'CoS');
+});
+
+test('normalizeMonsterList resolves all 97 Curse of Strahd creatures including _copy templates', async () => {
+    const cosPath = path.join(rootDir, '5etools-src', 'data', 'bestiary', 'bestiary-cos.json');
+    const mmPath = path.join(rootDir, '5etools-src', 'data', 'bestiary', 'bestiary-mm.json');
+    const cosJson = JSON.parse(fs.readFileSync(cosPath, 'utf8'));
+    const mmJson = JSON.parse(fs.readFileSync(mmPath, 'utf8'));
+
+    const mmMap = new Map();
+    for (const m of mmJson.monster || []) {
+        if (m?.name) mmMap.set(`${m.name.toLowerCase()}|${String(m.source || 'MM').toLowerCase()}`, m);
+    }
+
+    const normalized = await normalizeMonsterList(cosJson.monster, 'CoS', async (name, source) => {
+        return mmMap.get(`${String(name).toLowerCase()}|${String(source || 'MM').toLowerCase()}`) || null;
+    });
+
+    assert.equal(normalized.length, cosJson.monster.length);
+    for (const m of normalized) {
+        assert.equal(typeof m.name, 'string');
+        assert.equal(typeof m.type, 'string');
+        assert.ok(m.type.length > 0, `Expected non-empty type string for ${m.name}`);
+        assert.equal(typeof m.size, 'string');
+        assert.equal(typeof m.alignment, 'string');
+        assert.equal(typeof m.hp, 'number');
+        assert.ok(m.hp > 0, `Expected hp > 0 for ${m.name}`);
+        assert.equal(typeof m.ac, 'number');
+        assert.equal(typeof m.crNumeric, 'number');
+        assert.equal(m.source, 'CoS');
+    }
+
+    // Specifically verify _copy creatures resolved stats from MM
+    const amberGolem = normalized.find((m) => m.name === 'Amber Golem');
+    assert.ok(amberGolem, 'Amber Golem should exist');
+    assert.equal(amberGolem.hp, 178);
+    assert.equal(amberGolem.ac, 17);
+    assert.equal(amberGolem.type, 'Construct');
+
+    const anastrasya = normalized.find((m) => m.name === 'Anastrasya Karelova');
+    assert.ok(anastrasya, 'Anastrasya Karelova should exist');
+    assert.equal(anastrasya.hp, 82);
+    assert.equal(anastrasya.type, 'Undead');
+    assert.ok(
+        JSON.stringify(anastrasya.actions).includes('Anastrasya'),
+        'Expected _copy._mod replaceTxt to rename "the vampire" to "Anastrasya"'
+    );
+
+    const strahd = normalized.find((m) => m.name === 'Strahd von Zarovich');
+    assert.ok(strahd, 'Strahd von Zarovich should exist');
+    assert.equal(strahd.type, 'Undead');
+    assert.equal(strahd.hp, 144);
+});
+
+test('adventure-extractor extracts maps, handouts, and normalized chapter data from 5eTools adventure JSON', () => {
+    const sampleAdventure = {
+        adventure: [{ id: 'CoS', name: 'Curse of Strahd', author: 'Wizards RPG Team' }],
+        data: [
+            {
+                type: 'section',
+                name: 'Chapter 1: Into the Mists',
+                entries: [
+                    {
+                        type: 'insetReadaloud',
+                        name: 'Creeping Fog',
+                        entries: ['The woods are {@b dark} and {@i quiet}.']
+                    },
+                    {
+                        type: 'image',
+                        title: 'Village of Barovia',
+                        imageType: 'map',
+                        href: { type: 'internal', path: 'adventure/CoS/barovia.webp' },
+                        grid: { size: 70 }
+                    },
+                    {
+                        type: 'image',
+                        title: 'Village of Barovia (Player)',
+                        imageType: 'mapPlayer',
+                        href: { type: 'internal', path: 'adventure/CoS/barovia-player.webp' }
+                    },
+                    {
+                        type: 'image',
+                        title: 'Strahd Portrait',
+                        href: { type: 'internal', path: 'adventure/CoS/strahd.webp' }
+                    }
+                ]
+            }
+        ]
+    };
+
+    const { catalogEntry, handouts } = extractHandoutsFromAdventure(sampleAdventure, 'CoS');
+    assert.equal(catalogEntry.id, 'COS');
+    assert.equal(catalogEntry.name, 'Curse of Strahd');
+    assert.equal(handouts.length, 5); // 1 story section + 1 inset + 3 images
+    assert.equal(catalogEntry.imageCount, 3);
+    assert.equal(catalogEntry.insetCount, 1);
+    assert.equal(catalogEntry.storyCount, 1);
+
+    const mapCatalog = extractMapCatalogFromAdventure(sampleAdventure, 'CoS', {
+        imageBaseUrl: 'https://cdn.example.com/img/'
+    });
+    assert.ok(mapCatalog);
+    assert.equal(mapCatalog.id, 'COS');
+    assert.equal(mapCatalog.imageBaseUrl, 'https://cdn.example.com/img/');
+    assert.equal(mapCatalog.chapters.length, 1);
+    assert.equal(mapCatalog.chapters[0].images.length, 2);
+    assert.equal(mapCatalog.chapters[0].images[0].href.path, 'adventure/CoS/barovia.webp');
+    assert.equal(mapCatalog.chapters[0].images[1].imageType, 'mapPlayer');
+
+    const normalizedAdv = normalizeAdventureDataPayload(sampleAdventure);
+    assert.ok(Array.isArray(normalizedAdv.data));
+    assert.equal(normalizedAdv.data.length, 1);
+});

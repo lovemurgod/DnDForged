@@ -4,6 +4,58 @@
 import { computeVisibilityPolygon } from './vtt-canvas-visibility.js';
 import { interpolateColors, getTokenEffectiveLightFacing } from './vtt-canvas-lighting.js';
 import { checkLineIntersection } from './vtt-canvas-traps.js';
+import { createNoise2D } from '../../vendor/simplex-noise.js';
+
+// Deterministic PRNG so all clients share the same organic flame noise table
+const lightNoise2D = createNoise2D(
+    (() => {
+        let s = 0x9e3779b9;
+        return () => {
+            s = (s * 1664525 + 1013904223) >>> 0;
+            return s / 0x100000000;
+        };
+    })()
+);
+
+function hashLightId(id) {
+    if (typeof id !== 'string' || !id) return 42;
+    let h = 2166136261;
+    for (let i = 0; i < id.length; i++) {
+        h ^= id.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+    }
+    return ((h >>> 0) % 10000) * 0.137;
+}
+
+export function computeLightAnimationState(light, nowSec) {
+    let effectiveColor = light.lightColor;
+    let radMultiplier = 1.0;
+
+    if (light.animationType && light.animationType !== 'none') {
+        const speed = light.animationSpeed || 1.0;
+        const intensity = light.animationIntensity || 0.1;
+        const seed = hashLightId(light.id);
+        const phase = nowSec * speed * 2 + seed;
+
+        if (light.animationType === 'flicker') {
+            const jitter = lightNoise2D(nowSec * speed * 1.8, seed);
+            radMultiplier = Math.max(0.7, 1.0 + jitter * intensity);
+            if (jitter > 0 && effectiveColor) {
+                const warmTint = light.animationColor2 || '#ffe082';
+                effectiveColor = interpolateColors(effectiveColor, warmTint, Math.min(0.45, jitter * 0.45));
+            }
+        } else if (light.animationType === 'pulse') {
+            const pulse = Math.sin(phase * 0.8) * intensity;
+            radMultiplier = Math.max(0.7, 1.0 + pulse);
+        } else if (light.animationType === 'color_shift') {
+            const t = (Math.sin(phase * 0.9) + 1) / 2;
+            effectiveColor = interpolateColors(light.lightColor, light.animationColor2 || '#ffe082', t);
+            radMultiplier = 1.0 + Math.sin(phase * 1.8) * 0.05 * intensity;
+        }
+    }
+
+    return { effectiveColor, radMultiplier };
+}
 import {
     computePortalSightFrustum,
     computeProjectedPortalData,
@@ -451,27 +503,7 @@ export function renderFogOfWarLayer(width, height, options = {}) {
                     return;
                 }
 
-                let effectiveColor = light.lightColor;
-                let radMultiplier = 1.0;
-                if (light.animationType && light.animationType !== 'none') {
-                    const speed = light.animationSpeed || 1.0;
-                    const intensity = light.animationIntensity || 0.1;
-                    const seed = typeof light.id === 'string' ? (light.id.charCodeAt(0) || 1) * 17 : 42;
-                    const phase = nowSec * speed * 2 + seed;
-
-                    if (light.animationType === 'flicker') {
-                        const jitter =
-                            Math.sin(phase * 3.7) * 0.5 + Math.sin(phase * 7.1) * 0.3 + Math.sin(phase * 13.9) * 0.2;
-                        radMultiplier = Math.max(0.7, 1.0 + jitter * intensity);
-                    } else if (light.animationType === 'pulse') {
-                        const pulse = Math.sin(phase * 0.8) * intensity;
-                        radMultiplier = Math.max(0.7, 1.0 + pulse);
-                    } else if (light.animationType === 'color_shift') {
-                        const t = (Math.sin(phase * 0.9) + 1) / 2;
-                        effectiveColor = interpolateColors(light.lightColor, light.animationColor2 || '#ffe082', t);
-                        radMultiplier = 1.0 + Math.sin(phase * 1.8) * 0.05 * intensity;
-                    }
-                }
+                let { effectiveColor, radMultiplier } = computeLightAnimationState(light, nowSec);
 
                 const radiusBright =
                     baseBrightDist > 0
@@ -786,28 +818,8 @@ export function renderLightFloorWashPass(ctxFloor, width, height, options = {}) 
             return;
         }
 
-        let effectiveColor = light.lightColor;
+        let { effectiveColor, radMultiplier } = computeLightAnimationState(light, nowSec);
         if (!effectiveColor || effectiveColor === '#ffffff' || effectiveColor.toLowerCase() === '#fff') return;
-
-        let radMultiplier = 1.0;
-        if (light.animationType && light.animationType !== 'none') {
-            const speed = light.animationSpeed || 1.0;
-            const intensity = light.animationIntensity || 0.1;
-            const seed = typeof light.id === 'string' ? (light.id.charCodeAt(0) || 1) * 17 : 42;
-            const phase = nowSec * speed * 2 + seed;
-
-            if (light.animationType === 'flicker') {
-                const jitter = Math.sin(phase * 3.7) * 0.5 + Math.sin(phase * 7.1) * 0.3 + Math.sin(phase * 13.9) * 0.2;
-                radMultiplier = Math.max(0.7, 1.0 + jitter * intensity);
-            } else if (light.animationType === 'pulse') {
-                const pulse = Math.sin(phase * 0.8) * intensity;
-                radMultiplier = Math.max(0.7, 1.0 + pulse);
-            } else if (light.animationType === 'color_shift') {
-                const t = (Math.sin(phase * 0.9) + 1) / 2;
-                effectiveColor = interpolateColors(light.lightColor, light.animationColor2 || '#ffe082', t);
-                radMultiplier = 1.0 + Math.sin(phase * 1.8) * 0.05 * intensity;
-            }
-        }
 
         const radiusBright =
             baseBrightDist > 0

@@ -3,6 +3,7 @@
 
 import { STANDARD_DAMAGE_TYPES, evaluateDiceHelper, escapeMassRollHtml } from './creature-parser.js';
 import { parseSpellMacro } from './creature-spells.js';
+import { renderVttIconHtml } from '../vtt-icons.js';
 
 export { parseSpellMacro };
 
@@ -443,7 +444,7 @@ export function showMassRollDialog({ abilityName, charName, initialMode, hasAtta
     dialog.innerHTML = `
         <div class="mass-roll-header">
             <div class="mass-roll-title">
-                <i class="fa-solid fa-dice-d20"></i>
+                ${renderVttIconHtml('d20')}
                 <span>Mass Roll: ${escapeMassRollHtml(abilityName)}</span>
             </div>
             <button type="button" class="mass-roll-close" id="btn-mass-roll-close" title="Close"><i class="fa-solid fa-xmark"></i></button>
@@ -479,7 +480,7 @@ export function showMassRollDialog({ abilityName, charName, initialMode, hasAtta
                 <div class="mass-roll-label">Roll Mode</div>
                 <div class="mass-roll-mode-group" id="mass-roll-mode-group">
                     <button type="button" class="mass-roll-mode-btn ${currentMode === 'normal' ? 'active' : ''}" data-mode="normal">
-                        <i class="fa-solid fa-dice"></i> Normal
+                        ${renderVttIconHtml('dice')} Normal
                     </button>
                     <button type="button" class="mass-roll-mode-btn ${currentMode === 'adv' ? 'active' : ''}" data-mode="adv">
                         <i class="fa-solid fa-angles-up"></i> Advantage
@@ -496,7 +497,7 @@ export function showMassRollDialog({ abilityName, charName, initialMode, hasAtta
         <div class="mass-roll-footer">
             <button type="button" class="btn-mass-roll-cancel" id="btn-mass-roll-cancel">Cancel</button>
             <button type="button" class="btn-mass-roll-confirm" id="btn-mass-roll-confirm">
-                <i class="fa-solid fa-dice-d20"></i> <span id="btn-mass-roll-confirm-label">Roll 2 Attacks</span>
+                ${renderVttIconHtml('d20')} <span id="btn-mass-roll-confirm-label">Roll 2 Attacks</span>
             </button>
         </div>
     `;

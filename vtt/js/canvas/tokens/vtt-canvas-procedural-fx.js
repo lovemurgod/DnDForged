@@ -30,7 +30,7 @@ export const DAMAGE_TYPE_COLORS = {
  */
 export function generateDamageTypeSVG(type, radius = 25, options = {}) {
     const norm = (type || 'untyped').trim().toLowerCase();
-    const size = Math.max(70, Math.round(radius * 2.8));
+    const size = Math.max(24, Math.round(radius * 2.8));
     const half = size / 2;
     const r = radius * 1.05;
 
@@ -405,10 +405,19 @@ export function generateDamageTypeSVG(type, radius = 25, options = {}) {
         transformStr = `transform="rotate(${angle} ${half} ${half})"`;
     }
 
+    const strokeScale = Math.max(0.55, Math.min(2.5, radius / 25));
+    const scaledContent =
+        Math.abs(strokeScale - 1) > 0.05
+            ? content.replace(
+                  /stroke-width="([\d.]+)"/g,
+                  (_, w) => `stroke-width="${(parseFloat(w) * strokeScale).toFixed(2)}"`
+              )
+            : content;
+
     return `
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" class="vtt-procedural-vector-fx ${norm}">
             <g ${transformStr}>
-                ${content}
+                ${scaledContent}
             </g>
         </svg>
     `.trim();

@@ -4,7 +4,13 @@
  * tiered Escape key stack, and sidebar tab navigation for ForgeDVTT.
  */
 
-import { activateModalA11y, deactivateModalA11y, handleModalTabTrap, isModalVisible } from '../vtt-a11y-modal.js';
+import {
+    activateModalA11y,
+    deactivateModalA11y,
+    handleModalTabTrap,
+    isModalVisible,
+    syncBackgroundInert
+} from '../vtt-a11y-modal.js';
 
 function syncTabAriaSelected(tabs, activeTab) {
     tabs.forEach((t) => {
@@ -192,10 +198,37 @@ export function setupUniversalModalDismissal() {
                             activateModalA11y(added, document);
                         }
                     }
+                    let removedModal = false;
                     for (const removed of mutation.removedNodes) {
-                        if (removed instanceof Element && removed._a11yActive) {
+                        if (!(removed instanceof Element)) continue;
+                        if (removed._a11yActive) {
                             deactivateModalA11y(removed, document);
+                            removedModal = true;
                         }
+                        if (typeof removed.querySelectorAll === 'function') {
+                            for (const child of removed.querySelectorAll('*')) {
+                                if (child._a11yActive) {
+                                    deactivateModalA11y(child, document);
+                                    removedModal = true;
+                                }
+                            }
+                        }
+                        if (
+                            !removedModal &&
+                            (removed.classList.contains('vtt-modal-backdrop') ||
+                                removed.classList.contains('creature-selector-modal') ||
+                                removed.classList.contains('vtt-sheet-submodal-overlay') ||
+                                removed.classList.contains('vtt-sheet-submodal-high') ||
+                                removed.classList.contains('vtt-sheet-submodal') ||
+                                removed.classList.contains('vtt-tv-cal-modal') ||
+                                removed.classList.contains('vtt-modal') ||
+                                removed.classList.contains('vtt-overlay-panel'))
+                        ) {
+                            removedModal = true;
+                        }
+                    }
+                    if (removedModal) {
+                        syncBackgroundInert(document);
                     }
                 }
             }
@@ -351,6 +384,11 @@ export function setupUniversalModalDismissal() {
             const actionBtn = target.closest('[data-action="add-allowlist-user"]');
             if (actionBtn && typeof window.addAllowlistUser === 'function') {
                 window.addAllowlistUser();
+            }
+
+            const openPrepBtn = target.closest('#btn-bestiary-manage-sources, #btn-handouts-manage-sources');
+            if (openPrepBtn) {
+                window.open(window.__FORGEDVTT_STATIC_WEB__ ? '../prep/' : '/', '_blank', 'noopener');
             }
         });
     }

@@ -2,10 +2,13 @@ import express from 'express';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
+import crypto from 'crypto';
 import { execFileSync } from 'child_process';
 import multer from 'multer';
 import {
+    ASSETS_DIR,
     DATA_DIR,
+    DISCORD_CACHE_DIR,
     UPLOADS_DIR,
     campaigns,
     chatLogs,
@@ -18,6 +21,8 @@ import {
     saveChat,
     verifyGmOrSecret
 } from '../state.js';
+import { invalidateAssetTree } from './assets.js';
+import { safeFetchPublicUrl } from '../url-safety.js';
 import {
     atomicWriteFileSync,
     createCampaignTemplate,
@@ -821,6 +826,134 @@ campaignsRouter.post('/server/upload-asset', verifyGmOrSecret, prepAssetUpload.s
         url: `/vtt-uploads/${req.file.filename}`,
         filename: req.file.filename
     });
+});
+
+// Localize cached Discord CDN URLs into ASSETS_DIR/discord-localized/ so tokens work offline & in static web
+const LOCALIZE_DISCORD_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.webm', '.mp4']);
+function isDiscordMediaUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string' || !rawUrl.startsWith('https://')) return false;
+    try {
+        const h = new URL(rawUrl.trim()).hostname.toLowerCase();
+        return (
+            h === 'discordapp.com' ||
+            h.endsWith('.discordapp.com') ||
+            h === 'discordapp.net' ||
+            h.endsWith('.discordapp.net') ||
+            h === 'discord.com' ||
+            h.endsWith('.discord.com')
+        );
+    } catch {
+        return false;
+    }
+}
+
+campaignsRouter.post('/campaigns/:id/localize-discord-media', verifyGmOrSecret, async (req, res) => {
+    const campId = req.params.id;
+    const campaign = campaigns[campId];
+    if (!campaign) {
+        return res.status(404).json({ success: false, error: 'Campaign not found' });
+    }
+
+    const localizedDir = path.join(ASSETS_DIR, 'discord-localized');
+    if (!fs.existsSync(localizedDir)) {
+        fs.mkdirSync(localizedDir, { recursive: true });
+    }
+
+    const urlMap = new Map();
+    let failedCount = 0;
+
+    const localizeUrl = async (rawUrl) => {
+        if (!isDiscordMediaUrl(rawUrl)) return null;
+        if (urlMap.has(rawUrl)) return urlMap.get(rawUrl);
+
+        let parsed;
+        try {
+            parsed = new URL(rawUrl.trim());
+        } catch {
+            failedCount++;
+            return null;
+        }
+        const extMatch = parsed.pathname.match(/\.([a-zA-Z0-9]+)$/);
+        const ext = extMatch ? `.${extMatch[1].toLowerCase()}` : '.png';
+        if (!LOCALIZE_DISCORD_EXTS.has(ext)) {
+            failedCount++;
+            return null;
+        }
+
+        const hash = crypto.createHash('md5').update(rawUrl).digest('hex');
+        const filename = `${hash}${ext}`;
+        const destPath = path.resolve(localizedDir, filename);
+        if (!isValidAssetPath(destPath, ASSETS_DIR)) {
+            failedCount++;
+            return null;
+        }
+
+        if (!fs.existsSync(destPath)) {
+            const cachedPath = path.resolve(DISCORD_CACHE_DIR, filename);
+            if (isValidAssetPath(cachedPath, DISCORD_CACHE_DIR) && fs.existsSync(cachedPath)) {
+                fs.copyFileSync(cachedPath, destPath);
+            } else {
+                try {
+                    const { response } = await safeFetchPublicUrl(parsed.href, { maxRedirects: 0 });
+                    if (response.status === 200) {
+                        const buf = Buffer.from(await response.arrayBuffer());
+                        fs.writeFileSync(destPath, buf);
+                    } else {
+                        failedCount++;
+                        return null;
+                    }
+                } catch {
+                    failedCount++;
+                    return null;
+                }
+            }
+        }
+
+        const localAssetUrl = `/assets/discord-localized/${filename}`;
+        urlMap.set(rawUrl, localAssetUrl);
+        return localAssetUrl;
+    };
+
+    let localizedCount = 0;
+    const rewriteField = async (obj, key) => {
+        if (!obj || typeof obj[key] !== 'string') return;
+        const next = await localizeUrl(obj[key]);
+        if (next && next !== obj[key]) {
+            obj[key] = next;
+            localizedCount++;
+        }
+    };
+
+    for (const ch of Object.values(campaign.characters || {})) {
+        await rewriteField(ch, 'tokenImage');
+        await rewriteField(ch, 'avatar');
+        await rewriteField(ch, 'img');
+        if (Array.isArray(ch.tokenImages)) {
+            for (const entry of ch.tokenImages) {
+                if (entry && typeof entry === 'object') {
+                    await rewriteField(entry, 'url');
+                }
+            }
+        }
+    }
+
+    for (const m of Object.values(campaign.maps || {})) {
+        await rewriteField(m, 'img');
+        await rewriteField(m, 'backgroundUrl');
+        for (const tok of Object.values(m.tokens || {})) {
+            await rewriteField(tok, 'img');
+        }
+    }
+
+    if (localizedCount > 0) {
+        saveCampaigns();
+        invalidateAssetTree();
+        if (typeof broadcastSyncFn === 'function') {
+            broadcastSyncFn(campId);
+        }
+    }
+
+    return res.json({ success: true, localizedCount, failedCount });
 });
 
 // Roll20 auto-conversion helper export check (kept ready for /campaigns/:id/import-entity)

@@ -397,8 +397,8 @@ imageRouter.get(['/img/*', '/vtt/img/*'], async (req, res, next) => {
 
     // Prevent path traversal and normalize vtt prefix
     let safePath = path.normalize(decodedPath).replace(/^(\.\.[\/\\])+/, '');
-    safePath = safePath.replace(/^[\\/]?(?:vtt[\\/])/i, '');
-    if (!safePath.startsWith('img') && !safePath.startsWith('/img') && !safePath.startsWith('\\img')) {
+    safePath = safePath.replace(/^[\\/]?(?:vtt[\\/])/i, '').replace(/^[/\\]+/, '');
+    if (!safePath.startsWith('img')) {
         safePath = path.join('img', safePath);
     }
 

@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   gmCreateCampaign: (data) => ipcRenderer.invoke('gm-create-campaign', data),
   gmDeleteCampaign: (id) => ipcRenderer.invoke('gm-delete-campaign', id),
   gmDuplicateCampaign: (id) => ipcRenderer.invoke('gm-duplicate-campaign', id),
+  gmLocalizeDiscordMedia: (id) => ipcRenderer.invoke('gm-localize-discord-media', id),
   gmExportCampaign: (id) => ipcRenderer.invoke('gm-export-campaign', id),
   gmImportCampaign: (filePath) => ipcRenderer.invoke('gm-import-campaign', filePath),
   gmExportGranular: (params) => ipcRenderer.invoke('gm-export-granular', params),
@@ -72,6 +73,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sourcesExecuteBulkImport: (params) => ipcRenderer.invoke('sources-execute-bulk-import', params),
   sourcesResetCampaign: (campaignId) => ipcRenderer.invoke('sources-reset-campaign', campaignId),
   sourcesImportFromUrl: (params) => ipcRenderer.invoke('sources-import-from-url', params),
+  sourcesUploadAdventureImages: (params) => ipcRenderer.invoke('sources-upload-adventure-images', params),
   sourcesSyncToServer: () => ipcRenderer.invoke('sources-sync-to-server'),
 
   // Direct STUN P2P Room Management

@@ -179,62 +179,98 @@ export function calcGeometryCenter(shape, geom) {
     return { x: 0, y: 0 };
 }
 
-export function renderTraps(ctx, traps, isGM, zoom = 1) {
-    if (!Array.isArray(traps) || traps.length === 0) return;
+export function renderTraps(ctx, traps, isGM, zoom = 1, options = null) {
+    if (!ctx || !Array.isArray(traps) || traps.length === 0) return;
 
+    const opts = typeof options === 'function' ? { isPointVisible: options } : options || {};
+    const isPointVisible = typeof opts.isPointVisible === 'function' ? opts.isPointVisible : null;
+    const fogCanvas = opts.fogCanvas || null;
+    const offCanvas = opts.offDrawingCanvas || null;
+    const offCtx = opts.offDrawingCtx || null;
+    const useFogMask = Boolean(
+        fogCanvas &&
+        offCanvas &&
+        offCtx &&
+        typeof offCtx.drawImage === 'function' &&
+        typeof ctx.drawImage === 'function' &&
+        ctx.canvas
+    );
+
+    let targetCtx = ctx;
+    if (useFogMask) {
+        const mapW = ctx.canvas.width;
+        const mapH = ctx.canvas.height;
+        if (offCanvas.width !== mapW || offCanvas.height !== mapH) {
+            offCanvas.width = mapW;
+            offCanvas.height = mapH;
+        } else {
+            offCtx.clearRect(0, 0, mapW, mapH);
+        }
+        targetCtx = offCtx;
+    }
+
+    let renderedCount = 0;
     traps.forEach((trap) => {
         if (!isGM && !trap.isRevealed) return;
 
-        ctx.save();
+        const g = trap.geom;
+        if (!g) return;
+
+        const center = calcGeometryCenter(trap.shape, g);
+        if (!useFogMask && isPointVisible && !isPointVisible(center.x, center.y)) {
+            return;
+        }
+
+        renderedCount++;
+        targetCtx.save();
         const isSpent = trap.isSpent && !trap.repeatTrigger;
         const strokeColor = isSpent ? 'rgba(239, 68, 68, 0.4)' : '#ef4444';
         const fillColor = isSpent ? 'rgba(100, 116, 139, 0.15)' : 'rgba(239, 68, 68, 0.18)';
 
-        ctx.strokeStyle = strokeColor;
-        ctx.fillStyle = fillColor;
-        ctx.lineWidth = 2.5 / zoom;
-        ctx.setLineDash([8 / zoom, 5 / zoom]);
+        targetCtx.strokeStyle = strokeColor;
+        targetCtx.fillStyle = fillColor;
+        targetCtx.lineWidth = 2.5 / zoom;
+        targetCtx.setLineDash([8 / zoom, 5 / zoom]);
 
-        const g = trap.geom;
-        if (!g) {
-            ctx.restore();
-            return;
-        }
-
-        ctx.beginPath();
+        targetCtx.beginPath();
         if (trap.shape === 'rect') {
-            ctx.rect(g.x, g.y, g.w, g.h);
+            targetCtx.rect(g.x, g.y, g.w, g.h);
         } else if (trap.shape === 'circle') {
-            ctx.arc(g.cx, g.cy, g.r !== undefined ? g.r : 20, 0, Math.PI * 2);
+            targetCtx.arc(g.cx, g.cy, g.r !== undefined ? g.r : 20, 0, Math.PI * 2);
         } else if (trap.shape === 'line') {
-            ctx.moveTo(g.x1, g.y1);
-            ctx.lineTo(g.x2, g.y2);
+            targetCtx.moveTo(g.x1, g.y1);
+            targetCtx.lineTo(g.x2, g.y2);
         } else if (trap.shape === 'polygon' && g.points && g.points.length >= 2) {
-            ctx.moveTo(g.points[0].x, g.points[0].y);
+            targetCtx.moveTo(g.points[0].x, g.points[0].y);
             for (let i = 1; i < g.points.length; i++) {
-                ctx.lineTo(g.points[i].x, g.points[i].y);
+                targetCtx.lineTo(g.points[i].x, g.points[i].y);
             }
-            ctx.closePath();
+            targetCtx.closePath();
         }
 
-        if (trap.shape !== 'line') ctx.fill();
-        ctx.stroke();
-        ctx.setLineDash([]);
+        if (trap.shape !== 'line') targetCtx.fill();
+        targetCtx.stroke();
+        targetCtx.setLineDash([]);
 
-        // Center Badge
-        const center = calcGeometryCenter(trap.shape, g);
-
-        // Draw status icon / label
-        ctx.fillStyle = isSpent ? '#94a3b8' : '#fee2e2';
-        ctx.font = `bold ${Math.max(10, 13 / zoom)}px "Open Sans", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
+        // Draw status icon / label (center already computed above)
+        targetCtx.fillStyle = isSpent ? '#94a3b8' : '#fee2e2';
+        targetCtx.font = `bold ${Math.max(10, 13 / zoom)}px "Open Sans", sans-serif`;
+        targetCtx.textAlign = 'center';
+        targetCtx.textBaseline = 'middle';
 
         const label = isSpent ? '⚡ [Sprung]' : `⚠️ ${trap.name || 'Trap'}`;
-        ctx.fillText(label, center.x, center.y);
+        targetCtx.fillText(label, center.x, center.y);
 
-        ctx.restore();
+        targetCtx.restore();
     });
+
+    if (useFogMask && renderedCount > 0) {
+        offCtx.save();
+        offCtx.globalCompositeOperation = 'destination-out';
+        offCtx.drawImage(fogCanvas, 0, 0, ctx.canvas.width, ctx.canvas.height);
+        offCtx.restore();
+        ctx.drawImage(offCanvas, 0, 0);
+    }
 }
 
 export function rollTrapSave(trapId, tokenId, ability, dc, options = {}) {

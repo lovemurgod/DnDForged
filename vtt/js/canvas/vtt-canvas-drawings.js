@@ -389,7 +389,8 @@ export function renderDrawingsPass(
     drawingImageCache,
     renderAllFn,
     zoom = 1.0,
-    activeTool = 'select'
+    activeTool = 'select',
+    fogCanvas = null
 ) {
     const isGmViewing = userRole === 'GM';
     const layerDrawings = Object.values(drawings)
@@ -402,7 +403,16 @@ export function renderDrawingsPass(
             currentPaintStroke.type === 'eraser' &&
             (currentPaintStroke.layer || 'token') === targetLayer);
 
-    if (!hasEraser) {
+    const shouldMaskByFog = Boolean(
+        fogCanvas &&
+        offDrawingCanvas &&
+        offDrawingCtx &&
+        typeof offDrawingCtx.drawImage === 'function' &&
+        typeof ctxInteraction?.drawImage === 'function' &&
+        ctxInteraction?.canvas
+    );
+
+    if (!hasEraser && !shouldMaskByFog) {
         layerDrawings.forEach((d) => {
             const drawingLayer = d.layer || 'token';
             if (drawingLayer !== activeLayer && !isGmViewing) return;
@@ -438,8 +448,8 @@ export function renderDrawingsPass(
         return;
     }
 
-    const mapW = ctxInteraction.canvas.width;
-    const mapH = ctxInteraction.canvas.height;
+    const mapW = ctxInteraction?.canvas?.width || offDrawingCanvas.width || 2000;
+    const mapH = ctxInteraction?.canvas?.height || offDrawingCanvas.height || 1500;
     if (offDrawingCanvas.width !== mapW || offDrawingCanvas.height !== mapH) {
         offDrawingCanvas.width = mapW;
         offDrawingCanvas.height = mapH;
@@ -493,6 +503,13 @@ export function renderDrawingsPass(
             renderAllFn,
             ctxInteraction
         );
+        offDrawingCtx.restore();
+    }
+
+    if (shouldMaskByFog) {
+        offDrawingCtx.save();
+        offDrawingCtx.globalCompositeOperation = 'destination-out';
+        offDrawingCtx.drawImage(fogCanvas, 0, 0, mapW, mapH);
         offDrawingCtx.restore();
     }
 

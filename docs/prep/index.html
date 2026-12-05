@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https: wss:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*; media-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*; connect-src 'self' https: wss: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*;">
   <title>ForgeDVTT — Session Prep &amp; Control Center</title>
   <meta name="description" content="Prepare D&amp;D 5e campaigns, characters, and homebrew in your browser with ForgeDVTT Session Prep. Local storage with optional Chrome/Edge folder sync.">
   <link rel="canonical" href="https://forgedvtt.com/prep/">
@@ -23,12 +23,12 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css?v=mx3fxwaf">
+  <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css?v=mxafhes0">
   <link rel="icon" type="image/x-icon" href="../favicon.ico">
   <link rel="icon" type="image/svg+xml" href="../favicon.svg">
   <link rel="icon" type="image/png" sizes="96x96" href="../favicon-96x96.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../apple-touch-icon.png">
-  <link rel="stylesheet" href="dashboard.css?v=mx3fxwaf">
+  <link rel="stylesheet" href="dashboard.css?v=mxafhes0">
 </head>
 
 <body>
@@ -431,6 +431,10 @@
               <button class="btn btn-sm btn-outline web-prep-only" id="btn-gm-restore-backup"
                 title="Restore campaigns and sources from a backup JSON">
                 <i class="fa-solid fa-file-import" aria-hidden="true"></i> Restore
+              </button>
+              <button class="btn btn-sm btn-outline" id="btn-gm-localize-discord"
+                title="Copy cached Discord CDN tokens/images into local /assets/ so they work offline and online">
+                <i class="fa-solid fa-cloud-arrow-down" aria-hidden="true"></i> Localize Discord
               </button>
               <button class="btn btn-sm btn-outline" id="btn-gm-import-campaign"
                 title="Import an exported campaign (.zip or .json)">
@@ -1903,6 +1907,23 @@
                 <textarea id="edit-source-attribution" rows="2"
                   placeholder="Not specified (verify with source)"></textarea>
               </div>
+
+              <div class="input-group span-2 vtt-hidden" id="edit-source-adventure-assets">
+                <label for="edit-source-image-base-url">Adventure Artwork (Maps &amp; Handouts)</label>
+                <input type="url" id="edit-source-image-base-url"
+                  placeholder="Optional Remote Image Base URL (e.g. https://example.com/img/)" />
+                <div style="display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-xs btn-outline" id="btn-upload-adventure-folder">
+                    📁 Upload Artwork Folder
+                  </button>
+                  <button type="button" class="btn btn-xs btn-outline" id="btn-upload-adventure-images">
+                    🖼️ Upload Artwork Files
+                  </button>
+                  <input type="file" id="input-adventure-images-folder" webkitdirectory directory multiple style="display:none;" />
+                  <input type="file" id="input-adventure-images-files" multiple accept="image/*" style="display:none;" />
+                  <span class="text-muted" id="adventure-images-status" style="font-size:0.82rem;"></span>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -2477,9 +2498,9 @@
   </div>
 
   <script src="static-flag.js"></script>
-  <script src="static-storage-driver.js?v=mx3fxwaf"></script>
-  <script src="web-api-bridge.js?v=mx3fxwaf"></script>
-  <script type="module" src="dashboard.js?v=mx3fxwaf"></script>
+  <script src="static-storage-driver.js?v=mxafhes0"></script>
+  <script src="web-api-bridge.js?v=mxafhes0"></script>
+  <script type="module" src="dashboard.js?v=mxafhes0"></script>
 </body>
 
 </html>

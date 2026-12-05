@@ -506,6 +506,20 @@
                             title="Purple" aria-label="Purple"></button>
                     </div>
                 </div>
+                <div id="mobile-cone-options" class="vtt-hidden" style="margin-top: 10px;">
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label for="mobile-cone-angle" style="font-size: 0.8rem; display: block; margin-bottom: 4px;">Cone Arc Angle (°)</label>
+                        <div style="display: flex; gap: 8px; align-items: center;">
+                            <select id="mobile-cone-preset" style="flex: 1.2;">
+                                <option value="53.13" selected>5e Rule (W = L, 53°)</option>
+                                <option value="60">60° Cone</option>
+                                <option value="90">90° Cone</option>
+                                <option value="custom">Custom...</option>
+                            </select>
+                            <input type="number" id="mobile-cone-angle" value="53.13" min="45" max="90" step="any" style="flex: 0.8;">
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -1187,6 +1201,12 @@
                                     title="Bestiary Token Drop Settings" style="flex-shrink: 0; padding: 0 10px;">
                                     <i class="fa-solid fa-gear"></i>
                                 </button>
+                                <button id="btn-bestiary-manage-sources" type="button"
+                                    class="btn btn-secondary btn-icon gm-only"
+                                    title="Manage &amp; Import Sources (Opens Prep)"
+                                    style="flex-shrink: 0; padding: 0 10px;">
+                                    <i class="fa-solid fa-book-medical"></i>
+                                </button>
                             </div>
 
                             <!-- Tabular Bestiary Table Container -->
@@ -1570,6 +1590,18 @@
 
                                     <!-- Live Swatch & Font Preview Chip -->
                                     <div id="theme-preview-chip" class="theme-preview-chip"></div>
+
+                                    <!-- Icon Pack Selector -->
+                                    <div class="config-setting" style="margin-top: 10px;">
+                                        <label for="config-icon-pack-select"
+                                            title="Switch damage and dice icons between FontAwesome, Game-icons.net, and SVG Repo packs">
+                                            UI Icon Pack
+                                        </label>
+                                        <select id="config-icon-pack-select"
+                                            style="width: 175px; padding: 4px 8px; font-size: 0.8rem; background: var(--color-bg-card); color: var(--color-text-primary); border: 1px solid var(--color-gold-base); border-radius: 4px;">
+                                            <!-- Loaded dynamically by vtt-themes.js -->
+                                        </select>
+                                    </div>
 
                                     <!-- Themed Battlemap Cursors Toggle -->
                                     <div class="config-setting" style="margin-top: 10px;">
@@ -3391,6 +3423,11 @@
                         <i class="fa-solid fa-arrow-left"></i> <span id="import-back-text">Back</span>
                     </button>
                     <h3><i class="fa-solid fa-file-import text-gradient-gold"></i> Campaign Handouts Importer</h3>
+                    <button id="btn-handouts-manage-sources" type="button"
+                        class="btn btn-secondary btn-xxs gm-only"
+                        title="Import Adventure Modules in Prep">
+                        <i class="fa-solid fa-book-medical"></i> Manage Sources
+                    </button>
                 </div>
                 <button id="btn-import-handout-close" class="import-close-btn" title="Close Importer"><i
                         class="fa-solid fa-xmark"></i></button>
@@ -3819,7 +3856,7 @@
                 <option value="line" selected>Line (Default Ruler)</option>
                 <option value="circle">Circle (Sphere/Cylinder)</option>
                 <option value="square">Square (Cube)</option>
-                <option value="cone">Cone (90° Sector)</option>
+                <option value="cone">Cone (5e Triangle / Sector)</option>
                 <option value="beam">Beam (Line/Rectangle)</option>
             </select>
         </div>

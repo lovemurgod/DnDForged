@@ -952,6 +952,19 @@ function createWindow() {
     });
 
     attachWindowSecurityGuards(mainWindow);
+    if (!globalThis.__forgedvttMainWebRequestHooked && mainWindow.webContents?.session?.webRequest) {
+        globalThis.__forgedvttMainWebRequestHooked = true;
+        mainWindow.webContents.session.webRequest.onBeforeSendHeaders(
+            { urls: ['http://localhost:*/*', 'http://127.0.0.1:*/*'] },
+            (details, callback) => {
+                const headers = { ...details.requestHeaders };
+                if (mainWindow && !mainWindow.isDestroyed() && details.webContentsId === mainWindow.webContents.id) {
+                    headers['x-server-secret'] = SERVER_INTERNAL_SECRET;
+                }
+                callback({ requestHeaders: headers });
+            }
+        );
+    }
     mainWindow.loadFile(path.join(__dirname, 'ui', 'index.html'));
 
     mainWindow.on('show', () => {
@@ -2202,6 +2215,27 @@ function unpackAssetsToCampaign(extractedAssetsDir, targetCampaignId, throwOnFai
     return count;
 }
 
+// Localize cached Discord media for a campaign
+secureIpcHandle('gm-localize-discord-media', async (_, campId) => {
+    try {
+        const res = await fetch(
+            `http://127.0.0.1:${getServerPort()}/api/campaigns/${encodeURIComponent(campId)}/localize-discord-media`,
+            {
+                method: 'POST',
+                headers: internalHeaders()
+            }
+        );
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.success) {
+            appendLog(`[Campaigns] Localized ${data.localizedCount || 0} Discord media item(s) for campaign ${campId}`);
+            return data;
+        }
+        return { success: false, error: data.error || `HTTP ${res.status}` };
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
+});
+
 // Campaign Duplication IPC
 secureIpcHandle('gm-duplicate-campaign', async (_, campId) => {
     try {
@@ -3298,6 +3332,39 @@ secureIpcHandle('sources-sync-to-server', async () => {
     await syncSourcesToServer();
     appendLog('[Sources] Explicitly synchronized source filters and custom homebrew with VTT.');
     return { success: true };
+});
+
+secureIpcHandle('sources-upload-adventure-images', async (_, { code, files } = {}) => {
+    const cleanCode =
+        String(code || 'ADV')
+            .replace(/[^a-zA-Z0-9_-]/g, '')
+            .trim() || 'ADV';
+    const advRoot = path.resolve(sourceManager.campaignDataDir, 'assets', 'img', 'adventure');
+    let uploaded = 0;
+    for (const item of files || []) {
+        if (!item || !item.bytes) continue;
+        const rawName = String(item.relativePath || item.name || '').replace(/\\/g, '/');
+        let relPath = rawName;
+        const marker = rawName.toLowerCase().indexOf('img/adventure/');
+        if (marker !== -1) {
+            relPath = rawName.slice(marker + 'img/adventure/'.length);
+        } else {
+            const stripped = rawName.replace(/^\/+/, '');
+            relPath = stripped.toLowerCase().startsWith(`${cleanCode.toLowerCase()}/`)
+                ? stripped
+                : `${cleanCode}/${path.basename(stripped)}`;
+        }
+        const dest = path.resolve(advRoot, relPath);
+        if (!dest.startsWith(advRoot + path.sep)) continue;
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, Buffer.from(item.bytes));
+        uploaded++;
+    }
+    if (uploaded > 0) {
+        await syncSourcesToServer();
+        appendLog(`[Sources] Stored ${uploaded} adventure artwork file(s) for ${cleanCode}.`);
+    }
+    return { success: true, uploaded };
 });
 
 // App Lifecycle

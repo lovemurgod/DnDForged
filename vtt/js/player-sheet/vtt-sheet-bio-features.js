@@ -4,6 +4,7 @@
 import { evaluateAbilityFormula, extractTextFromEntries, simulateRoll } from './vtt-sheet-rolls.js';
 import { switchModalTab } from './vtt-sheet-importers.js';
 import { escapeHtml } from '../vtt-utils.js';
+import { renderVttIconHtml } from '../vtt-icons.js';
 
 /**
  * Clean a proficiency entry string
@@ -211,7 +212,7 @@ export function renderAbilityRowHtml(card, i, char) {
     const rollChipHtml = evalFormula
         ? `
         <button class="btn btn-xxs btn-secondary pc-ability-roll-chip" data-idx="${i}" data-formula="${evalFormula}" data-name="${card.name}" title="Click to Roll: ${evalFormula}" style="font-family:monospace; border-color:var(--color-gold-base); font-size:0.75rem; padding:2px 6px; display:inline-flex; align-items:center; gap:4px;">
-            <i class="fa-solid fa-dice-d20 text-gradient-gold"></i> ${evalFormula}
+            ${renderVttIconHtml('d20', { extraClass: 'text-gradient-gold' })} ${evalFormula}
         </button>
     `
         : '';
@@ -220,7 +221,7 @@ export function renderAbilityRowHtml(card, i, char) {
     const tableChipHtml = effectiveTable
         ? `
         <button type="button" class="btn btn-xxs btn-secondary pc-ability-table-chip" data-idx="${i}" data-table="${effectiveTable}" title="Click to Roll Table" style="border-color:var(--color-gold-base); font-size:0.75rem; padding:2px 6px; display:inline-flex; align-items:center; gap:4px; font-weight:600; color:var(--color-gold-light);">
-            <i class="fa-solid fa-dice-d20 text-gradient-gold"></i> Roll Table
+            ${renderVttIconHtml('d20', { extraClass: 'text-gradient-gold' })} Roll Table
         </button>
     `
         : '';

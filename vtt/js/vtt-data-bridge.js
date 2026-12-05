@@ -388,20 +388,34 @@ export function initVttDataBridge(vtt) {
 
         monsters.forEach((m) => {
             if (m.cr !== undefined) crs.add(typeof m.cr === 'object' ? String(m.cr.cr) : String(m.cr));
-            if (m.source) sources.add(m.source);
-            if (m.type) types.add(m.type);
-            if (m.subtype) types.add(m.subtype);
-            if (m.size) sizes.add(m.size);
-            if (m.alignment) aligns.add(m.alignment);
-            if (m.environment) m.environment.forEach((e) => envs.add(e));
-            if (m.resistances) m.resistances.forEach((e) => resists.add(e));
-            if (m.immunities) m.immunities.forEach((e) => immunes.add(e));
-            if (m.vulnerabilities) m.vulnerabilities.forEach((e) => vulns.add(e));
-            if (m.damageTypes) m.damageTypes.forEach((e) => dmg.add(e));
-            if (m.saveTypes) m.saveTypes.forEach((e) => saves.add(e));
-            if (m.senses) m.senses.forEach((e) => senses.add(e));
-            if (m.languages) m.languages.forEach((e) => langs.add(e));
-            if (m.movementTypes) m.movementTypes.forEach((e) => moves.add(e));
+            if (m.source) sources.add(String(m.source));
+            if (m.type) {
+                const tStr = typeof m.type === 'object' ? m.type.type || '' : String(m.type);
+                if (tStr) types.add(tStr);
+            }
+            if (m.subtype) types.add(String(m.subtype));
+            if (m.size) {
+                const sStr = Array.isArray(m.size) ? String(m.size[0] || '') : String(m.size);
+                if (sStr) sizes.add(sStr);
+            }
+            if (m.alignment) {
+                const aStr = Array.isArray(m.alignment)
+                    ? m.alignment
+                          .map((a) => (typeof a === 'string' ? a : ''))
+                          .join(' ')
+                          .trim()
+                    : String(m.alignment);
+                if (aStr) aligns.add(aStr);
+            }
+            if (Array.isArray(m.environment)) m.environment.forEach((e) => envs.add(e));
+            if (Array.isArray(m.resistances)) m.resistances.forEach((e) => resists.add(e));
+            if (Array.isArray(m.immunities)) m.immunities.forEach((e) => immunes.add(e));
+            if (Array.isArray(m.vulnerabilities)) m.vulnerabilities.forEach((e) => vulns.add(e));
+            if (Array.isArray(m.damageTypes)) m.damageTypes.forEach((e) => dmg.add(e));
+            if (Array.isArray(m.saveTypes)) m.saveTypes.forEach((e) => saves.add(e));
+            if (Array.isArray(m.senses)) m.senses.forEach((e) => senses.add(e));
+            if (Array.isArray(m.languages)) m.languages.forEach((e) => langs.add(e));
+            if (Array.isArray(m.movementTypes)) m.movementTypes.forEach((e) => moves.add(e));
         });
 
         // CR Dropdowns
@@ -526,12 +540,23 @@ export function initVttDataBridge(vtt) {
     function applyMonsterFilters() {
         const query = searchInput ? searchInput.value.toLowerCase().trim() : '';
         const filtered = monsters.filter((m) => {
+            const mTypeStr = typeof m.type === 'object' ? String(m.type?.type || '') : String(m.type || '');
+            const mSubtypeStr = String(m.subtype || '');
+            const mSizeStr = Array.isArray(m.size) ? String(m.size[0] || '') : String(m.size || '');
+            const mAlignStr = Array.isArray(m.alignment)
+                ? m.alignment
+                      .map((a) => (typeof a === 'string' ? a : ''))
+                      .join(' ')
+                      .trim()
+                : String(m.alignment || '');
+
             // Search Query
             if (query) {
-                const nameMatch = m.name && m.name.toLowerCase().includes(query);
-                const typeMatch =
-                    (m.type || '').toLowerCase().includes(query) || (m.subtype || '').toLowerCase().includes(query);
-                const srcMatch = (m.source || '').toLowerCase().includes(query);
+                const nameMatch = m.name && String(m.name).toLowerCase().includes(query);
+                const typeMatch = mTypeStr.toLowerCase().includes(query) || mSubtypeStr.toLowerCase().includes(query);
+                const srcMatch = String(m.source || '')
+                    .toLowerCase()
+                    .includes(query);
                 if (!nameMatch && !typeMatch && !srcMatch) return false;
             }
 
@@ -542,12 +567,12 @@ export function initVttDataBridge(vtt) {
 
             // Simple OR matches for General metadata
             if (advancedFilters.source.length > 0 && !advancedFilters.source.includes(m.source)) return false;
-            if (advancedFilters.size.length > 0 && !advancedFilters.size.includes(m.size)) return false;
-            if (advancedFilters.alignment.length > 0 && !advancedFilters.alignment.includes(m.alignment)) return false;
+            if (advancedFilters.size.length > 0 && !advancedFilters.size.includes(mSizeStr)) return false;
+            if (advancedFilters.alignment.length > 0 && !advancedFilters.alignment.includes(mAlignStr)) return false;
 
             // Type/Subtype
             if (advancedFilters.type.length > 0) {
-                const typeArr = [m.type, m.subtype].filter(Boolean);
+                const typeArr = [mTypeStr, mSubtypeStr].filter(Boolean);
                 if (!advancedFilters.type.some((t) => typeArr.includes(t))) return false;
             }
 
@@ -2838,13 +2863,37 @@ export function initVttDataBridge(vtt) {
             }
         }
 
-        // Local image path (relative under active <base href>)
-        const baseUrl = 'img/';
-        const mapUrl = baseUrl + targetMap.href.path;
+        // Local image path (relative under active <base href>) with optional remote imageBaseUrl fallback
+        const resolveMapPath = async (rel) => {
+            const localRel = `img/${rel}`;
+            if (adv.imageBaseUrl && !/^(https?:|data:|blob:)/i.test(rel)) {
+                let hasLocal = false;
+                if (window.__staticAssetStore?.getBlob) {
+                    const localBlob = await window.__staticAssetStore.getBlob(localRel).catch(() => null);
+                    hasLocal = Boolean(localBlob?.blob);
+                } else {
+                    try {
+                        const headRes = await fetch(localRel, { method: 'HEAD' });
+                        hasLocal = headRes.ok;
+                    } catch (_) {
+                        hasLocal = false;
+                    }
+                }
+                if (!hasLocal) {
+                    const base = String(adv.imageBaseUrl).trim().replace(/\/+$/, '');
+                    const cleanRel = String(localRel).replace(/^\/+/, '');
+                    return base.toLowerCase().endsWith('/img') && cleanRel.toLowerCase().startsWith('img/')
+                        ? `${base}/${cleanRel.slice(4)}`
+                        : `${base}/${cleanRel}`;
+                }
+            }
+            return localRel;
+        };
+        const mapUrl = await resolveMapPath(targetMap.href.path);
         const thumbPath =
             (targetMap.hrefThumbnail && targetMap.hrefThumbnail.path) ||
             (parentMap && parentMap.hrefThumbnail && parentMap.hrefThumbnail.path);
-        const thumbUrl = thumbPath ? baseUrl + thumbPath : mapUrl;
+        const thumbUrl = thumbPath ? await resolveMapPath(thumbPath) : mapUrl;
 
         // Construct grid
         let mapGrid = { size: 50, offsetX: 0, offsetY: 0, scale: 1.0, feetPerSquare: 5, type: 'square' };

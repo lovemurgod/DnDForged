@@ -12,6 +12,7 @@ import {
     triggerDamageFXAnimation,
     triggerHealingFXAnimation
 } from '../vtt/js/canvas/tokens/vtt-canvas-token-renderer.js';
+import { computeLightAnimationState } from '../vtt/js/canvas/vtt-canvas-fog.js';
 
 describe('Procedural Vector Damage FX & SVG Engine', () => {
     let mockContainer;
@@ -271,5 +272,36 @@ describe('Procedural Vector Damage FX & SVG Engine', () => {
         }
 
         assert.equal(getActiveProceduralFxCount(), 0);
+    });
+
+    it('scales SVG dimensions and stroke widths proportionally for 25px and 200px cell tokens', () => {
+        const smallSvg = generateDamageTypeSVG('lightning', 12.5);
+        assert.ok(smallSvg.includes('width="35" height="35"'), '25px cell token gets proportional 35px burst');
+        assert.ok(smallSvg.includes('stroke-width="1.93"'), 'Small token scales stroke-width down');
+
+        const largeSvg = generateDamageTypeSVG('lightning', 100);
+        assert.ok(largeSvg.includes('width="280" height="280"'), '200px cell token gets proportional 280px burst');
+        assert.ok(largeSvg.includes('stroke-width="8.75"'), 'Large token scales stroke-width up');
+    });
+
+    it('computeLightAnimationState uses distinct full-ID seeds and organic bounded flicker', () => {
+        const lightA = {
+            id: 'light_1',
+            lightColor: '#ff9d3b',
+            animationType: 'flicker',
+            animationSpeed: 1.2,
+            animationIntensity: 0.15,
+            animationColor2: '#ffe082'
+        };
+        const lightB = { ...lightA, id: 'light_2' };
+
+        const a0 = computeLightAnimationState(lightA, 1.25);
+        const b0 = computeLightAnimationState(lightB, 1.25);
+        assert.notEqual(
+            a0.radMultiplier,
+            b0.radMultiplier,
+            'Different light IDs starting with same char flicker independently'
+        );
+        assert.ok(a0.radMultiplier >= 0.7 && b0.radMultiplier >= 0.7, 'Flicker stays within safe radius lower bound');
     });
 });

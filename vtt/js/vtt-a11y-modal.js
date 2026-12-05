@@ -83,15 +83,16 @@ export function getTopmostOpenModal(doc = typeof document !== 'undefined' ? docu
     return null;
 }
 
-function updateBackgroundInert(doc, activeModal) {
+export function updateBackgroundInert(doc, activeModal) {
     if (!doc || typeof doc.getElementById !== 'function') return;
     const workspace = doc.getElementById('vtt-workspace');
     if (!workspace || !('inert' in workspace)) return;
-    if (activeModal && !workspace.contains(activeModal)) {
-        workspace.inert = true;
-    } else if (!activeModal) {
-        workspace.inert = false;
-    }
+    workspace.inert = Boolean(activeModal && !workspace.contains(activeModal));
+}
+
+export function syncBackgroundInert(doc = typeof document !== 'undefined' ? document : null) {
+    if (!doc) return;
+    updateBackgroundInert(doc, getTopmostOpenModal(doc));
 }
 
 export function activateModalA11y(modalEl, doc = typeof document !== 'undefined' ? document : null) {
@@ -100,7 +101,7 @@ export function activateModalA11y(modalEl, doc = typeof document !== 'undefined'
     modalEl._a11yReturnFocus = doc?.activeElement || null;
 
     ensureDialogSemantics(modalEl);
-    updateBackgroundInert(doc, modalEl);
+    updateBackgroundInert(doc, getTopmostOpenModal(doc) || modalEl);
 
     const focusFirst = () => {
         if (!isModalVisible(modalEl)) return;

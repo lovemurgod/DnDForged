@@ -2,6 +2,7 @@
 import { VTTDiceParser } from './vtt-dice-parser.js';
 import { getSafeVttUrl } from './vtt-utils.js';
 import { evaluateSafeMath } from './shared/math-eval.js';
+import { getDamageIconKey, renderVttIconHtml } from './vtt-icons.js';
 
 function stripAllHtmlFallback(html) {
     return String(html || '').replace(/<[^>]*>/g, '');
@@ -1320,6 +1321,11 @@ export function initVttChat(vtt, chatHistory) {
                     rawType.length > 0 ? rawType.charAt(0).toUpperCase() + rawType.slice(1).toLowerCase() : 'Damage';
                 const color = dmgColors[normalizedType] || dmgColors[dr.type] || '#ef9a9a';
                 const icon = dmgIcons[normalizedType] || dmgIcons[dr.type] || 'fa-solid fa-droplet';
+                const dmgIconHtml = renderVttIconHtml(getDamageIconKey(normalizedType), {
+                    faClass: icon,
+                    color,
+                    extraClass: 'macro-row-icon'
+                });
                 const bd = dr.roll
                     ? dr.roll.breakdownStr ||
                       (dr.roll.diceList ? `[${dr.roll.diceList.map((d) => d.val).join(', ')}]` : '')
@@ -1338,7 +1344,7 @@ export function initVttChat(vtt, chatHistory) {
                 return `
                 <div class="macro-card-row">
                     <div class="macro-row-label">
-                        <i class="${icon} macro-row-icon" style="color:${color};"></i>
+                        ${dmgIconHtml}
                         <span>${escapeHtml(normalizedType)}</span>${labelText}${riderBadge}
                     </div>
                     <div class="macro-row-right" style="display:flex; flex-direction:column; align-items:flex-end; gap:2px;">

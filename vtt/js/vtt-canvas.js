@@ -610,7 +610,7 @@ export function initVttCanvas(vtt) {
             if (vtt.role === 'GM') {
                 if (activeLayer === 'notes') isInteractable = true;
             } else {
-                if (note.visibleToPlayers) isInteractable = true;
+                if (note.visibleToPlayers && isPointVisible(note.x, note.y)) isInteractable = true;
             }
             const hitThreshold = Math.max(16, 24 / Math.max(0.1, zoom || 1));
             if (isInteractable && Math.hypot(note.x - x, note.y - y) < hitThreshold) {
@@ -1016,6 +1016,14 @@ export function initVttCanvas(vtt) {
     function drawDrawingObject(ctx, d, isSelected = false) {
         drawDrawingObjectExt(ctx, d, isSelected, activeTool, zoom, drawingImageCache, renderAll, ctxInteraction);
     }
+    function getActiveFogMaskCanvas() {
+        if (!canvasFog || !canvasFog.width || !canvasFog.height) return null;
+        const currentMap = vtt.campaignState?.maps?.[currentMapId];
+        if (currentMap?.lightingSettings?.fogOfWar === false) return null;
+        if (vtt.role === 'GM' && !gmTokenVisionMode) return null;
+        return canvasFog;
+    }
+
     function renderDrawingsPass(targetLayer) {
         renderDrawingsPassExt(
             targetLayer,
@@ -1032,14 +1040,34 @@ export function initVttCanvas(vtt) {
             drawingImageCache,
             renderAll,
             zoom,
-            activeTool
+            activeTool,
+            getActiveFogMaskCanvas()
         );
     }
+    function prepareFogOffscreenCtx(fogMask) {
+        if (!fogMask || !offDrawingCanvas || !offDrawingCtx || !ctxInteraction?.canvas) return null;
+        const mapW = ctxInteraction.canvas.width;
+        const mapH = ctxInteraction.canvas.height;
+        if (offDrawingCanvas.width !== mapW || offDrawingCanvas.height !== mapH) {
+            offDrawingCanvas.width = mapW;
+            offDrawingCanvas.height = mapH;
+        } else {
+            offDrawingCtx.clearRect(0, 0, mapW, mapH);
+        }
+        return offDrawingCtx;
+    }
+
     function renderShapesPass(targetLayer) {
         const isGmViewing = vtt.role === 'GM';
         const layerShapes = Object.values(shapes)
             .filter((s) => (s.layer || 'token') === targetLayer)
             .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+        if (layerShapes.length === 0) return;
+
+        const fogMask = getActiveFogMaskCanvas();
+        const offCtx = prepareFogOffscreenCtx(fogMask);
+        const useFogMask = Boolean(offCtx);
+        const targetCtx = offCtx || ctxInteraction;
 
         layerShapes.forEach((s) => {
             const shapeLayer = s.layer || 'token';
@@ -1049,17 +1077,17 @@ export function initVttCanvas(vtt) {
             const isControlled = isShapeControlledByPlayer(s);
             const isSelected = isControlled && (selectedShapeId === s.id || selectedShapeIds.has(s.id));
 
-            ctxInteraction.save();
+            targetCtx.save();
             if (vtt.role === 'GM' && activeLayer !== shapeLayer) {
-                ctxInteraction.globalAlpha = 0.45;
+                targetCtx.globalAlpha = 0.45;
             }
             if (isSelected) {
-                ctxInteraction.shadowColor = 'var(--color-gold-light)';
-                ctxInteraction.shadowBlur = 8;
+                targetCtx.shadowColor = 'var(--color-gold-light)';
+                targetCtx.shadowBlur = 8;
             }
 
             drawMeasurementTemplate(
-                ctxInteraction,
+                targetCtx,
                 s.startPoint,
                 s.endPoint,
                 s.shape,
@@ -1077,7 +1105,7 @@ export function initVttCanvas(vtt) {
                 s.coneAngle || 53.13
             );
             if (isControlled) {
-                drawShapeComponentHandles(ctxInteraction, s, s.id, {
+                drawShapeComponentHandles(targetCtx, s, s.id, {
                     role: vtt.role,
                     username: vtt.username,
                     selectedShapeIds,
@@ -1086,26 +1114,34 @@ export function initVttCanvas(vtt) {
                     selectedShapeComponent
                 });
             }
-            ctxInteraction.restore();
+            targetCtx.restore();
 
             if (activeTool === 'select' && isControlled) {
                 const center = getShapeCenterPoint(s);
-                ctxInteraction.save();
-                ctxInteraction.fillStyle = isSelected ? 'var(--color-gold-base)' : 'rgba(255, 255, 255, 0.7)';
-                ctxInteraction.strokeStyle = isSelected ? '#ffffff' : 'var(--color-gold-base)';
-                ctxInteraction.lineWidth = isSelected ? 2.5 : 1.5;
-                ctxInteraction.beginPath();
-                ctxInteraction.arc(center.x, center.y, 6, 0, Math.PI * 2);
-                ctxInteraction.fill();
-                ctxInteraction.stroke();
+                targetCtx.save();
+                targetCtx.fillStyle = isSelected ? 'var(--color-gold-base)' : 'rgba(255, 255, 255, 0.7)';
+                targetCtx.strokeStyle = isSelected ? '#ffffff' : 'var(--color-gold-base)';
+                targetCtx.lineWidth = isSelected ? 2.5 : 1.5;
+                targetCtx.beginPath();
+                targetCtx.arc(center.x, center.y, 6, 0, Math.PI * 2);
+                targetCtx.fill();
+                targetCtx.stroke();
 
-                ctxInteraction.fillStyle = isSelected ? '#111111' : '#ffffff';
-                ctxInteraction.beginPath();
-                ctxInteraction.arc(center.x, center.y, 2, 0, Math.PI * 2);
-                ctxInteraction.fill();
-                ctxInteraction.restore();
+                targetCtx.fillStyle = isSelected ? '#111111' : '#ffffff';
+                targetCtx.beginPath();
+                targetCtx.arc(center.x, center.y, 2, 0, Math.PI * 2);
+                targetCtx.fill();
+                targetCtx.restore();
             }
         });
+
+        if (useFogMask) {
+            offDrawingCtx.save();
+            offDrawingCtx.globalCompositeOperation = 'destination-out';
+            offDrawingCtx.drawImage(fogMask, 0, 0, ctxInteraction.canvas.width, ctxInteraction.canvas.height);
+            offDrawingCtx.restore();
+            ctxInteraction.drawImage(offDrawingCanvas, 0, 0);
+        }
     }
     function performCanvasFloodFill(startX, startY) {
         performCanvasFloodFillExt(startX, startY, {
@@ -1648,7 +1684,13 @@ export function initVttCanvas(vtt) {
             },
             renderAll
         });
-    const renderTraps = (ctx) => renderTrapsExt(ctx, traps, vtt.role === 'GM', zoom);
+    const renderTraps = (ctx) =>
+        renderTrapsExt(ctx, traps, vtt.role === 'GM', zoom, {
+            isPointVisible,
+            fogCanvas: getActiveFogMaskCanvas(),
+            offDrawingCanvas,
+            offDrawingCtx
+        });
     const resolveTokenImageSrc = (t) => resolveTokenImageSrcExt(t, vtt.campaignState);
     const getOrLoadTokenImage = (t) =>
         getOrLoadTokenImageExt(t, {
@@ -1924,26 +1966,30 @@ export function initVttCanvas(vtt) {
         const beamOptions = document.getElementById('measure-beam-options');
         const coneOptions = document.getElementById('measure-cone-options');
 
+        const syncMeasureSubOptions = (shape) => {
+            if (shape === 'square') {
+                squareOptions?.classList.remove('vtt-hidden');
+                beamOptions?.classList.add('vtt-hidden');
+                coneOptions?.classList.add('vtt-hidden');
+            } else if (shape === 'beam') {
+                squareOptions?.classList.add('vtt-hidden');
+                beamOptions?.classList.remove('vtt-hidden');
+                coneOptions?.classList.add('vtt-hidden');
+            } else if (shape === 'cone') {
+                squareOptions?.classList.add('vtt-hidden');
+                beamOptions?.classList.add('vtt-hidden');
+                coneOptions?.classList.remove('vtt-hidden');
+            } else {
+                squareOptions?.classList.add('vtt-hidden');
+                beamOptions?.classList.add('vtt-hidden');
+                coneOptions?.classList.add('vtt-hidden');
+            }
+        };
+
         if (shapeSelect) {
+            syncMeasureSubOptions(shapeSelect.value);
             shapeSelect.addEventListener('change', () => {
-                const shape = shapeSelect.value;
-                if (shape === 'square') {
-                    squareOptions?.classList.remove('vtt-hidden');
-                    beamOptions?.classList.add('vtt-hidden');
-                    coneOptions?.classList.add('vtt-hidden');
-                } else if (shape === 'beam') {
-                    squareOptions?.classList.add('vtt-hidden');
-                    beamOptions?.classList.remove('vtt-hidden');
-                    coneOptions?.classList.add('vtt-hidden');
-                } else if (shape === 'cone') {
-                    squareOptions?.classList.add('vtt-hidden');
-                    beamOptions?.classList.add('vtt-hidden');
-                    coneOptions?.classList.remove('vtt-hidden');
-                } else {
-                    squareOptions?.classList.add('vtt-hidden');
-                    beamOptions?.classList.add('vtt-hidden');
-                    coneOptions?.classList.add('vtt-hidden');
-                }
+                syncMeasureSubOptions(shapeSelect.value);
                 renderAll();
             });
         }
@@ -2383,7 +2429,8 @@ export function initVttCanvas(vtt) {
         }
 
         if (vtt.weatherEngine) {
-            vtt.weatherEngine.resize(mapW, mapH);
+            const cellWidth = (grid.size || 50) * (grid.scale || 1.0);
+            vtt.weatherEngine.resize(mapW, mapH, cellWidth);
             vtt.weatherEngine.setWeather(mapData.weather);
         }
 
@@ -2571,8 +2618,11 @@ export function initVttCanvas(vtt) {
                 container.style.height = `${height}px`;
             }
             if (vtt.weatherEngine) {
-                vtt.weatherEngine.resize(width, height);
+                const cellWidth = (grid.size || 50) * (grid.scale || 1.0);
+                vtt.weatherEngine.resize(width, height, cellWidth);
             }
+        } else if (vtt.weatherEngine && typeof vtt.weatherEngine.setCellWidth === 'function') {
+            vtt.weatherEngine.setCellWidth((grid.size || 50) * (grid.scale || 1.0));
         }
 
         // Size canvases to match map dimensions
@@ -2939,7 +2989,8 @@ export function initVttCanvas(vtt) {
             notes,
             isRectInViewport,
             hoveredNoteId,
-            selectedNoteId
+            selectedNoteId,
+            isPointVisible
         });
 
         // Render active visual pings & damage FX animations

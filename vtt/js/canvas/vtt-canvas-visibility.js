@@ -298,3 +298,61 @@ export function computeVisibilityPolygon(
 
     return polygon;
 }
+
+/**
+ * Determine whether any part of a token's bounding box is visible by sampling its center
+ * first (fast path) and then 8 inset perimeter points (corners and edge midpoints).
+ */
+export function isTokenBoundsVisible(x, y, drawW, drawH, isPointVisible, insetRatio = 0.15) {
+    if (typeof isPointVisible !== 'function') return true;
+    const w = Math.max(0, drawW || 0);
+    const h = Math.max(0, drawH || 0);
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    if (isPointVisible(cx, cy)) return true;
+    if (w <= 0 || h <= 0) return false;
+
+    const inset = Math.min(w, h) * Math.max(0, Math.min(0.45, insetRatio));
+    const left = x + inset;
+    const right = x + w - inset;
+    const top = y + inset;
+    const bottom = y + h - inset;
+
+    return (
+        isPointVisible(left, top) ||
+        isPointVisible(right, top) ||
+        isPointVisible(left, bottom) ||
+        isPointVisible(right, bottom) ||
+        isPointVisible(cx, top) ||
+        isPointVisible(cx, bottom) ||
+        isPointVisible(left, cy) ||
+        isPointVisible(right, cy)
+    );
+}
+
+/**
+ * Determine whether a door/window wall segment is visible by sampling its midpoint,
+ * quarter-points, and normal offsets on both sides of the segment.
+ */
+export function isWallSegmentVisible(x1, y1, x2, y2, isPointVisible, normalOffset = 6) {
+    if (typeof isPointVisible !== 'function') return true;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    const nx = len > 0 ? (-dy / len) * normalOffset : 0;
+    const ny = len > 0 ? (dx / len) * normalOffset : 0;
+
+    const sampleFractions = [0.5, 0.25, 0.75];
+    for (let i = 0; i < sampleFractions.length; i++) {
+        const t = sampleFractions[i];
+        const px = x1 + dx * t;
+        const py = y1 + dy * t;
+        if (
+            isPointVisible(px, py) ||
+            (len > 0 && (isPointVisible(px + nx, py + ny) || isPointVisible(px - nx, py - ny)))
+        ) {
+            return true;
+        }
+    }
+    return false;
+}

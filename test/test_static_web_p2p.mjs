@@ -116,12 +116,20 @@ test('Static Web P2P Build: docs/play & docs/prep', async (t) => {
         }
     );
 
-    await t.test('Electron builder configs unpack electron/**/* for packaged local server execution', () => {
-        const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
-        const srdCfg = JSON.parse(fs.readFileSync(path.join(rootDir, 'electron-builder-srd.json'), 'utf8'));
-        assert.ok(pkg.build.asarUnpack.includes('electron/**/*'), 'package.json must unpack electron/**/*');
-        assert.ok(srdCfg.asarUnpack.includes('electron/**/*'), 'electron-builder-srd.json must unpack electron/**/*');
-    });
+    await t.test(
+        'Electron builder configs unpack electron/**/* and vtt/**/* for packaged local server execution',
+        () => {
+            const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
+            const srdCfg = JSON.parse(fs.readFileSync(path.join(rootDir, 'electron-builder-srd.json'), 'utf8'));
+            assert.ok(pkg.build.asarUnpack.includes('electron/**/*'), 'package.json must unpack electron/**/*');
+            assert.ok(
+                srdCfg.asarUnpack.includes('electron/**/*'),
+                'electron-builder-srd.json must unpack electron/**/*'
+            );
+            assert.ok(pkg.build.asarUnpack.includes('vtt/**/*'), 'package.json must unpack vtt/**/*');
+            assert.ok(srdCfg.asarUnpack.includes('vtt/**/*'), 'electron-builder-srd.json must unpack vtt/**/*');
+        }
+    );
 
     await t.test('docs/play/sheet.html includes static P2P popout dependencies and local asset refs exist', () => {
         const sheetPath = path.join(rootDir, 'docs', 'play', 'sheet.html');
@@ -616,6 +624,73 @@ test('Static Web P2P Build: docs/play & docs/prep', async (t) => {
                 getSafeVttUrl('img/bestiary/tokens/MM/Werewolf.webp'),
                 'img/bestiary/tokens/MM/Werewolf.webp?v=1'
             );
+        } finally {
+            globalThis.window = prevWindow;
+        }
+    });
+
+    await t.test(
+        'isSameSiteOrLocalBrowserRequest blocks cross-site requests and electron/main.js injects x-server-secret for mainWindow',
+        async () => {
+            const { isSameSiteOrLocalBrowserRequest } = await import('../server/state.js');
+            assert.equal(
+                isSameSiteOrLocalBrowserRequest({
+                    headers: {
+                        'sec-fetch-site': 'same-origin',
+                        origin: 'http://localhost:5050'
+                    }
+                }),
+                true
+            );
+            assert.equal(
+                isSameSiteOrLocalBrowserRequest({
+                    headers: {
+                        'sec-fetch-site': 'cross-site',
+                        origin: 'https://evil.example'
+                    }
+                }),
+                false
+            );
+            assert.equal(
+                isSameSiteOrLocalBrowserRequest({
+                    headers: {
+                        'sec-fetch-site': 'cross-site'
+                    }
+                }),
+                false
+            );
+            const mainSrc = fs.readFileSync(path.join(rootDir, 'electron/main.js'), 'utf8');
+            assert.ok(
+                mainSrc.includes("headers['x-server-secret'] = SERVER_INTERNAL_SECRET"),
+                'main.js must inject x-server-secret for mainWindow'
+            );
+        }
+    );
+
+    await t.test('vtt-token-cropper.js uses offscreen maskCanvas instead of destination-out on main ctx', () => {
+        const src = fs.readFileSync(path.join(rootDir, 'vtt/js/canvas/tokens/vtt-token-cropper.js'), 'utf8');
+        assert.ok(src.includes('const maskCanvas = document.createElement'), 'must use offscreen maskCanvas');
+        assert.ok(
+            src.includes("mCtx.globalCompositeOperation = 'destination-out'"),
+            'must cut out shape on maskCanvas'
+        );
+        assert.ok(
+            !src.includes("ctx.globalCompositeOperation = 'destination-out'"),
+            'must not run destination-out on main ctx'
+        );
+    });
+
+    await t.test('getSafeVttUrl ignores __resolveStaticAssetUrl when __FORGEDVTT_STATIC_WEB__ is not set', async () => {
+        const prevWindow = globalThis.window;
+        globalThis.window = {
+            __FORGEDVTT_STATIC_WEB__: false,
+            __resolveStaticAssetUrl: () =>
+                'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>',
+            VTT: {}
+        };
+        try {
+            const { getSafeVttUrl } = await import('../vtt/js/vtt-utils.js');
+            assert.equal(getSafeVttUrl('/assets/arietta-for-crop.png'), '/assets/arietta-for-crop.png');
         } finally {
             globalThis.window = prevWindow;
         }

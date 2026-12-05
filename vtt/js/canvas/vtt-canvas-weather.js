@@ -1,46 +1,84 @@
 // DnDForged Canvas Weather Presets, Particle Layers & UI Configuration
 // Handles weather preset definitions, layer composition, and live atmospheric updates
 
+export const WEATHER_VIEW_FILTERS = [
+    { id: 'all', label: 'All' },
+    { id: 'topdown', label: 'Top-Down' },
+    { id: 'front', label: 'Front View' }
+];
+
 export const WEATHER_CATEGORIES = [
+    {
+        name: 'Top-Down Battlemap',
+        options: [
+            { id: 'td_rain', label: '🌧️ Rain (Top-Down)', short: 'Rain (TD)', view: 'topdown' },
+            { id: 'td_storm', label: '⛈️ Storm (Top-Down)', short: 'Storm (TD)', view: 'topdown' },
+            { id: 'td_hail', label: '🧊 Hail (Top-Down)', short: 'Hail (TD)', view: 'topdown' },
+            { id: 'td_snow', label: '❄️ Snow (Top-Down)', short: 'Snow (TD)', view: 'topdown' },
+            { id: 'td_leaves', label: '🍂 Leaves (Top-Down)', short: 'Leaves (TD)', view: 'topdown' },
+            { id: 'td_embers', label: '🔥 Embers (Top-Down)', short: 'Embers (TD)', view: 'topdown' },
+            { id: 'td_clouds', label: '☁️ Cloud Shadows', short: 'Clouds', view: 'topdown' },
+            { id: 'td_canopy', label: '🌿 Canopy Light', short: 'Canopy', view: 'topdown' },
+            { id: 'td_caustics', label: '💧 Water Caustics', short: 'Caustics', view: 'topdown' },
+            { id: 'td_mist', label: '🌫️ Ground Mist', short: 'Ground Mist', view: 'topdown' },
+            { id: 'td_swarm', label: '🦇 Swarm (Insects/Bats)', short: 'Swarm', view: 'topdown' }
+        ]
+    },
     {
         name: 'Atmospheric & Storms',
         options: [
-            { id: 'rain', label: '🌧️ Rain (Drizzle to Downpour)' },
-            { id: 'storm', label: '⛈️ Thunderstorm (Rain & Lightning)' },
-            { id: 'snow', label: '❄️ Snow & Blizzard' },
-            { id: 'hail', label: '🧊 Hailstorm & Ice Pellets' },
-            { id: 'fog', label: '🌫️ Fog & Rolling Mist' },
-            { id: 'sandstorm', label: '🏜️ Sandstorm & Dust Haze' }
+            { id: 'rain', label: '🌧️ Rain (Drizzle to Downpour)', short: 'Rain', view: 'front' },
+            { id: 'storm', label: '⛈️ Thunderstorm (Rain & Lightning)', short: 'Storm', view: 'front' },
+            { id: 'snow', label: '❄️ Snow & Blizzard', short: 'Snow', view: 'front' },
+            { id: 'hail', label: '🧊 Hailstorm & Ice Pellets', short: 'Hail', view: 'front' },
+            { id: 'fog', label: '🌫️ Fog & Rolling Mist', short: 'Fog', view: 'universal' },
+            { id: 'sandstorm', label: '🏜️ Sandstorm & Dust Haze', short: 'Sandstorm', view: 'universal' }
         ]
     },
     {
         name: 'Nature & Wilderness',
         options: [
-            { id: 'sunlight', label: '☀️ Bright Sunlight & Sunbeams' },
-            { id: 'leaves', label: '🍂 Autumn Leaves & Petals' },
-            { id: 'fireflies', label: "💡 Night Fireflies & Will-o'-Wisps" }
+            { id: 'sunlight', label: '☀️ Bright Sunlight & Sunbeams', short: 'Sunlight', view: 'front' },
+            { id: 'leaves', label: '🍂 Autumn Leaves & Petals', short: 'Leaves', view: 'front' },
+            { id: 'fireflies', label: "💡 Night Fireflies & Will-o'-Wisps", short: 'Fireflies', view: 'universal' }
         ]
     },
     {
         name: 'Subterranean & Hazards',
         options: [
-            { id: 'spores', label: '🍄 Underdark Fungal Spores' },
-            { id: 'underwater', label: '🫧 Underwater Bubbles & Spores' },
-            { id: 'embers', label: '🔥 Floating Embers & Ash' },
-            { id: 'ash', label: '🌋 Volcanic Ashfall & Cinders' }
+            { id: 'spores', label: '🍄 Underdark Fungal Spores', short: 'Spores', view: 'universal' },
+            { id: 'underwater', label: '🫧 Underwater Bubbles & Spores', short: 'Underwater', view: 'universal' },
+            { id: 'embers', label: '🔥 Floating Embers & Ash', short: 'Embers', view: 'front' },
+            { id: 'ash', label: '🌋 Volcanic Ashfall & Cinders', short: 'Ashfall', view: 'front' }
         ]
     },
     {
         name: 'Arcane & Planar',
         options: [
-            { id: 'arcane', label: '✨ Arcane Wisps & Leyline Motes' },
-            { id: 'aurora', label: '🌌 Aurora Borealis & Astral Ribbons' },
-            { id: 'void', label: '🌑 Void Tendrils & Shadowfell Gloom' }
+            { id: 'arcane', label: '✨ Arcane Wisps & Leyline Motes', short: 'Arcane', view: 'universal' },
+            { id: 'aurora', label: '🌌 Aurora Borealis & Astral Ribbons', short: 'Aurora', view: 'front' },
+            { id: 'void', label: '🌑 Void Tendrils & Shadowfell Gloom', short: 'Void', view: 'universal' }
         ]
     }
 ];
 
 export const WEATHER_PRESET_OPTIONS = WEATHER_CATEGORIES.flatMap((c) => c.options);
+
+export function getFilteredWeatherPresets(viewFilter = 'all', activePresetId = null) {
+    let list = WEATHER_PRESET_OPTIONS;
+    if (viewFilter === 'topdown') {
+        list = WEATHER_PRESET_OPTIONS.filter((o) => o.view === 'topdown' || o.view === 'universal');
+    } else if (viewFilter === 'front') {
+        list = WEATHER_PRESET_OPTIONS.filter((o) => o.view === 'front' || o.view === 'universal');
+    }
+    if (activePresetId && !list.some((o) => o.id === activePresetId)) {
+        const activeOpt = WEATHER_PRESET_OPTIONS.find((o) => o.id === activePresetId);
+        if (activeOpt) {
+            return [activeOpt, ...list];
+        }
+    }
+    return list;
+}
 
 export function parseWeatherSettings(ws = {}) {
     if (!ws) ws = {};
@@ -116,6 +154,21 @@ export function emitWeatherUpdate(weatherState, options = {}, immediate = false)
     }
 }
 
+function buildPresetGridMarkup(presets, activePresetId) {
+    return presets
+        .map((o) => {
+            const icon = o.label.split(' ')[0];
+            const shortLabel = o.short || o.label.split(' ').slice(1).join(' ');
+            const tag = o.view === 'topdown' ? 'TD' : o.view === 'front' ? 'FV' : '';
+            return `<button type="button" class="weather-preset-tile ${o.id === activePresetId ? 'active' : ''}" data-preset="${o.id}" aria-pressed="${o.id === activePresetId ? 'true' : 'false'}" title="${o.label}">
+                <span class="weather-preset-tile-icon">${icon}</span>
+                <span class="weather-preset-tile-name">${shortLabel}</span>
+                ${tag ? `<span class="weather-preset-tile-tag">${tag}</span>` : ''}
+            </button>`;
+        })
+        .join('');
+}
+
 export function renderWeatherLayersUI(weatherState, options = {}) {
     if (typeof document === 'undefined') return;
 
@@ -148,16 +201,24 @@ export function renderWeatherLayersUI(weatherState, options = {}) {
         return;
     }
 
+    const filterStore = weatherState.layerViewFilters || (weatherState.layerViewFilters = {});
+
     layers.forEach((layer, idx) => {
+        const layerKey = layer.id || `idx_${idx}`;
+        const activeViewFilter = filterStore[layerKey] || 'all';
+        const filteredPresets = getFilteredWeatherPresets(activeViewFilter, layer.preset);
         const opt = WEATHER_PRESET_OPTIONS.find((o) => o.id === layer.preset) || WEATHER_PRESET_OPTIONS[0];
         const card = document.createElement('div');
         card.className = 'weather-layer-card';
+
+        const viewBadgeText = opt.view === 'topdown' ? 'Top-Down' : opt.view === 'front' ? 'Front View' : 'Any View';
 
         card.innerHTML = `
             <div class="weather-layer-header">
                 <div class="weather-layer-title">
                     <i class="fa-solid fa-chevron-down weather-layer-caret"></i>
-                    <span>Layer ${idx + 1}: <strong class="layer-title-name">${opt.label.split(' ')[0]} ${opt.label.split(' ')[1] || ''}</strong></span>
+                    <span>Layer ${idx + 1}: <strong class="layer-title-name">${opt.label.split(' ')[0]} ${opt.short || opt.label.split(' ')[1] || ''}</strong></span>
+                    <span class="weather-view-badge">${viewBadgeText}</span>
                 </div>
                 <button type="button" class="btn btn-danger btn-xxs btn-delete-layer" title="Delete Weather Layer" style="padding: 2px 7px; font-size: 0.7rem;">
                     <i class="fa-solid fa-trash"></i>
@@ -165,16 +226,19 @@ export function renderWeatherLayersUI(weatherState, options = {}) {
             </div>
             <div class="weather-layer-body">
                 <div class="form-group" style="margin-bottom: 0;">
-                    <label style="font-size: 0.78rem;">Preset Type</label>
-                    <select class="layer-preset-select" style="width: 100%; padding: 5px 8px; font-size: 0.8rem; background: var(--color-bg-card); color: var(--color-text-primary); border: 1px solid var(--color-gold-base); border-radius: 4px;">
-                        ${WEATHER_CATEGORIES.map(
-                            (cat) => `
-                            <optgroup label="${cat.name}">
-                                ${cat.options.map((o) => `<option value="${o.id}" ${o.id === layer.preset ? 'selected' : ''}>${o.label}</option>`).join('')}
-                            </optgroup>
-                        `
-                        ).join('')}
-                    </select>
+                    <div class="weather-preset-toolbar">
+                        <label style="font-size: 0.78rem; margin-bottom: 0;">Preset Type</label>
+                        <div class="weather-view-filter-pills" role="group" aria-label="Filter weather by perspective">
+                            ${WEATHER_VIEW_FILTERS.map(
+                                (f) => `
+                                <button type="button" class="weather-view-pill ${f.id === activeViewFilter ? 'active' : ''}" data-view="${f.id}" aria-pressed="${f.id === activeViewFilter ? 'true' : 'false'}">${f.label}</button>
+                            `
+                            ).join('')}
+                        </div>
+                    </div>
+                    <div class="weather-preset-grid">
+                        ${buildPresetGridMarkup(filteredPresets, layer.preset)}
+                    </div>
                 </div>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                     <div class="form-group" style="flex: 1; min-width: 120px; margin-bottom: 0;">
@@ -240,13 +304,60 @@ export function renderWeatherLayersUI(weatherState, options = {}) {
             emitWeatherUpdate(weatherState, options, true);
         });
 
-        const presetSelect = card.querySelector('.layer-preset-select');
-        presetSelect.addEventListener('change', () => {
-            layer.preset = presetSelect.value;
-            const newOpt = WEATHER_PRESET_OPTIONS.find((o) => o.id === layer.preset) || WEATHER_PRESET_OPTIONS[0];
-            const nameSpan = card.querySelector('.layer-title-name');
-            if (nameSpan) nameSpan.textContent = `${newOpt.label.split(' ')[0]} ${newOpt.label.split(' ')[1] || ''}`;
-            emitWeatherUpdate(weatherState, options, true);
+        const gridEl = card.querySelector('.weather-preset-grid');
+
+        function wireTileHandlers() {
+            if (!gridEl) return;
+            gridEl.querySelectorAll('.weather-preset-tile').forEach((tile) => {
+                tile.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const nextId = tile.dataset.preset;
+                    if (!nextId) return;
+                    layer.preset = nextId;
+                    const newOpt = WEATHER_PRESET_OPTIONS.find((o) => o.id === nextId) || WEATHER_PRESET_OPTIONS[0];
+                    const nameSpan = card.querySelector('.layer-title-name');
+                    if (nameSpan) {
+                        nameSpan.textContent = `${newOpt.label.split(' ')[0]} ${newOpt.short || newOpt.label.split(' ')[1] || ''}`;
+                    }
+                    const badgeSpan = card.querySelector('.weather-view-badge');
+                    if (badgeSpan) {
+                        badgeSpan.textContent =
+                            newOpt.view === 'topdown'
+                                ? 'Top-Down'
+                                : newOpt.view === 'front'
+                                  ? 'Front View'
+                                  : 'Any View';
+                    }
+                    gridEl.querySelectorAll('.weather-preset-tile').forEach((t) => {
+                        const isMatch = t.dataset.preset === nextId;
+                        t.classList.toggle('active', isMatch);
+                        t.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
+                    });
+                    emitWeatherUpdate(weatherState, options, true);
+                });
+            });
+        }
+
+        wireTileHandlers();
+
+        card.querySelectorAll('.weather-view-pill').forEach((pill) => {
+            pill.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const nextView = pill.dataset.view || 'all';
+                filterStore[layerKey] = nextView;
+                card.querySelectorAll('.weather-view-pill').forEach((p) => {
+                    const isMatch = (p.dataset.view || 'all') === nextView;
+                    p.classList.toggle('active', isMatch);
+                    p.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
+                });
+                if (gridEl) {
+                    gridEl.innerHTML = buildPresetGridMarkup(
+                        getFilteredWeatherPresets(nextView, layer.preset),
+                        layer.preset
+                    );
+                    wireTileHandlers();
+                }
+            });
         });
 
         const intensityInput = card.querySelector('.layer-intensity-input');

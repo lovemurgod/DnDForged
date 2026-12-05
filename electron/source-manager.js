@@ -1158,7 +1158,8 @@ export class SourceManager {
         rawJson,
         license,
         licenseUrl,
-        attribution
+        attribution,
+        imageBaseUrl
     }) {
         const cleanCode = String(code).trim().toUpperCase();
         const details = this.getSourceDetails(category, cleanCode);
@@ -1259,6 +1260,7 @@ export class SourceManager {
             if (license !== undefined) meta.license = license.trim() || 'Not specified';
             if (licenseUrl !== undefined) meta.licenseUrl = licenseUrl.trim();
             if (attribution !== undefined) meta.attribution = attribution.trim();
+            if (imageBaseUrl !== undefined) meta.imageBaseUrl = imageBaseUrl.trim();
             this.saveConfig();
         }
 

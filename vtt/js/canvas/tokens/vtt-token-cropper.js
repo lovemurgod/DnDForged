@@ -10,6 +10,7 @@ import {
     THEMATIC_FRAMES,
     traceTokenCanvasPath
 } from './vtt-canvas-token-borders.js';
+import { getSafeVttUrl } from '../../vtt-utils.js';
 
 let cropperModalEl = null;
 
@@ -17,6 +18,7 @@ export function openTokenCropper(options = {}) {
     const { sourceUrl, initialFraming = {}, initialBorder = {}, tokenName = 'Token', onSave = () => {} } = options;
 
     if (!sourceUrl) return;
+    const resolvedSourceUrl = getSafeVttUrl(sourceUrl) || sourceUrl;
 
     ensureCropperModalExists();
 
@@ -28,7 +30,7 @@ export function openTokenCropper(options = {}) {
     const state = {
         img: new Image(),
         imgLoaded: false,
-        sourceUrl: sourceUrl,
+        sourceUrl: resolvedSourceUrl,
         scale: initialFraming.scale !== undefined ? initialFraming.scale : 1.0,
         offsetX: initialFraming.offsetX !== undefined ? initialFraming.offsetX : 0,
         offsetY: initialFraming.offsetY !== undefined ? initialFraming.offsetY : 0,
@@ -117,16 +119,18 @@ export function openTokenCropper(options = {}) {
             ctx.restore();
         }
 
-        // 2. Draw Dimmed Mask outside the active token shape
-        ctx.save();
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
-        ctx.fillRect(0, 0, size, size);
-
-        // Cut out the active token shape using destination-out
-        ctx.globalCompositeOperation = 'destination-out';
-        traceTokenCanvasPath(ctx, cx, cy, frameRadius, state.shape);
-        ctx.fill();
-        ctx.restore();
+        // 2. Draw Dimmed Mask outside the active token shape using an offscreen mask canvas
+        // so destination-out never erases the checkerboard or portrait inside the token frame.
+        const maskCanvas = document.createElement('canvas');
+        maskCanvas.width = size;
+        maskCanvas.height = size;
+        const mCtx = maskCanvas.getContext('2d');
+        mCtx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+        mCtx.fillRect(0, 0, size, size);
+        mCtx.globalCompositeOperation = 'destination-out';
+        traceTokenCanvasPath(mCtx, cx, cy, frameRadius, state.shape);
+        mCtx.fill();
+        ctx.drawImage(maskCanvas, 0, 0);
 
         // 3. Draw Border Frame preview on top
         if (state.borderStyle !== 'none') {
@@ -154,16 +158,59 @@ export function openTokenCropper(options = {}) {
         }
     };
 
-    // Load source image safely with cross-origin handling
-    state.img.crossOrigin = 'anonymous';
-    state.img.onload = () => {
-        state.imgLoaded = true;
-        render();
-    };
-    state.img.onerror = () => {
-        console.warn('Token Cropper: Failed to load source image:', state.sourceUrl);
-    };
-    state.img.src = state.sourceUrl;
+    // Load source image safely with cross-origin handling (or extract frame from video media)
+    const isVideoSource = /\.(mp4|webm|ogg|m4v|mov)(\?|$)/i.test(state.sourceUrl || '');
+    if (isVideoSource) {
+        const video = document.createElement('video');
+        video.crossOrigin = 'anonymous';
+        video.muted = true;
+        video.playsInline = true;
+        video.preload = 'auto';
+        video.onloadeddata = () => {
+            try {
+                video.currentTime = Math.min(0.1, video.duration || 0);
+            } catch {}
+        };
+        video.onseeked = () => {
+            try {
+                const frameCanvas = document.createElement('canvas');
+                frameCanvas.width = video.videoWidth || 360;
+                frameCanvas.height = video.videoHeight || 360;
+                frameCanvas.getContext('2d').drawImage(video, 0, 0, frameCanvas.width, frameCanvas.height);
+                state.img.onload = () => {
+                    state.imgLoaded = true;
+                    render();
+                };
+                state.img.src = frameCanvas.toDataURL('image/png');
+            } catch (err) {
+                console.warn('Token Cropper: Failed to extract video frame:', err);
+                render();
+            }
+        };
+        video.onerror = () => {
+            console.warn('Token Cropper: Failed to load video source:', state.sourceUrl);
+            render();
+        };
+        video.src = state.sourceUrl;
+    } else {
+        let retriedWithoutCors = false;
+        state.img.crossOrigin = 'anonymous';
+        state.img.onload = () => {
+            state.imgLoaded = true;
+            render();
+        };
+        state.img.onerror = () => {
+            if (!retriedWithoutCors) {
+                retriedWithoutCors = true;
+                state.img.removeAttribute('crossorigin');
+                state.img.src = state.sourceUrl;
+                return;
+            }
+            console.warn('Token Cropper: Failed to load source image:', state.sourceUrl);
+            render();
+        };
+        state.img.src = state.sourceUrl;
+    }
 
     // Mouse & Touch Drag Event Listeners on Canvas
     const onPointerDown = (e) => {
@@ -363,8 +410,17 @@ export function openTokenCropper(options = {}) {
             }
             bCtx.restore();
 
-            // Convert to Blob and upload as clean token asset
-            const blob = await new Promise((resolve) => bakeCanvas.toBlob(resolve, 'image/png'));
+            // Convert to Blob and upload as clean token asset (gracefully skip baking if canvas is CORS-tainted or video)
+            let blob = null;
+            if (state.imgLoaded) {
+                try {
+                    blob = await new Promise((resolve) => bakeCanvas.toBlob(resolve, 'image/png'));
+                } catch (e) {
+                    console.warn(
+                        'Token Cropper: Canvas baking skipped (tainted/unsupported media), saving framing metadata only.'
+                    );
+                }
+            }
             let finalTokenUrl = state.sourceUrl;
 
             if (blob) {
@@ -394,11 +450,15 @@ export function openTokenCropper(options = {}) {
                             res.status,
                             'falling back to data URL'
                         );
-                        finalTokenUrl = bakeCanvas.toDataURL('image/png');
+                        try {
+                            finalTokenUrl = bakeCanvas.toDataURL('image/png');
+                        } catch {}
                     }
                 } catch (e) {
                     console.warn('Token Cropper: Upload failed, falling back to data URL', e);
-                    finalTokenUrl = bakeCanvas.toDataURL('image/png');
+                    try {
+                        finalTokenUrl = bakeCanvas.toDataURL('image/png');
+                    } catch {}
                 }
             }
 
@@ -445,7 +505,7 @@ function ensureCropperModalExists() {
     const wrapper = document.createElement('div');
     wrapper.innerHTML = `
         <div id="modal-token-cropper-overlay" class="vtt-sheet-submodal-overlay vtt-hidden" style="z-index: 10050;"></div>
-        <div id="modal-token-cropper" class="vtt-modal vtt-hidden glassmorphism" style="z-index: 10051; max-width: 680px; width: 92vw; padding: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 8px; box-shadow: 0 10px 40px rgba(0,0,0,0.85); border: 1px solid var(--color-border-subtle);">
+        <div id="modal-token-cropper" class="vtt-sheet-submodal vtt-hidden glassmorphism" style="z-index: 10051; max-width: 680px; width: 92vw; padding: 0; border-radius: 8px; box-shadow: 0 10px 40px rgba(0,0,0,0.85); border: 1px solid var(--color-border-subtle);">
             <!-- Header -->
             <div style="padding: 14px 18px; border-bottom: 1px solid var(--color-border-subtle); display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.3);">
                 <h3 style="margin: 0; color: var(--color-gold-base); font-size: 1.1rem; display: flex; align-items: center; gap: 8px;">

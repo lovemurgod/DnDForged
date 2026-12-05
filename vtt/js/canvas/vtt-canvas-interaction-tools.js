@@ -4,6 +4,8 @@
  * and tabletop layers switching controls.
  */
 
+import { isTokenBoundsVisible } from './vtt-canvas-visibility.js';
+
 export function isTokenControlledByPlayer(token, ignorePause = false, context = {}) {
     if (!token) return false;
     const vtt = context.vtt || (typeof window !== 'undefined' ? window.VTT : {});
@@ -96,7 +98,7 @@ export function getTokenAtPoint(mouse, requireControl = true, matchLayer = true,
         const { drawW, drawH } = getDimsFn(token);
         const tx = token.x + drawW / 2;
         const ty = token.y + drawH / 2;
-        if (vtt.role !== 'GM' && !isVisibleFn(tx, ty)) continue;
+        if (vtt.role !== 'GM' && !isTokenBoundsVisible(token.x, token.y, drawW, drawH, isVisibleFn)) continue;
 
         if (!token.isAsset) {
             const tokenRadius = Math.min(drawW, drawH) / 2;

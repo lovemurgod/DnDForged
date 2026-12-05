@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https: http:; media-src 'self' data: blob: https: http:; connect-src 'self' wss: https:; frame-src https://www.youtube.com https://www.youtube-nocookie.com;">
     <!-- Immediate ServiceWorker, Cache Purge & Theme/A11y Bootstrap -->
-    <script src="js/bootstrap/vtt-preboot.js?v=mx3fxwaf"></script>
+    <script src="js/bootstrap/vtt-preboot.js?v=mxafhes0"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>ForgeD VTT - Online &amp; Offline Virtual Tabletop</title>
     <meta name="description" content="Play ForgeDVTT online in your browser with WebRTC P2P, dynamic lighting, portal mega-dungeons, and 3D dice. Zero account or install required.">
@@ -37,35 +37,35 @@
     <link
         href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700;800&family=Open+Sans:ital,wght@0,300..800;1,300..800&family=Outfit:wght@600;700;900&display=swap"
         rel="stylesheet">
-    <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css?v=mx3fxwaf">
+    <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css?v=mxafhes0">
 
     <!-- ForgeD VTT Custom Premium Stylesheet -->
-    <link rel="stylesheet" href="css/vtt.css?v=mx3fxwaf">
-    <link rel="stylesheet" href="css/vtt-mobile.css?v=mx3fxwaf">
+    <link rel="stylesheet" href="css/vtt.css?v=mxafhes0">
+    <link rel="stylesheet" href="css/vtt-mobile.css?v=mxafhes0">
 
     <!-- 3D WebGL Dice Engine Stylesheet -->
-    <link rel="stylesheet" href="css/dice-3d.css?v=mx3fxwaf">
+    <link rel="stylesheet" href="css/dice-3d.css?v=mxafhes0">
 
     <!-- YouTube IFrame API (non-blocking) -->
     <script async src="https://www.youtube.com/iframe_api"></script>
 
     <!-- Socket.io & P2P WebRTC Adapter (deferred to avoid blocking first paint) -->
     <script defer src="static-flag.js"></script>
-    <script defer src="js/network/vtt-static-shim.js?v=mx3fxwaf"></script>
-    <script defer src="lib/peerjs.min.js?v=mx3fxwaf"></script>
-    <script defer src="js/network/vtt-p2p-host-engine.js?v=mx3fxwaf"></script>
-    <script defer src="js/network/vtt-p2p-adapter.js?v=mx3fxwaf"></script>
+    <script defer src="js/network/vtt-static-shim.js?v=mxafhes0"></script>
+    <script defer src="lib/peerjs.min.js?v=mxafhes0"></script>
+    <script defer src="js/network/vtt-p2p-host-engine.js?v=mxafhes0"></script>
+    <script defer src="js/network/vtt-p2p-adapter.js?v=mxafhes0"></script>
 
     <!-- DOMPurify Standalone Sanitizer (XSS Protection) -->
-    <script defer src="lib/purify.min.js?v=mx3fxwaf"></script>
+    <script defer src="lib/purify.min.js?v=mxafhes0"></script>
 
     <!-- Preload main VTT module entrypoint -->
-    <link rel="modulepreload" href="js/bootstrap/vtt-boot.js?v=mx3fxwaf">
+    <link rel="modulepreload" href="js/bootstrap/vtt-boot.js?v=mxafhes0">
 
     <!-- ForgeDVTT Standalone Parsers & Utilities -->
-    <script type="module" src="js/vtt-dice-parser.js?v=mx3fxwaf"></script>
-    <script type="module" src="js/vtt-entry-resolver.js?v=mx3fxwaf"></script>
-    <script type="module" src="js/vtt-assets.js?v=mx3fxwaf"></script>
+    <script type="module" src="js/vtt-dice-parser.js?v=mxafhes0"></script>
+    <script type="module" src="js/vtt-entry-resolver.js?v=mxafhes0"></script>
+    <script type="module" src="js/vtt-assets.js?v=mxafhes0"></script>
 </head>
 
 <body>
@@ -515,6 +515,20 @@
                             title="Green" aria-label="Green"></button>
                         <button class="vtt-color-swatch" data-color="purple" style="background: #a855f7;"
                             title="Purple" aria-label="Purple"></button>
+                    </div>
+                </div>
+                <div id="mobile-cone-options" class="vtt-hidden" style="margin-top: 10px;">
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label for="mobile-cone-angle" style="font-size: 0.8rem; display: block; margin-bottom: 4px;">Cone Arc Angle (°)</label>
+                        <div style="display: flex; gap: 8px; align-items: center;">
+                            <select id="mobile-cone-preset" style="flex: 1.2;">
+                                <option value="53.13" selected>5e Rule (W = L, 53°)</option>
+                                <option value="60">60° Cone</option>
+                                <option value="90">90° Cone</option>
+                                <option value="custom">Custom...</option>
+                            </select>
+                            <input type="number" id="mobile-cone-angle" value="53.13" min="45" max="90" step="any" style="flex: 0.8;">
+                        </div>
                     </div>
                 </div>
             </div>
@@ -1198,6 +1212,12 @@
                                     title="Bestiary Token Drop Settings" style="flex-shrink: 0; padding: 0 10px;">
                                     <i class="fa-solid fa-gear"></i>
                                 </button>
+                                <button id="btn-bestiary-manage-sources" type="button"
+                                    class="btn btn-secondary btn-icon gm-only"
+                                    title="Manage &amp; Import Sources (Opens Prep)"
+                                    style="flex-shrink: 0; padding: 0 10px;">
+                                    <i class="fa-solid fa-book-medical"></i>
+                                </button>
                             </div>
 
                             <!-- Tabular Bestiary Table Container -->
@@ -1581,6 +1601,18 @@
 
                                     <!-- Live Swatch & Font Preview Chip -->
                                     <div id="theme-preview-chip" class="theme-preview-chip"></div>
+
+                                    <!-- Icon Pack Selector -->
+                                    <div class="config-setting" style="margin-top: 10px;">
+                                        <label for="config-icon-pack-select"
+                                            title="Switch damage and dice icons between FontAwesome, Game-icons.net, and SVG Repo packs">
+                                            UI Icon Pack
+                                        </label>
+                                        <select id="config-icon-pack-select"
+                                            style="width: 175px; padding: 4px 8px; font-size: 0.8rem; background: var(--color-bg-card); color: var(--color-text-primary); border: 1px solid var(--color-gold-base); border-radius: 4px;">
+                                            <!-- Loaded dynamically by vtt-themes.js -->
+                                        </select>
+                                    </div>
 
                                     <!-- Themed Battlemap Cursors Toggle -->
                                     <div class="config-setting" style="margin-top: 10px;">
@@ -3402,6 +3434,11 @@
                         <i class="fa-solid fa-arrow-left"></i> <span id="import-back-text">Back</span>
                     </button>
                     <h3><i class="fa-solid fa-file-import text-gradient-gold"></i> Campaign Handouts Importer</h3>
+                    <button id="btn-handouts-manage-sources" type="button"
+                        class="btn btn-secondary btn-xxs gm-only"
+                        title="Import Adventure Modules in Prep">
+                        <i class="fa-solid fa-book-medical"></i> Manage Sources
+                    </button>
                 </div>
                 <button id="btn-import-handout-close" class="import-close-btn" title="Close Importer"><i
                         class="fa-solid fa-xmark"></i></button>
@@ -3830,7 +3867,7 @@
                 <option value="line" selected>Line (Default Ruler)</option>
                 <option value="circle">Circle (Sphere/Cylinder)</option>
                 <option value="square">Square (Cube)</option>
-                <option value="cone">Cone (90° Sector)</option>
+                <option value="cone">Cone (5e Triangle / Sector)</option>
                 <option value="beam">Beam (Line/Rectangle)</option>
             </select>
         </div>
@@ -4839,7 +4876,7 @@
     </div>
 
     <!-- Front-End Code scripts bundle -->
-    <script type="module" src="js/bootstrap/vtt-boot.js?v=mx3fxwaf"></script>
+    <script type="module" src="js/bootstrap/vtt-boot.js?v=mxafhes0"></script>
 
     <!-- Bestiary Advanced Filter Modal -->
     <div id="modal-bestiary-filter" class="vtt-overlay-panel vtt-hidden" style="z-index: 10005;">

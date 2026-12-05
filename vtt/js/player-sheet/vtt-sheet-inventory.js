@@ -2,6 +2,7 @@
 // Handles equipment rendering, container tare/capacity calculations, currency, and drag-and-drop
 
 import { getTotalStat } from './calc/stats.js';
+import { renderVttIconHtml } from '../vtt-icons.js';
 import {
     getContainerContentsWeight,
     getContainerEffectiveWeight as getContainerEffectiveWeightCalc,
@@ -91,7 +92,7 @@ export function renderEquipRowHtml(eq, i, char) {
                         ? `
                     <div style="margin-top:8px; padding-top:6px; border-top:1px solid rgba(255,255,255,0.08); display:flex; justify-content:flex-end;">
                         <button type="button" class="btn btn-xs btn-primary pc-item-table-roll-btn" data-table-id="${escapeHtml(effectiveTable.id)}" data-table-name="${escapeHtml(effectiveTable.name)}" data-item-name="${escapeHtml(eq.name)}" style="display:inline-flex; align-items:center; gap:6px;">
-                            <i class="fa-solid fa-dice-d20"></i> Roll Table (${escapeHtml(effectiveTable.dice || 'd100')})
+                            ${renderVttIconHtml('d20')} Roll Table (${escapeHtml(effectiveTable.dice || 'd100')})
                         </button>
                     </div>
                 `

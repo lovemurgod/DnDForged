@@ -6,7 +6,9 @@ import {
     ensureDialogSemantics,
     activateModalA11y,
     deactivateModalA11y,
-    handleModalTabTrap
+    handleModalTabTrap,
+    updateBackgroundInert,
+    syncBackgroundInert
 } from '../vtt/js/vtt-a11y-modal.js';
 
 function createMockModalDom() {
@@ -279,4 +281,50 @@ test('Dashboard and VTT modal/tab helpers include inert management and arrow-key
     assert.match(dashJs, /ArrowRight/);
     assert.match(modalsJs, /ArrowDown/);
     assert.match(modalsJs, /ArrowRight/);
+});
+
+test('updateBackgroundInert and syncBackgroundInert clear workspace.inert when topmost open modal is inside #vtt-workspace', () => {
+    const workspace = {
+        id: 'vtt-workspace',
+        inert: true,
+        contains: (el) => el === innerModal
+    };
+    const innerModal = {
+        id: 'inner-sheet-modal',
+        classList: { contains: () => false },
+        closest: () => null,
+        style: {},
+        getAttribute: () => null
+    };
+    const externalModal = {
+        id: 'external-modal',
+        classList: { contains: () => false },
+        closest: () => null,
+        style: {},
+        getAttribute: () => null
+    };
+    const doc = {
+        getElementById: (id) => (id === 'vtt-workspace' ? workspace : null),
+        querySelectorAll: (sel) => (sel.includes('.vtt-modal') ? [innerModal] : [])
+    };
+
+    updateBackgroundInert(doc, externalModal);
+    assert.equal(workspace.inert, true);
+
+    // Regression: previously workspace.inert stayed true when activeModal was inside #vtt-workspace
+    updateBackgroundInert(doc, innerModal);
+    assert.equal(workspace.inert, false);
+
+    workspace.inert = true;
+    syncBackgroundInert(doc);
+    assert.equal(workspace.inert, false);
+});
+
+test('vtt/index.html contains no inline onclick handlers and vtt-modals.js delegates manage-sources buttons', () => {
+    const vttHtml = fs.readFileSync(path.join(process.cwd(), 'vtt/index.html'), 'utf8');
+    const modalsJs = fs.readFileSync(path.join(process.cwd(), 'vtt/js/bootstrap/vtt-modals.js'), 'utf8');
+
+    assert.equal(/\son(click|change|input|submit|keydown|keyup|load|error)=/i.test(vttHtml), false);
+    assert.match(modalsJs, /#btn-bestiary-manage-sources/);
+    assert.match(modalsJs, /#btn-handouts-manage-sources/);
 });
