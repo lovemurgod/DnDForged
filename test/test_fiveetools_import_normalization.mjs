@@ -21,16 +21,69 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.join(__dirname, '..');
 
-test('detect5etoolsSourceCode detects CoS from bestiary-cos.json instead of filename', () => {
+test('detect5etoolsSourceCode detects source from JSON metadata or filename fallback', () => {
+    const sampleJson = { monster: [{ name: 'Strahd von Zarovich', source: 'CoS' }] };
+    assert.equal(detect5etoolsSourceCode(sampleJson, 'bestiary-cos.json'), 'CoS');
+    assert.equal(detect5etoolsSourceCode({ monster: [] }, 'bestiary-custom.json'), 'bestiary-custom');
+
     const cosPath = path.join(rootDir, '5etools-src', 'data', 'bestiary', 'bestiary-cos.json');
-    const cosJson = JSON.parse(fs.readFileSync(cosPath, 'utf8'));
-    const code = detect5etoolsSourceCode(cosJson, 'bestiary-cos.json');
-    assert.equal(code, 'CoS');
+    if (fs.existsSync(cosPath)) {
+        const cosJson = JSON.parse(fs.readFileSync(cosPath, 'utf8'));
+        assert.equal(detect5etoolsSourceCode(cosJson, 'bestiary-cos.json'), 'CoS');
+    }
 });
 
-test('normalizeMonsterList resolves all 97 Curse of Strahd creatures including _copy templates', async () => {
+test('normalizeMonsterList resolves _copy templates and _mod replacements cleanly', async () => {
+    const sampleBase = {
+        name: 'Vampire Spawn',
+        source: 'MM',
+        size: ['M'],
+        type: 'undead',
+        alignment: ['N', 'E'],
+        ac: [15],
+        hp: { average: 82, formula: '11d8 + 33' },
+        speed: { walk: 30 },
+        str: 16,
+        dex: 16,
+        con: 16,
+        int: 11,
+        wis: 10,
+        cha: 12,
+        cr: '5',
+        action: [{ name: 'Bite', entries: ['The vampire bites a creature.'] }]
+    };
+    const sampleDerived = {
+        name: 'Anastrasya Karelova',
+        source: 'CoS',
+        _copy: {
+            name: 'Vampire Spawn',
+            source: 'MM',
+            _mod: {
+                '*': { mode: 'replaceTxt', replace: 'the vampire', with: 'Anastrasya', flags: 'i' }
+            }
+        }
+    };
+
+    const normalizedSample = await normalizeMonsterList([sampleDerived], 'CoS', async (name, source) => {
+        if (String(name).toLowerCase() === 'vampire spawn' && String(source).toLowerCase() === 'mm') {
+            return sampleBase;
+        }
+        return null;
+    });
+    assert.equal(normalizedSample.length, 1);
+    assert.equal(normalizedSample[0].hp, 82);
+    assert.equal(normalizedSample[0].type, 'Undead');
+    assert.equal(normalizedSample[0].source, 'CoS');
+    assert.ok(JSON.stringify(normalizedSample[0].actions).includes('Anastrasya'));
+});
+
+test('normalizeMonsterList resolves all Curse of Strahd creatures when 5etools-src is present', async (t) => {
     const cosPath = path.join(rootDir, '5etools-src', 'data', 'bestiary', 'bestiary-cos.json');
     const mmPath = path.join(rootDir, '5etools-src', 'data', 'bestiary', 'bestiary-mm.json');
+    if (!fs.existsSync(cosPath) || !fs.existsSync(mmPath)) {
+        t.skip('5etools-src is gitignored and not present in CI');
+        return;
+    }
     const cosJson = JSON.parse(fs.readFileSync(cosPath, 'utf8'));
     const mmJson = JSON.parse(fs.readFileSync(mmPath, 'utf8'));
 

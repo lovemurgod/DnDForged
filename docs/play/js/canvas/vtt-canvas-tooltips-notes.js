@@ -1,4 +1,4 @@
-import{CONDITION_ICONS as M}from"./tokens/vtt-canvas-token-rollers.js?v=mxafhes0";import{escapeHtml as k}from"../vtt-utils.js?v=mxafhes0";export function injectGmTooltipStyles(t=typeof document<"u"?document:null){if(!t||t.getElementById("vtt-gm-tooltip-styles"))return;const r=t.createElement("style");r.id="vtt-gm-tooltip-styles",r.textContent=`
+import{CONDITION_ICONS as M}from"./tokens/vtt-canvas-token-rollers.js?v=mxafzfk9";import{escapeHtml as k}from"../vtt-utils.js?v=mxafzfk9";export function injectGmTooltipStyles(t=typeof document<"u"?document:null){if(!t||t.getElementById("vtt-gm-tooltip-styles"))return;const r=t.createElement("style");r.id="vtt-gm-tooltip-styles",r.textContent=`
         #vtt-gm-token-tooltip {
             position: fixed;
             z-index: 99999;
