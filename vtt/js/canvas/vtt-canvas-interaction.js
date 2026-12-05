@@ -845,7 +845,7 @@ export function setupPointerInteraction(ctx = {}) {
                                     charRef.isVideo ||
                                     Boolean((token.img || charRef.avatar)?.match(/\.(mp4|webm|ogg)$/i)),
                                 name: charRef.name,
-                                avatar: charRef.avatar || token.img
+                                avatar: token.img || token.imgUrl || charRef.avatar
                             });
                         } else if (token.characterId) {
                             window.VTT.sheetDock.openSheet({

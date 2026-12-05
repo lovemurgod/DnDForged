@@ -372,6 +372,10 @@ export class SheetDockManager {
             (id && this.vtt.campaignState?.characters?.[id]) ||
             null;
 
+        const canvasToken =
+            tokenId && this.vtt?.canvasEngine?.getTokens ? this.vtt.canvasEngine.getTokens()?.[tokenId] : null;
+        const canvasTokenImg = canvasToken?.img || canvasToken?.imgUrl || canvasToken?.src || null;
+
         // 1. Player Character -> Individual Tab
         if (type === 'player' && !isCompanion && !isCustomNpc) {
             roleCategory = 'player';
@@ -428,6 +432,8 @@ export class SheetDockManager {
             tabKey = `gen_${defId.toLowerCase().replace(/[^a-z0-9_-]/g, '_')}`;
             tabName = monsterData?.name || tabName;
             tabAvatar =
+                canvasTokenImg ||
+                (params.avatar && params.avatar !== 'img/logo.png' ? params.avatar : null) ||
                 monsterData?.tokenImg ||
                 monsterData?.tokenUrl ||
                 monsterData?.img ||
@@ -457,7 +463,8 @@ export class SheetDockManager {
             !tabStaticAvatar &&
             monsterData &&
             !isVideoMedia(
-                monsterData.tokenImg ||
+                canvasTokenImg ||
+                    monsterData.tokenImg ||
                     monsterData.tokenUrl ||
                     monsterData.img ||
                     resolveMonsterTokenUrl(monsterData) ||
@@ -465,7 +472,12 @@ export class SheetDockManager {
             )
         ) {
             const mAvatar =
-                monsterData.tokenImg || monsterData.tokenUrl || monsterData.img || resolveMonsterTokenUrl(monsterData);
+                canvasTokenImg ||
+                (params.avatar && params.avatar !== 'img/logo.png' ? params.avatar : null) ||
+                monsterData.tokenImg ||
+                monsterData.tokenUrl ||
+                monsterData.img ||
+                resolveMonsterTokenUrl(monsterData);
             if (mAvatar && mAvatar !== 'img/logo.png') {
                 tabStaticAvatar = mAvatar;
             }
@@ -549,6 +561,9 @@ export class SheetDockManager {
             const activeTok = allTokens[tab.activeTokenId];
             if (activeTok.img && (!tab.avatar || tab.avatar === 'img/logo.png' || tab.isGeneric)) {
                 tab.avatar = activeTok.img;
+                if (!isVideoMedia(activeTok.img)) {
+                    tab.staticAvatar = activeTok.img;
+                }
             }
             if (activeTok.isVideo !== undefined) {
                 tab.isVideo = !!activeTok.isVideo;

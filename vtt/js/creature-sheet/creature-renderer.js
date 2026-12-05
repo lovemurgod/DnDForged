@@ -1197,12 +1197,13 @@ export function renderStatBlock(m, panel = null, ctx = {}) {
     `;
 
     const whisperBtnHtml = `
-        <button type="button" class="ps-whisper-btn cs-whisper-btn ${isWhisper ? 'active' : ''}" id="cs-btn-gm-whisper" title="Whisper rolls from this sheet to GM only"><i class="fa-solid fa-user-secret"></i> GM</button>
+        <button type="button" class="ps-whisper-btn cs-whisper-btn ${isWhisper ? 'active' : ''}" id="cs-btn-gm-whisper" title="Whisper rolls from this sheet to GM only">GM</button>
     `;
 
-    const settingsCogBtnHtml = `
-        <button type="button" class="ps-settings-cog-btn cs-settings-cog-btn" id="cs-btn-sheet-settings" title="Edit Creature Stats & Settings"><i class="fa-solid fa-gear"></i></button>
-    `;
+    const settingsCogBtnHtml =
+        activeCharId && char
+            ? `<button type="button" class="ps-settings-cog-btn cs-settings-cog-btn" id="cs-btn-sheet-settings" title="Edit Creature Stats & Settings"><i class="fa-solid fa-gear"></i></button>`
+            : '';
 
     const popoutBtnHtml =
         vtt && !vtt.isStandaloneSheet

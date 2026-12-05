@@ -115,9 +115,12 @@ export function parseWeatherSettings(ws = {}) {
 export function emitWeatherUpdate(weatherState, options = {}, immediate = false) {
     const {
         vtt = (typeof window !== 'undefined' ? window.VTT : null) || {},
+        getCurrentMapId = null,
         currentMapId = null,
         draftOnly = false
     } = options;
+
+    const activeMapId = (typeof getCurrentMapId === 'function' ? getCurrentMapId() : currentMapId) || null;
 
     if (!weatherState.editingMapId || !vtt.campaignState?.maps?.[weatherState.editingMapId]) return;
     const map = vtt.campaignState.maps[weatherState.editingMapId];
@@ -128,7 +131,7 @@ export function emitWeatherUpdate(weatherState, options = {}, immediate = false)
     };
 
     // Update local weather preview immediately for instant, smooth visual response
-    if (currentMapId === weatherState.editingMapId && vtt.weatherEngine) {
+    if (activeMapId === weatherState.editingMapId && vtt.weatherEngine) {
         vtt.weatherEngine.setWeather(weatherDraft);
     }
 
