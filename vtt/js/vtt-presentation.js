@@ -44,10 +44,16 @@ function initPresentationClient(vtt = {}) {
         if (loginOverlay) loginOverlay.classList.add('vtt-hidden');
         const interactionCanvas = document.getElementById('vtt-canvas-interaction');
         if (interactionCanvas) interactionCanvas.style.pointerEvents = 'none';
+        const initContainer = document.getElementById('vtt-initiative-carousel-container');
+        if (initContainer) {
+            initContainer.classList.remove('pos-right', 'pos-left', 'pos-bottom', 'pos-custom', 'orientation-vertical');
+            initContainer.classList.add('pos-top', 'orientation-horizontal');
+        }
     }
 
     let isCameraLocked = false;
     let calibratedZoom = readCalibratedZoom();
+    let lastGmZoom = null;
     let isCalibrationOpen = false;
     let cursorIdleTimer = null;
     const socket = vtt.socket || (typeof window !== 'undefined' ? window.VTT?.socket : null);
@@ -55,6 +61,9 @@ function initPresentationClient(vtt = {}) {
 
     function applyCameraSync(data) {
         if (!data || !Number.isFinite(data.x) || !Number.isFinite(data.y)) return;
+        if (Number.isFinite(data.zoom)) {
+            lastGmZoom = data.zoom;
+        }
         const canvasEngine = vtt.canvasEngine || (typeof window !== 'undefined' ? window.VTT?.canvasEngine : null);
         if (!canvasEngine || typeof canvasEngine.panTo !== 'function') return;
         const currentMapId = canvasEngine.getCurrentMapId ? canvasEngine.getCurrentMapId() : null;
@@ -65,12 +74,17 @@ function initPresentationClient(vtt = {}) {
         canvasEngine.panTo(data.x, data.y, effectiveZoom, 120);
     }
 
-    function setCalibratedZoom(nextZoom) {
+    function setCalibratedZoom(nextZoom, { applyGmZoom = false } = {}) {
+        const canvasEngine = vtt.canvasEngine || (typeof window !== 'undefined' ? window.VTT?.canvasEngine : null);
         if (nextZoom === null || nextZoom === undefined) {
             calibratedZoom = null;
             try {
                 localStorage.removeItem(TV_CALIBRATED_ZOOM_KEY);
             } catch (_) {}
+            if (applyGmZoom) {
+                const targetZoom = Number.isFinite(lastGmZoom) ? lastGmZoom : 1.0;
+                canvasEngine?.setZoom?.(targetZoom, null, null, false);
+            }
             return;
         }
         const clamped = Math.min(5.0, Math.max(0.1, Number(nextZoom) || 1.0));
@@ -78,7 +92,6 @@ function initPresentationClient(vtt = {}) {
         try {
             localStorage.setItem(TV_CALIBRATED_ZOOM_KEY, String(clamped));
         } catch (_) {}
-        const canvasEngine = vtt.canvasEngine || (typeof window !== 'undefined' ? window.VTT?.canvasEngine : null);
         canvasEngine?.setZoom?.(clamped, null, null, false);
     }
 
@@ -186,9 +199,10 @@ function initPresentationClient(vtt = {}) {
             };
         }
         document.getElementById('btn-tv-cal-reset').onclick = () => {
-            setCalibratedZoom(null);
-            if (slider) slider.value = '1';
-            updateSquare(1.0);
+            setCalibratedZoom(null, { applyGmZoom: true });
+            const resetZoom = Number.isFinite(lastGmZoom) ? lastGmZoom : 1.0;
+            if (slider) slider.value = String(resetZoom);
+            updateSquare(resetZoom);
         };
         document.getElementById('btn-tv-cal-done').onclick = () => {
             modal.remove();
@@ -213,6 +227,7 @@ function initPresentationClient(vtt = {}) {
                     canvasEngine?.syncCampaignState?.(msg.campaignState);
                 }
             };
+            presentationBc.postMessage({ type: 'requestSync' });
         }
     } catch (_) {
         /* ignore BroadcastChannel unavailable */
@@ -339,6 +354,7 @@ function initGmPresentationHost(vtt = {}) {
     function buildCamPayload(camData, force = false) {
         if (!camData) return null;
         const { panX, panY, zoom, currentMapId, viewportWidth, viewportHeight } = camData;
+        if (!Number.isFinite(panX) || !Number.isFinite(panY) || !Number.isFinite(zoom) || zoom <= 0) return null;
         return {
             mapId: currentMapId,
             x: (viewportWidth / 2 - panX) / zoom,
@@ -348,13 +364,52 @@ function initGmPresentationHost(vtt = {}) {
         };
     }
 
+    function getLiveCameraSnapshot() {
+        if (lastKnownCamData) return lastKnownCamData;
+        const canvasEngine = vtt.canvasEngine || (typeof window !== 'undefined' ? window.VTT?.canvasEngine : null);
+        if (!canvasEngine || typeof canvasEngine.getPan !== 'function' || typeof canvasEngine.getZoom !== 'function') {
+            return null;
+        }
+        const pan = canvasEngine.getPan();
+        const zoom = canvasEngine.getZoom();
+        if (!pan || !Number.isFinite(pan.panX) || !Number.isFinite(pan.panY) || !Number.isFinite(zoom)) {
+            return null;
+        }
+        const viewport = typeof document !== 'undefined' ? document.getElementById('vtt-canvas-viewport') : null;
+        return {
+            panX: pan.panX,
+            panY: pan.panY,
+            zoom,
+            currentMapId: canvasEngine.getCurrentMapId ? canvasEngine.getCurrentMapId() : null,
+            viewportWidth: viewport?.clientWidth || 1920,
+            viewportHeight: viewport?.clientHeight || 1080
+        };
+    }
+
     function pushViewToTv(camOverride = null) {
-        const payload = buildCamPayload(camOverride || lastKnownCamData, true);
+        const payload = buildCamPayload(camOverride || getLiveCameraSnapshot(), true);
         if (!payload) return false;
         const socket = vtt.socket || (typeof window !== 'undefined' ? window.VTT?.socket : null);
         if (socket) socket.emit('presentation:camSync', payload);
         presentationBc?.postMessage({ type: 'camSync', data: payload, force: true });
         return true;
+    }
+
+    if (presentationBc) {
+        presentationBc.onmessage = (ev) => {
+            const msg = ev?.data;
+            if (!msg || msg.type !== 'requestSync') return;
+            const locked = chkCamSync ? !chkCamSync.checked : false;
+            const socket = vtt.socket || (typeof window !== 'undefined' ? window.VTT?.socket : null);
+            if (socket) socket.emit('presentation:camLock', { locked });
+            presentationBc.postMessage({ type: 'camLock', locked });
+            const campaignState =
+                vtt.campaignState || (typeof window !== 'undefined' ? window.VTT?.campaignState : null);
+            if (campaignState) {
+                presentationBc.postMessage({ type: 'campaignSync', campaignState });
+            }
+            pushViewToTv();
+        };
     }
 
     async function copyPresentationUrl() {

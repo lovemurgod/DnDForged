@@ -10,35 +10,43 @@ body.vtt-presentation-mode {
     background: #000000 !important;
 }
 
-body.vtt-presentation-mode #login-overlay,
-body.vtt-presentation-mode #modal-gm-password,
-body.vtt-presentation-mode #vtt-controls,
-body.vtt-presentation-mode #creature-sheet-panel,
-body.vtt-presentation-mode #player-sheet-panel,
-body.vtt-presentation-mode #vtt-slideout-tabs,
-body.vtt-presentation-mode #vtt-sidebar,
-body.vtt-presentation-mode #vtt-token-locator-panel,
-body.vtt-presentation-mode #btn-token-locator,
-body.vtt-presentation-mode #vtt-coordinates-indicator,
-body.vtt-presentation-mode #vtt-connection-status-pill,
-body.vtt-presentation-mode #vtt-save-status-pill,
-body.vtt-presentation-mode .floating-tool-panel,
-body.vtt-presentation-mode #vtt-mobile-backdrop,
-body.vtt-presentation-mode #vtt-mobile-tools-fab,
-body.vtt-presentation-mode #vtt-mobile-tools-menu,
-body.vtt-presentation-mode #vtt-mobile-sheet-drawer,
-body.vtt-presentation-mode #vtt-mobile-sheet-track,
-body.vtt-presentation-mode #vtt-mobile-nav,
-body.vtt-presentation-mode #vtt-mobile-combat-pill,
-body.vtt-presentation-mode #vtt-mobile-install-banner,
-body.vtt-presentation-mode #vtt-mobile-placement-banner,
-body.vtt-presentation-mode #vtt-mobile-shape-pill,
-body.vtt-presentation-mode #vtt-asset-context-menu,
-body.vtt-presentation-mode #vtt-token-context-menu,
-body.vtt-presentation-mode .context-menu,
-body.vtt-presentation-mode .vtt-modal-backdrop,
-body.vtt-presentation-mode #modal-container,
-body.vtt-presentation-mode #btn-dmscreen-link {
+html body.vtt-presentation-mode #login-overlay,
+html body.vtt-presentation-mode #modal-gm-password,
+html body.vtt-presentation-mode #vtt-controls,
+html body.vtt-presentation-mode #creature-sheet-panel,
+html body.vtt-presentation-mode #player-sheet-panel,
+html body.vtt-presentation-mode #vtt-slideout-tabs,
+html body.vtt-presentation-mode #vtt-sidebar,
+html body.vtt-presentation-mode #vtt-token-locator-panel,
+html body.vtt-presentation-mode #btn-token-locator,
+html body.vtt-presentation-mode #vtt-coordinates-indicator,
+html body.vtt-presentation-mode #vtt-connection-status-pill,
+html body.vtt-presentation-mode #vtt-save-status-pill,
+html body.vtt-presentation-mode .floating-tool-panel,
+html body.vtt-presentation-mode #vtt-mobile-backdrop,
+html body.vtt-presentation-mode #vtt-mobile-tools-fab,
+html body.vtt-presentation-mode #vtt-mobile-tools-menu,
+html body.vtt-presentation-mode #vtt-mobile-sheet-drawer,
+html body.vtt-presentation-mode #vtt-mobile-sheet-track,
+html body.vtt-presentation-mode #vtt-mobile-sheet-carousel,
+html body.vtt-presentation-mode #vtt-mobile-nav,
+html body.vtt-presentation-mode #vtt-mobile-combat-pill,
+html body.vtt-presentation-mode #vtt-mobile-install-banner,
+html body.vtt-presentation-mode #vtt-mobile-placement-banner,
+html body.vtt-presentation-mode #vtt-mobile-shape-pill,
+html body.vtt-presentation-mode #vtt-mobile-drag-pill,
+html body.vtt-presentation-mode #vtt-mobile-radial-dial,
+html body.vtt-presentation-mode #vtt-mobile-shape-sheet,
+html body.vtt-presentation-mode #vtt-mobile-maptools-sheet,
+html body.vtt-presentation-mode #vtt-asset-context-menu,
+html body.vtt-presentation-mode #vtt-token-context-menu,
+html body.vtt-presentation-mode .context-menu,
+html body.vtt-presentation-mode .vtt-modal-backdrop,
+html body.vtt-presentation-mode .vtt-modal,
+html body.vtt-presentation-mode .vtt-overlay-panel:not(#vtt-tv-cal-modal),
+html body.vtt-presentation-mode #vtt-splash-overlay,
+html body.vtt-presentation-mode #modal-container,
+html body.vtt-presentation-mode #btn-dmscreen-link {
     display: none !important;
 }
 
@@ -84,28 +92,65 @@ body.vtt-presentation-mode #dice-box-canvas-container {
 }
 
 /* Compact Initiative Banner for Presentation Mode */
-body.vtt-presentation-mode #vtt-initiative-carousel-container {
+html body.vtt-presentation-mode #vtt-initiative-carousel-container.vtt-hidden {
+    display: none !important;
+}
+
+html body.vtt-presentation-mode #vtt-initiative-carousel-container:not(.vtt-hidden) {
     display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: center !important;
     position: fixed !important;
     top: 14px !important;
+    bottom: auto !important;
+    right: auto !important;
     left: 50% !important;
     transform: translateX(-50%) !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: 90vw !important;
+    height: auto !important;
+    max-height: none !important;
     background: rgba(10, 14, 23, 0.88) !important;
     backdrop-filter: blur(10px) !important;
     -webkit-backdrop-filter: blur(10px) !important;
     border: 1px solid var(--color-border-glow, rgba(212, 175, 55, 0.4)) !important;
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6) !important;
     border-radius: 30px !important;
-    padding: 6px 20px !important;
-    max-width: 90vw !important;
+    padding: 6px 18px !important;
+    gap: 10px !important;
     pointer-events: none !important;
     z-index: 1000 !important;
 }
 
-body.vtt-presentation-mode #vtt-initiative-carousel-container .gm-only,
-body.vtt-presentation-mode #vtt-initiative-carousel-container .init-min-actions,
-body.vtt-presentation-mode #vtt-initiative-carousel-container .init-card-menu-btn,
-body.vtt-presentation-mode #vtt-initiative-carousel-container button {
+html body.vtt-presentation-mode #vtt-initiative-carousel-container.is-minimized:not(.vtt-hidden) {
+    padding: 0 !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+html body.vtt-presentation-mode #vtt-initiative-carousel-container .init-controls-top {
+    flex-direction: row !important;
+    width: auto !important;
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+}
+
+html body.vtt-presentation-mode #vtt-initiative-carousel-container .gm-only,
+html body.vtt-presentation-mode #vtt-initiative-carousel-container .init-min-actions,
+html body.vtt-presentation-mode #vtt-initiative-carousel-container .init-card-menu-btn,
+html body.vtt-presentation-mode #vtt-initiative-carousel-container .init-controls-bottom,
+html body.vtt-presentation-mode #vtt-initiative-carousel-container .init-drag-handle,
+html body.vtt-presentation-mode #vtt-initiative-carousel-container #hud-init-position,
+html body.vtt-presentation-mode #vtt-initiative-carousel-container button {
     display: none !important;
 }
 
@@ -208,8 +253,8 @@ body.vtt-presentation-mode.vtt-tv-cursor-hidden .vtt-tv-utility-pill:not(:focus-
 /* GM HUD Floating TV Sync Pill */
 .vtt-tv-sync-pill {
     position: fixed;
-    bottom: 18px;
-    left: 78px;
+    bottom: 58px;
+    left: 76px;
     z-index: 1100;
     display: flex;
     align-items: center;

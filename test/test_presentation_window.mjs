@@ -38,6 +38,13 @@ describe('Presentation Window - Player-Facing Display', () => {
             const presCssPath = path.join(rootDir, 'vtt', 'css', 'components', 'presentation.css');
             const content = fs.readFileSync(presCssPath, 'utf8');
             assert.ok(content.includes('#vtt-initiative-carousel-container'));
+            assert.ok(content.includes('#vtt-initiative-carousel-container.vtt-hidden'));
+            assert.ok(content.includes('#vtt-initiative-carousel-container:not(.vtt-hidden)'));
+            assert.ok(content.includes('flex-direction: row !important'));
+            assert.ok(content.includes('width: auto !important'));
+            assert.ok(content.includes('#hud-init-position'));
+            assert.ok(content.includes('.init-controls-bottom'));
+            assert.ok(content.includes('bottom: 58px'));
             assert.ok(
                 !content.includes('#vtt-initiative-tracker'),
                 'Should not use artificial custom initiative tracker rules'
@@ -174,6 +181,70 @@ describe('Presentation Window - Player-Facing Display', () => {
             // centerY = (600/2 - 50)/1 = 250
             assert.equal(emittedEvents[0].data.y, 250);
             assert.equal(emittedEvents[0].data.zoom, 1.0);
+        });
+
+        it('should push live canvasEngine camera state even before onGmCameraMoved fires', () => {
+            const emittedEvents = [];
+            const fakeSocket = {
+                emit(ev, data) {
+                    emittedEvents.push({ ev, data });
+                }
+            };
+            const fakeVtt = {
+                isPresentationMode: false,
+                socket: fakeSocket,
+                campaignId: 'test-campaign',
+                canvasEngine: {
+                    getPan: () => ({ panX: 160, panY: 40 }),
+                    getZoom: () => 2.0,
+                    getCurrentMapId: () => 'map-live'
+                }
+            };
+
+            const host = initVttPresentation(fakeVtt);
+            const ok = host.pushViewToTv();
+            assert.equal(ok, true);
+            assert.equal(emittedEvents.length, 1);
+            assert.equal(emittedEvents[0].ev, 'presentation:camSync');
+            assert.equal(emittedEvents[0].data.mapId, 'map-live');
+            assert.equal(emittedEvents[0].data.zoom, 2.0);
+            assert.equal(emittedEvents[0].data.force, true);
+        });
+
+        it('should restore lastGmZoom when calibrated zoom is reset with applyGmZoom', () => {
+            let zoomedTo = null;
+            const fakeSocket = {
+                handlers: {},
+                on(ev, fn) {
+                    this.handlers[ev] = fn;
+                },
+                emit() {}
+            };
+            const fakeVtt = {
+                isPresentationMode: true,
+                socket: fakeSocket,
+                canvasEngine: {
+                    panTo() {},
+                    setZoom(z) {
+                        zoomedTo = z;
+                    },
+                    getCurrentMapId: () => 'map-1'
+                }
+            };
+
+            const client = initVttPresentation(fakeVtt);
+            fakeSocket.handlers['presentation:camSynced']({
+                mapId: 'map-1',
+                x: 200,
+                y: 200,
+                zoom: 1.75
+            });
+            client.setCalibratedZoom(2.5);
+            assert.equal(zoomedTo, 2.5);
+
+            client.setCalibratedZoom(null, { applyGmZoom: true });
+            assert.equal(client.getCalibratedZoom(), null);
+            assert.equal(zoomedTo, 1.75);
         });
     });
 
