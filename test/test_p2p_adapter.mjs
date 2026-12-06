@@ -554,7 +554,9 @@ test('[P2P Adapter] Host self-join fetches saved chatlog via /api/chat and persi
         });
 
         await host._handleHostSelfJoin({ username: 'GM' });
-        await new Promise((r) => setTimeout(r, 60));
+        for (let i = 0; i < 40 && !joinedPayload; i++) {
+            await new Promise((r) => setTimeout(r, 25));
+        }
 
         assert.ok(joinedPayload, 'Host must receive joined event');
         assert.deepEqual(joinedPayload.chatHistory, savedChat);
@@ -572,8 +574,11 @@ test('[P2P Adapter] Host self-join fetches saved chatlog via /api/chat and persi
             senderPeer: null
         });
 
-        await new Promise((r) => setTimeout(r, 320));
-        const putCall = fetchCalls.find((c) => c.url === '/api/chat?campaignId=camp_barovia' && c.method === 'PUT');
+        let putCall = null;
+        for (let i = 0; i < 60 && !putCall; i++) {
+            await new Promise((r) => setTimeout(r, 25));
+            putCall = fetchCalls.find((c) => c.url === '/api/chat?campaignId=camp_barovia' && c.method === 'PUT');
+        }
         assert.ok(putCall, 'Chat mutation must PUT /api/chat?campaignId=camp_barovia');
         const parsedBody = JSON.parse(putCall.body);
         assert.equal(parsedBody.campaignId, 'camp_barovia');
@@ -583,11 +588,14 @@ test('[P2P Adapter] Host self-join fetches saved chatlog via /api/chat and persi
         // Switching campaignId in-page must fetch the new campaign's chatlog even if VTT.chatHistory is non-empty
         host.campaignId = 'camp_waterdeep';
         await host._handleHostSelfJoin({ username: 'GM' });
-        await new Promise((r) => setTimeout(r, 60));
-        assert.ok(
-            fetchCalls.some((c) => c.url === '/api/chat?campaignId=camp_waterdeep' && c.method === 'GET'),
-            'Switching campaignId must fetch GET /api/chat?campaignId=camp_waterdeep'
-        );
+        let switchedCall = null;
+        for (let i = 0; i < 40 && !switchedCall; i++) {
+            await new Promise((r) => setTimeout(r, 25));
+            switchedCall = fetchCalls.find(
+                (c) => c.url === '/api/chat?campaignId=camp_waterdeep' && c.method === 'GET'
+            );
+        }
+        assert.ok(switchedCall, 'Switching campaignId must fetch GET /api/chat?campaignId=camp_waterdeep');
 
         // disconnect() must flush pending debounced PUT /api/chat immediately
         const putCountBefore = fetchCalls.filter((c) => c.method === 'PUT').length;
