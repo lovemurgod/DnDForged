@@ -3,7 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { ICON_PACKS, FA_ICON_CLASSES, getDamageIconKey, renderVttIconHtml } from '../vtt/js/vtt-icons.js';
+import {
+    ICON_PACKS,
+    DEFAULT_ICON_PACK,
+    FA_ICON_CLASSES,
+    getIconPack,
+    getDamageIconKey,
+    renderVttIconHtml
+} from '../vtt/js/vtt-icons.js';
 
 test('VTT Switchable Local SVG Icon Packs', async (t) => {
     await t.test('all SVG files exist in both game-icons and svgrepo packs with valid SVG markup', () => {
@@ -44,6 +51,67 @@ test('VTT Switchable Local SVG Icon Packs', async (t) => {
         assert.equal(getDamageIconKey('Temporary Hit Points'), 'temphp');
         assert.equal(getDamageIconKey('Healing'), 'healing');
         assert.equal(getDamageIconKey('Unknown'), 'slashing');
+    });
+
+    await t.test('svgrepo is the default icon pack and zero unmapped fa-* classes remain in VTT', () => {
+        assert.equal(DEFAULT_ICON_PACK, 'svgrepo');
+        assert.equal(getIconPack(), 'svgrepo');
+
+        const iconsSrc = fs.readFileSync(path.resolve('vtt/js/vtt-icons.js'), 'utf8');
+        const mapMatch = iconsSrc.match(/const FA_CLASS_TO_KEY = \{([\s\S]*?)\};/);
+        assert.ok(mapMatch, 'FA_CLASS_TO_KEY must exist');
+        const mapped = new Set();
+        for (const m of mapMatch[1].matchAll(/'(fa-[a-z0-9-]+)'\s*:/g)) {
+            mapped.add(m[1]);
+        }
+
+        const ignore = new Set([
+            'fa-solid',
+            'fa-regular',
+            'fa-brands',
+            'fa-spin',
+            'fa-fw',
+            'fa-xs',
+            'fa-sm',
+            'fa-lg',
+            'fa-xl',
+            'fa-2x',
+            'fa-3x',
+            'fa-bounce',
+            'fa-pulse',
+            'fa-beat',
+            'fa-fade',
+            'fa-flip',
+            'fa-shake',
+            'fa-border',
+            'fa-pull-left',
+            'fa-pull-right',
+            'fa-stack',
+            'fa-stack-1x',
+            'fa-stack-2x',
+            'fa-inverse'
+        ]);
+
+        const walk = (dir, out = []) => {
+            for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+                const p = path.join(dir, ent.name);
+                if (ent.isDirectory()) walk(p, out);
+                else if (ent.name.endsWith('.js')) out.push(p);
+            }
+            return out;
+        };
+
+        const files = [path.resolve('vtt/index.html'), path.resolve('vtt/sheet.html'), ...walk(path.resolve('vtt/js'))];
+        const unmapped = new Set();
+        for (const f of files) {
+            const txt = fs.readFileSync(f, 'utf8');
+            for (const m of txt.matchAll(/\bfa-[a-z0-9-]+/g)) {
+                if (!ignore.has(m[0]) && !mapped.has(m[0])) {
+                    unmapped.add(m[0]);
+                }
+            }
+        }
+        assert.deepEqual([...unmapped], [], `Unmapped FontAwesome icons found: ${[...unmapped].join(', ')}`);
     });
 
     await t.test('build-static-web and prepare-clean-release package vtt/img/icons', () => {

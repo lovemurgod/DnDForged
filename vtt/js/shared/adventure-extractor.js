@@ -319,6 +319,7 @@ export function extractMapCatalogFromAdventure(rawJson, sourceCode, meta = {}) {
         name: resolvedMeta.name,
         source: resolvedMeta.id,
         ...(meta.imageBaseUrl ? { imageBaseUrl: meta.imageBaseUrl } : {}),
+        ...(meta.stripImgPrefix ? { stripImgPrefix: true } : {}),
         chapters: chaptersOut
     };
 }

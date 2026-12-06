@@ -2882,9 +2882,16 @@ export function initVttDataBridge(vtt) {
                 if (!hasLocal) {
                     const base = String(adv.imageBaseUrl).trim().replace(/\/+$/, '');
                     const cleanRel = String(localRel).replace(/^\/+/, '');
-                    return base.toLowerCase().endsWith('/img') && cleanRel.toLowerCase().startsWith('img/')
-                        ? `${base}/${cleanRel.slice(4)}`
-                        : `${base}/${cleanRel}`;
+                    const encodedRel = cleanRel
+                        .split('/')
+                        .map((seg) => encodeURIComponent(seg))
+                        .join('/');
+                    if (adv.stripImgPrefix && encodedRel.toLowerCase().startsWith('img/')) {
+                        return `${base}/${encodedRel.slice(4)}`;
+                    }
+                    return base.toLowerCase().endsWith('/img') && encodedRel.toLowerCase().startsWith('img/')
+                        ? `${base}/${encodedRel.slice(4)}`
+                        : `${base}/${encodedRel}`;
                 }
             }
             return localRel;

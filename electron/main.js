@@ -1084,6 +1084,7 @@ function updateTrayMenu() {
 }
 
 let presentationWindow = null;
+let activePresentationCampaignId = null;
 
 function getClampedWindowSize(targetWidth, targetHeight) {
     try {
@@ -1099,11 +1100,18 @@ function getClampedWindowSize(targetWidth, targetHeight) {
 }
 
 function openPresentationWindow(campaignId = 'default') {
+    const targetUrl = `http://localhost:${getServerPort()}/vtt/index.html?mode=presentation&campaign=${encodeURIComponent(campaignId)}`;
     if (presentationWindow && !presentationWindow.isDestroyed()) {
+        if (activePresentationCampaignId !== campaignId) {
+            activePresentationCampaignId = campaignId;
+            presentationWindow.loadURL(targetUrl);
+        }
         presentationWindow.show();
         presentationWindow.focus();
         return;
     }
+
+    activePresentationCampaignId = campaignId;
 
     const presSize = getClampedWindowSize(1280, 720);
     presentationWindow = new BrowserWindow({
@@ -1126,12 +1134,11 @@ function openPresentationWindow(campaignId = 'default') {
 
     attachWindowSecurityGuards(presentationWindow);
     presentationWindow.setMenuBarVisibility(false);
-    presentationWindow.loadURL(
-        `http://localhost:${getServerPort()}/vtt/index.html?mode=presentation&campaign=${encodeURIComponent(campaignId)}`
-    );
+    presentationWindow.loadURL(targetUrl);
 
     presentationWindow.on('closed', () => {
         presentationWindow = null;
+        activePresentationCampaignId = null;
         try {
             BrowserWindow.getAllWindows().forEach((win) => {
                 if (!win.isDestroyed()) {
@@ -1146,6 +1153,7 @@ function closePresentationWindow() {
     if (presentationWindow && !presentationWindow.isDestroyed()) {
         presentationWindow.close();
         presentationWindow = null;
+        activePresentationCampaignId = null;
     }
 }
 
@@ -3320,7 +3328,13 @@ secureIpcHandle('sources-reset-campaign', async (_, campaignId) => {
 
 secureIpcHandle('sources-import-from-url', async (_, payload) => {
     const { url, ...metadata } = payload || {};
-    const res = await sourceManager.importFromUrl(url, metadata);
+    const res = await sourceManager.importFromUrl(url, {
+        ...metadata,
+        onLocalizedComplete: async (downloaded) => {
+            await syncSourcesToServer();
+            appendLog(`[Sources] Localized ${downloaded} image(s) in background for ${url}`);
+        }
+    });
     if (res && res.success) {
         await syncSourcesToServer();
         appendLog(`[Sources] Successfully imported sourcebook from URL: ${url}`);

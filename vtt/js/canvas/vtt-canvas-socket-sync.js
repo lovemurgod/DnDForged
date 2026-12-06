@@ -589,6 +589,14 @@ export function setupSocketSync(ctx = {}) {
 
     socket.on('map:pannedTo', (data) => {
         if (data.mapId && data.mapId !== ctx.currentMapId) return;
+        const presEngine = typeof window !== 'undefined' ? window.VTT?.presentationEngine : null;
+        if (typeof window !== 'undefined' && window.VTT?.isPresentationMode) {
+            if (presEngine?.isCameraLocked?.()) return;
+            const calZoom = presEngine?.getCalibratedZoom?.();
+            const targetZoom = calZoom !== null && calZoom !== undefined ? calZoom : data.zoom || null;
+            ctx.panTo(data.x, data.y, targetZoom, 400);
+            return;
+        }
         if (data.zoom) {
             ctx.panTo(data.x, data.y, data.zoom, 400);
         } else {

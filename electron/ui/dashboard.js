@@ -2119,6 +2119,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const btnCancelUrlImport = document.getElementById('btn-cancel-url-import');
     const btnExecuteUrlImport = document.getElementById('btn-execute-url-import');
     const inputSourceUrl = document.getElementById('input-source-url');
+    const inputUrlLocalizeImages = document.getElementById('input-url-localize-images');
     const inputSourceName = document.getElementById('input-source-name');
     const inputSourceLicense = document.getElementById('input-source-license');
     const inputSourceLicenseUrl = document.getElementById('input-source-license-url');
@@ -2826,6 +2827,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     const resetUrlImportInputs = () => {
         if (inputSourceUrl) inputSourceUrl.value = '';
+        if (inputUrlLocalizeImages) inputUrlLocalizeImages.checked = false;
         if (inputSourceName) inputSourceName.value = '';
         if (inputSourceLicense) inputSourceLicense.value = '';
         if (inputSourceLicenseUrl) inputSourceLicenseUrl.value = '';
@@ -2863,6 +2865,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const license = inputSourceLicense ? inputSourceLicense.value.trim() : '';
             const licenseUrl = inputSourceLicenseUrl ? inputSourceLicenseUrl.value.trim() : '';
             const attribution = inputSourceAttribution ? inputSourceAttribution.value.trim() : '';
+            const localizeImages = Boolean(inputUrlLocalizeImages?.checked);
 
             btnExecuteUrlImport.disabled = true;
             if (urlImportStatusBox) {
@@ -2872,16 +2875,53 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
 
             try {
-                const res = await api.sourcesImportFromUrl({
+                const payload = {
                     url,
                     sourceName,
                     license,
                     licenseUrl,
-                    attribution
-                });
+                    attribution,
+                    localizeImages,
+                    ...(!window.electronAPI
+                        ? {
+                              onProgress: (msg) => {
+                                  if (urlImportStatusBox) {
+                                      urlImportStatusBox.textContent = `⏳ ${msg}`;
+                                  }
+                              }
+                          }
+                        : {})
+                };
+                let res = await api.sourcesImportFromUrl(payload);
+                if (res && !res.success && res.conflict) {
+                    const overwriteOk = window.confirm(
+                        `Source "${res.code}" already exists in ${res.category}. Overwrite it with the downloaded data?`
+                    );
+                    if (overwriteOk) {
+                        if (urlImportStatusBox) {
+                            urlImportStatusBox.textContent = `⏳ Overwriting ${res.code}...`;
+                        }
+                        res = await api.sourcesImportFromUrl({ ...payload, overwrite: true });
+                    } else {
+                        if (urlImportStatusBox) {
+                            urlImportStatusBox.textContent = 'Import canceled (existing source kept).';
+                            urlImportStatusBox.className = 'url-import-status text-muted';
+                        }
+                        btnExecuteUrlImport.disabled = false;
+                        return;
+                    }
+                }
                 if (res && res.success) {
                     if (urlImportStatusBox) {
-                        urlImportStatusBox.textContent = `✅ Successfully imported ${res.importedCount || 1} sourcebook file(s)!`;
+                        const imgSuffix =
+                            res.localizedImagesCount > 0
+                                ? ` (${res.localizedImagesCount} image(s) localized)`
+                                : res.localizationQueued
+                                  ? ` (downloading ${res.queuedImagesCount || ''} image(s) in background)`
+                                  : res.imageBaseUrl
+                                    ? ' (remote image base auto-configured)'
+                                    : '';
+                        urlImportStatusBox.textContent = `✅ Successfully imported ${res.importedCount || 1} sourcebook file(s)${imgSuffix}!`;
                         urlImportStatusBox.className = 'url-import-status text-success';
                     }
                     setTimeout(async () => {

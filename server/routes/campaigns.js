@@ -592,9 +592,30 @@ campaignsRouter.delete('/campaigns/:id/entities/:entityId', verifyGmOrSecret, (r
 
 // Chat log endpoint (/api/chat when mounted under /api - GM or internal secret only)
 campaignsRouter.get('/chat', verifyGmOrSecret, (req, res) => {
-    const campaignId = req.query.campaignId || 'default';
-    const log = chatLogs[campaignId] || [];
-    res.json(log.slice(-100)); // Send last 100 entries
+    const campaignId = String(req.query.campaignId || 'default');
+    if (RESERVED_OBJECT_KEYS.has(campaignId)) {
+        return res.status(400).json({ success: false, error: 'Invalid campaignId' });
+    }
+    const log = Array.isArray(chatLogs[campaignId]) ? chatLogs[campaignId] : [];
+    res.json(log.slice(-500));
+});
+
+campaignsRouter.put('/chat', verifyGmOrSecret, (req, res) => {
+    const campaignId = String(req.query.campaignId || req.body?.campaignId || 'default');
+    if (RESERVED_OBJECT_KEYS.has(campaignId)) {
+        return res.status(400).json({ success: false, error: 'Invalid campaignId' });
+    }
+    const rawLog = Array.isArray(req.body) ? req.body : req.body?.chatLog;
+    if (!Array.isArray(rawLog)) {
+        return res.status(400).json({ success: false, error: 'chatLog must be an array' });
+    }
+    const sanitized = rawLog
+        .slice(-500)
+        .filter((entry) => entry && typeof entry === 'object' && !Array.isArray(entry))
+        .map((entry) => sanitizeImportedObject(entry));
+    chatLogs[campaignId] = sanitized;
+    saveChat();
+    res.json({ success: true, count: sanitized.length });
 });
 
 // Export full campaign JSON for browser download

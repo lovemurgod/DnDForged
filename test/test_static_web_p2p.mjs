@@ -695,4 +695,182 @@ test('Static Web P2P Build: docs/play & docs/prep', async (t) => {
             globalThis.window = prevWindow;
         }
     });
+
+    await t.test('vtt-static-shim.js handles GET/PUT /api/chat via IndexedDB and BroadcastChannel', async () => {
+        const shimSrc = fs.readFileSync(path.join(rootDir, 'vtt', 'js', 'network', 'vtt-static-shim.js'), 'utf8');
+        const kvStore = new Map();
+        const postedMessages = [];
+        const createReq = (executor) => {
+            const req = { result: null, error: null, onsuccess: null, onerror: null, onupgradeneeded: null };
+            queueMicrotask(() => executor(req));
+            return req;
+        };
+        const mockDb = {
+            objectStoreNames: { contains: (n) => n === 'kv' || n === 'assets' },
+            createObjectStore: () => {},
+            transaction: () => {
+                const tx = { oncomplete: null, onerror: null, onabort: null, error: null };
+                tx.objectStore = () => ({
+                    get: (k) =>
+                        createReq((r) => {
+                            r.result = kvStore.get(k);
+                            r.onsuccess?.();
+                        }),
+                    put: (v, k) =>
+                        createReq((r) => {
+                            kvStore.set(k, v);
+                            r.onsuccess?.();
+                            tx.oncomplete?.();
+                        })
+                });
+                return tx;
+            }
+        };
+        const sandbox = {
+            __FORGEDVTT_STATIC_WEB__: true,
+            location: { origin: 'https://forgedvtt.com' },
+            URL,
+            Response: class {
+                constructor(body, init = {}) {
+                    this._body = body;
+                    this.status = init.status || 200;
+                    this.ok = this.status >= 200 && this.status < 300;
+                }
+                async json() {
+                    return JSON.parse(this._body);
+                }
+            },
+            indexedDB: {
+                open: () =>
+                    createReq((r) => {
+                        r.result = mockDb;
+                        r.onsuccess?.();
+                    })
+            },
+            BroadcastChannel: class {
+                postMessage(msg) {
+                    postedMessages.push(msg);
+                }
+            },
+            fetch: async () => ({ ok: false, status: 404 }),
+            localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+            console
+        };
+        sandbox.window = sandbox;
+        sandbox.globalThis = sandbox;
+        vm.runInNewContext(shimSrc, sandbox);
+
+        const putRes = await sandbox.fetch('/api/chat?campaignId=camp1', {
+            method: 'PUT',
+            body: JSON.stringify({
+                campaignId: 'camp1',
+                chatLog: [{ id: 'm1', username: 'GM', text: 'Saved message', timestamp: 100 }]
+            })
+        });
+        assert.equal(putRes.ok, true);
+        const putJson = await putRes.json();
+        assert.equal(putJson.count, 1);
+        assert.ok(postedMessages.some((m) => m.type === 'chat-updated' && m.campaignId === 'camp1'));
+
+        const getRes = await sandbox.fetch('/api/chat?campaignId=camp1');
+        assert.equal(getRes.ok, true);
+        const loaded = await getRes.json();
+        assert.equal(loaded.length, 1);
+        assert.equal(loaded[0].id, 'm1');
+    });
+
+    await t.test('static-storage-driver.js merges disk and IDB chatlogs and writes chat-log.json on sync', async () => {
+        const driverSrc = fs.readFileSync(path.join(rootDir, 'electron', 'ui', 'static-storage-driver.js'), 'utf8');
+        const kvStore = new Map([
+            [
+                'chatLogs',
+                {
+                    default: [
+                        { id: 'c1', text: 'Old disk', timestamp: 100 },
+                        { id: 'c2', text: 'Newer IDB', timestamp: 200 }
+                    ]
+                }
+            ]
+        ]);
+        const diskFiles = {
+            'campaigns.json': JSON.stringify({ default: { id: 'default', name: 'Default', maps: {}, updatedAt: 100 } }),
+            'chat-log.json': JSON.stringify({ default: [{ id: 'c1', text: 'Old disk', timestamp: 100 }] })
+        };
+        const createReq = (executor) => {
+            const req = { result: null, error: null, onsuccess: null, onerror: null, onupgradeneeded: null };
+            queueMicrotask(() => executor(req));
+            return req;
+        };
+        const mockDb = {
+            objectStoreNames: { contains: (n) => n === 'kv' || n === 'assets' },
+            createObjectStore: () => {},
+            transaction: () => {
+                const tx = { oncomplete: null, onerror: null, onabort: null, error: null };
+                tx.objectStore = () => ({
+                    get: (k) =>
+                        createReq((r) => {
+                            r.result = kvStore.get(k);
+                            r.onsuccess?.();
+                        }),
+                    put: (v, k) =>
+                        createReq((r) => {
+                            kvStore.set(k, v);
+                            r.onsuccess?.();
+                            tx.oncomplete?.();
+                        })
+                });
+                return tx;
+            }
+        };
+        const channels = [];
+        const sandbox = {
+            indexedDB: {
+                open: () =>
+                    createReq((r) => {
+                        r.result = mockDb;
+                        r.onsuccess?.();
+                    })
+            },
+            BroadcastChannel: class {
+                constructor() {
+                    this.onmessage = null;
+                    channels.push(this);
+                }
+                postMessage() {}
+            },
+            localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+            crypto: { getRandomValues: (arr) => arr.fill(1) },
+            console
+        };
+        sandbox.window = sandbox;
+        sandbox.globalThis = sandbox;
+        vm.runInNewContext(driverSrc, sandbox);
+        const drv = sandbox.__staticStorageDriver;
+        drv.dirHandle = {
+            getFileHandle: async (name) => ({
+                getFile: async () => ({ text: async () => diskFiles[name] }),
+                createWritable: async () => ({
+                    write: async (text) => {
+                        diskFiles[name] = text;
+                    },
+                    close: async () => {}
+                })
+            })
+        };
+
+        await drv.reloadAll({ preferDisk: false });
+        assert.equal(drv.chatLogs.default.length, 2, 'reloadAll must preserve newer IDB message alongside disk');
+        assert.equal(JSON.parse(diskFiles['chat-log.json']).default.length, 2);
+
+        // Simulate chat-updated from /play
+        kvStore.set('chatLogs', {
+            default: [
+                { id: 'c1', text: 'Old disk', timestamp: 100 },
+                { id: 'c2', text: 'Newer IDB', timestamp: 200 },
+                { id: 'c3', text: 'From play tab', timestamp: 300 }
+            ]
+        });
+        await channels[0].onmessage({ data: { type: 'chat-updated', senderId: 'play' } });
+        assert.equal(JSON.parse(diskFiles['chat-log.json']).default.length, 3);
+    });
 });

@@ -292,6 +292,42 @@
         return Object.keys(merged).length ? merged : { default: createDefaultCampaign() };
     }
 
+    function mergeChatLogs(diskChat, idbChat, preferDisk = false) {
+        const safeDisk = diskChat && typeof diskChat === 'object' && !Array.isArray(diskChat) ? diskChat : {};
+        const safeIdb = idbChat && typeof idbChat === 'object' && !Array.isArray(idbChat) ? idbChat : {};
+        if (preferDisk) {
+            const out = {};
+            for (const [campId, list] of Object.entries(safeDisk)) {
+                if (campId === '__proto__' || campId === 'constructor' || campId === 'prototype') continue;
+                if (Array.isArray(list)) out[campId] = list.slice(-500);
+            }
+            return out;
+        }
+        const merged = {};
+        const allIds = new Set([...Object.keys(safeDisk), ...Object.keys(safeIdb)]);
+        for (const campId of allIds) {
+            if (campId === '__proto__' || campId === 'constructor' || campId === 'prototype') continue;
+            const diskList = Array.isArray(safeDisk[campId]) ? safeDisk[campId] : [];
+            const idbList = Array.isArray(safeIdb[campId]) ? safeIdb[campId] : [];
+            if (diskList.length === 0 && idbList.length === 0) {
+                merged[campId] = [];
+                continue;
+            }
+            const byKey = new Map();
+            const addEntry = (entry, idx) => {
+                if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return;
+                const key = entry.id ? String(entry.id) : `ts_${entry.timestamp || 0}_${idx}`;
+                byKey.set(key, entry);
+            };
+            diskList.forEach(addEntry);
+            idbList.forEach(addEntry);
+            const combined = Array.from(byKey.values());
+            combined.sort((a, b) => Number(a?.timestamp || 0) - Number(b?.timestamp || 0));
+            merged[campId] = combined.slice(-500);
+        }
+        return merged;
+    }
+
     class StaticStorageDriver {
         constructor() {
             this.dirHandle = null;
@@ -332,6 +368,14 @@
                                 typeof global.CustomEvent === 'function'
                             ) {
                                 global.dispatchEvent(new global.CustomEvent('forgedvtt:campaigns-updated'));
+                            }
+                        }
+                    } else if (msg.type === 'chat-updated') {
+                        const latestChat = await idbGet('chatLogs');
+                        if (latestChat && typeof latestChat === 'object' && !Array.isArray(latestChat)) {
+                            this.chatLogs = latestChat;
+                            if (this.dirHandle) {
+                                await this._writeJsonToDir('chat-log.json', this.chatLogs).catch(() => {});
                             }
                         }
                     }
@@ -570,7 +614,11 @@
                 }
 
                 const diskChat = await this._readJsonFromDir('chat-log.json');
-                this.chatLogs = diskChat && typeof diskChat === 'object' ? diskChat : (await idbGet('chatLogs')) || {};
+                const idbChat = await idbGet('chatLogs');
+                this.chatLogs = mergeChatLogs(diskChat, idbChat, preferDisk);
+                if (!preferDisk && JSON.stringify(this.chatLogs) !== JSON.stringify(diskChat || {})) {
+                    await this._writeJsonToDir('chat-log.json', this.chatLogs).catch(() => {});
+                }
                 const diskSrc = await this._readJsonFromDir('sources-config.json');
                 if (diskSrc && typeof diskSrc === 'object') {
                     this.sourcesConfig = { ...this.sourcesConfig, ...diskSrc };
@@ -650,6 +698,21 @@
             if (this._syncChannel) {
                 try {
                     this._syncChannel.postMessage({ type: 'campaigns-updated', senderId: INSTANCE_ID });
+                } catch (_) {}
+            }
+        }
+
+        async _saveChatLogs() {
+            if (!this.chatLogs || typeof this.chatLogs !== 'object' || Array.isArray(this.chatLogs)) {
+                this.chatLogs = {};
+            }
+            await idbSet('chatLogs', this.chatLogs);
+            if (this.dirHandle) {
+                await this._writeJsonToDir('chat-log.json', this.chatLogs).catch(() => {});
+            }
+            if (this._syncChannel) {
+                try {
+                    this._syncChannel.postMessage({ type: 'chat-updated', senderId: INSTANCE_ID });
                 } catch (_) {}
             }
         }
@@ -1283,8 +1346,15 @@
                     parsedData = JSON.parse(data.rawJson);
                 } catch (_) {}
             }
+            const existing = idx !== -1 ? list[idx] : null;
+            const nextImageBaseUrl =
+                data.imageBaseUrl !== undefined ? String(data.imageBaseUrl || '').trim() : existing?.imageBaseUrl;
+            const imageBaseChanged =
+                existing && data.imageBaseUrl !== undefined && nextImageBaseUrl !== String(existing.imageBaseUrl || '');
             const nextEntry = {
                 ...data,
+                ...(data.imageBaseUrl !== undefined ? { imageBaseUrl: nextImageBaseUrl } : {}),
+                ...(imageBaseChanged && data.stripImgPrefix === undefined ? { stripImgPrefix: false } : {}),
                 ...(parsedData ? { data: parsedData } : {}),
                 isCustom: true,
                 isBuiltin: false
@@ -1305,13 +1375,20 @@
             attribution,
             description,
             imageBaseUrl,
+            stripImgPrefix = false,
             data,
             overwrite = false
         }) {
             const list = this.sourcesConfig.customSources || (this.sourcesConfig.customSources = []);
             const existingIdx = list.findIndex((s) => s.code === code && s.category === category);
             if (existingIdx !== -1 && !overwrite) {
-                return { success: false, error: `Source "${code}" already exists.` };
+                return {
+                    success: false,
+                    conflict: true,
+                    code,
+                    category,
+                    error: `Source "${code}" already exists.`
+                };
             }
             const created = {
                 category,
@@ -1323,6 +1400,7 @@
                 attribution: attribution || '',
                 description: description || '',
                 ...(imageBaseUrl ? { imageBaseUrl: String(imageBaseUrl).trim() } : {}),
+                ...(stripImgPrefix ? { stripImgPrefix: true } : {}),
                 data: data && typeof data === 'object' ? data : {},
                 isCustom: true,
                 isBuiltin: false
@@ -1364,9 +1442,78 @@
                 licenseUrl: metadata.licenseUrl || '',
                 attribution: metadata.attribution || '',
                 imageBaseUrl: metadata.imageBaseUrl || '',
+                stripImgPrefix: Boolean(metadata.stripImgPrefix),
                 data: parsed,
                 overwrite
             });
+        }
+
+        async storeLocalAssetFile(relPath, blob, mimeType = 'image/webp') {
+            const cleanRel = String(relPath || '').replace(/^\/+/, '');
+            if (!cleanRel) return;
+            const db = await openIdb().catch(() => null);
+            if (db && db.objectStoreNames.contains('assets')) {
+                await new Promise((resolve, reject) => {
+                    const tx = db.transaction('assets', 'readwrite');
+                    tx.objectStore('assets').put({
+                        id: cleanRel,
+                        path: `/${cleanRel}`,
+                        name: cleanRel.split('/').pop() || 'image',
+                        mimeType: mimeType || blob?.type || 'image/webp',
+                        blob
+                    });
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => reject(tx.error || new Error('Failed to store image asset'));
+                });
+            }
+            if (this._dirHandle) {
+                try {
+                    const parts = ['assets', ...cleanRel.split('/').filter(Boolean)];
+                    let dir = this._dirHandle;
+                    for (let i = 0; i < parts.length - 1; i++) {
+                        dir = await dir.getDirectoryHandle(parts[i], { create: true });
+                    }
+                    const fh = await dir.getFileHandle(parts[parts.length - 1], { create: true });
+                    const writable = await fh.createWritable();
+                    await writable.write(blob);
+                    await writable.close();
+                } catch (_) {}
+            }
+        }
+
+        async localizeImagesFromBase({ paths = [], imageBaseUrl, stripImgPrefix = false, resolveUrlFn, onProgress }) {
+            if (!imageBaseUrl || !Array.isArray(paths) || paths.length === 0) return 0;
+            let completed = 0;
+            let downloaded = 0;
+            const total = paths.length;
+            const concurrency = 6;
+            let nextIdx = 0;
+
+            const worker = async () => {
+                while (nextIdx < total) {
+                    const idx = nextIdx++;
+                    const relPath = paths[idx];
+                    try {
+                        const remoteUrl = resolveUrlFn(relPath, imageBaseUrl, stripImgPrefix);
+                        const res = await fetch(remoteUrl);
+                        if (res.ok) {
+                            const blob = await res.blob();
+                            await this.storeLocalAssetFile(relPath, blob, blob.type || 'image/webp');
+                            downloaded++;
+                        }
+                    } catch (_) {
+                        // Keep imageBaseUrl as fallback for any individual image that fails
+                    } finally {
+                        completed++;
+                        if (typeof onProgress === 'function' && (completed % 5 === 0 || completed === total)) {
+                            onProgress(`Localizing images: ${completed} / ${total} (${downloaded} saved)...`);
+                        }
+                    }
+                }
+            };
+
+            await Promise.all(Array.from({ length: Math.min(concurrency, total) }, () => worker()));
+            return downloaded;
         }
 
         async uploadAdventureImages({ code, files = [] }) {

@@ -56,11 +56,20 @@ function initPresentationClient(vtt = {}) {
     let lastGmZoom = null;
     let isCalibrationOpen = false;
     let cursorIdleTimer = null;
+    let lastAppliedSyncKey = null;
+    let lastAppliedSyncAt = 0;
     const socket = vtt.socket || (typeof window !== 'undefined' ? window.VTT?.socket : null);
     let presentationBc = null;
 
     function applyCameraSync(data) {
         if (!data || !Number.isFinite(data.x) || !Number.isFinite(data.y)) return;
+        const syncKey = `${data.mapId || ''}|${data.x.toFixed(2)}|${data.y.toFixed(2)}|${Number.isFinite(data.zoom) ? data.zoom.toFixed(4) : ''}|${Boolean(data.force)}`;
+        const now = Date.now();
+        if (syncKey === lastAppliedSyncKey && now - lastAppliedSyncAt < 80) {
+            return;
+        }
+        lastAppliedSyncKey = syncKey;
+        lastAppliedSyncAt = now;
         if (Number.isFinite(data.zoom)) {
             lastGmZoom = data.zoom;
         }
@@ -244,6 +253,11 @@ function initPresentationClient(vtt = {}) {
                 isCameraLocked = data.locked;
             }
         });
+
+        socket.on('connect', () => {
+            socket.emit('presentation:requestSync');
+        });
+        socket.emit('presentation:requestSync');
     }
 
     setupTvErgonomics();
@@ -301,12 +315,25 @@ function initGmPresentationHost(vtt = {}) {
     const chkCamSync =
         typeof document !== 'undefined' ? document.getElementById('config-presentation-camera-sync') : null;
 
-    function getPresentationUrl() {
+    function getPresentationUrl(lanIpOverride = null) {
         const campaignId =
             vtt.campaignId || (typeof window !== 'undefined' ? window.VTT?.campaignId : 'default') || 'default';
-        const urlObj = new URL('./', typeof window !== 'undefined' ? window.location.href : 'http://localhost/');
+        const currentHref = typeof window !== 'undefined' ? window.location.href : 'http://localhost/';
+        const currentParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+        const urlObj = new URL('./', currentHref);
+        if (
+            lanIpOverride &&
+            (urlObj.hostname === 'localhost' || urlObj.hostname === '127.0.0.1' || urlObj.hostname === '::1')
+        ) {
+            urlObj.hostname = lanIpOverride;
+        }
         urlObj.searchParams.set('mode', 'presentation');
         urlObj.searchParams.set('campaign', campaignId);
+        const p2pCode =
+            currentParams?.get('p2p') || (typeof window !== 'undefined' ? window.VTT?.p2pRoomCode : '') || '';
+        const hostKey = currentParams?.get('pk') || (typeof window !== 'undefined' ? window.VTT?.p2pHostKey : '') || '';
+        if (p2pCode) urlObj.searchParams.set('p2p', p2pCode);
+        if (hostKey) urlObj.searchParams.set('pk', hostKey);
         return urlObj.href;
     }
 
@@ -395,25 +422,58 @@ function initGmPresentationHost(vtt = {}) {
         return true;
     }
 
+    function respondToSyncRequest() {
+        const locked = chkCamSync ? !chkCamSync.checked : false;
+        const socket = vtt.socket || (typeof window !== 'undefined' ? window.VTT?.socket : null);
+        if (socket) socket.emit('presentation:camLock', { locked });
+        presentationBc?.postMessage({ type: 'camLock', locked });
+        const campaignState = vtt.campaignState || (typeof window !== 'undefined' ? window.VTT?.campaignState : null);
+        if (campaignState) {
+            presentationBc?.postMessage({ type: 'campaignSync', campaignState });
+        }
+        pushViewToTv();
+    }
+
     if (presentationBc) {
         presentationBc.onmessage = (ev) => {
             const msg = ev?.data;
             if (!msg || msg.type !== 'requestSync') return;
-            const locked = chkCamSync ? !chkCamSync.checked : false;
-            const socket = vtt.socket || (typeof window !== 'undefined' ? window.VTT?.socket : null);
-            if (socket) socket.emit('presentation:camLock', { locked });
-            presentationBc.postMessage({ type: 'camLock', locked });
-            const campaignState =
-                vtt.campaignState || (typeof window !== 'undefined' ? window.VTT?.campaignState : null);
-            if (campaignState) {
-                presentationBc.postMessage({ type: 'campaignSync', campaignState });
-            }
-            pushViewToTv();
+            respondToSyncRequest();
         };
     }
 
+    const hostSocket = vtt.socket || (typeof window !== 'undefined' ? window.VTT?.socket : null);
+    if (hostSocket && typeof hostSocket.on === 'function') {
+        hostSocket.on('presentation:syncRequested', () => {
+            updateUiState(true);
+            respondToSyncRequest();
+        });
+        hostSocket.on('users:list', (users) => {
+            if (
+                Array.isArray(users) &&
+                users.some((u) => (typeof u === 'string' ? u : u?.username) === 'Presentation Display')
+            ) {
+                updateUiState(true);
+            }
+        });
+    }
+
     async function copyPresentationUrl() {
-        const url = getPresentationUrl();
+        let lanIp = null;
+        if (
+            typeof window !== 'undefined' &&
+            typeof fetch === 'function' &&
+            (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+        ) {
+            try {
+                const res = await fetch('/api/network-info');
+                if (res.ok) {
+                    const data = await res.json();
+                    if (data?.lanIp) lanIp = data.lanIp;
+                }
+            } catch (_) {}
+        }
+        const url = getPresentationUrl(lanIp);
         try {
             if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
                 await navigator.clipboard.writeText(url);

@@ -157,6 +157,23 @@ async function runSmokeTests() {
         }
         console.log(`  ✓ GET /api/chat returns array with ${chatJson.length} entries`);
 
+        const putChatRes = await fetchUrl('/api/chat?campaignId=default', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                campaignId: 'default',
+                chatLog: [{ id: 'smoke_chat_1', username: 'GM', role: 'GM', text: 'Smoke test chat', timestamp: 1234 }]
+            })
+        });
+        if (putChatRes.statusCode !== 200) {
+            throw new Error(`PUT /api/chat failed with ${putChatRes.statusCode}`);
+        }
+        const chatAfterPut = JSON.parse((await fetchUrl('/api/chat?campaignId=default')).body);
+        if (!Array.isArray(chatAfterPut) || !chatAfterPut.some((m) => m.id === 'smoke_chat_1')) {
+            throw new Error('GET /api/chat did not reflect PUT /api/chat entry');
+        }
+        console.log('  ✓ PUT /api/chat persists and GET /api/chat returns saved entry');
+
         // 4. Compendium Router endpoints
         console.log('\n[Test 4] Testing Compendium Router endpoints...');
         const spellsRes = await fetchUrl('/api/spells/catalog');

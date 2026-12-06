@@ -1422,6 +1422,11 @@
     flex-shrink: 0;
 }
 
+.vtt-pack-icon::before,
+.vtt-pack-icon::after {
+    content: none !important;
+}
+
 .vtt-pack-icon.text-gradient-gold {
     -webkit-background-clip: border-box;
     background-clip: border-box;

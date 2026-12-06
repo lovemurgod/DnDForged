@@ -213,6 +213,19 @@
                     } catch (err) {
                         console.warn('[Static Persistence] Failed to sync campaign update from BroadcastChannel:', err);
                     }
+                } else if (msg.type === 'chat-updated' && isStaticWebActive()) {
+                    const campId = global.VTT?.campaignId;
+                    if (!campId || (msg.campaignId && msg.campaignId !== campId)) return;
+                    try {
+                        const stored = await idbGet('chatLogs');
+                        if (stored && Array.isArray(stored[campId])) {
+                            const nextLog = stored[campId].slice(-500);
+                            if (global.VTT) global.VTT.chatHistory = nextLog;
+                            global.VTT?.chatEngine?.syncChatHistory?.(nextLog);
+                        }
+                    } catch (err) {
+                        console.warn('[Static Persistence] Failed to sync chat update from BroadcastChannel:', err);
+                    }
                 } else if (msg.type === 'sources-updated' && isStaticWebActive()) {
                     const campId = global.VTT?.campaignId;
                     if (typeof global.loadBestiaryData === 'function') global.loadBestiaryData(campId);
@@ -542,15 +555,16 @@
         }
 
         const assetId = getAssetIdFromUrl(url);
-        if (assetId) {
-            const cachedAsset = blobCacheGet(assetId);
+        const isImgOverride = !assetId && isLocalImgAssetPath(cleanUrl);
+        const idbKey = assetId || (isImgOverride ? cleanUrl.replace(/^\/+/, '').replace(/^play\//, '') : null);
+        if (idbKey) {
+            const cachedAsset = blobCacheGet(idbKey);
             if (cachedAsset) {
                 return cachedAsset;
             }
         }
 
-        const isImgOverride = !assetId && isLocalImgAssetPath(cleanUrl);
-        if (!assetId && !isImgOverride) return null;
+        if (!idbKey) return null;
 
         const loadKey = assetId || `img:${cleanUrl}`;
         if (!pendingAssetLoads.has(loadKey)) {
@@ -558,12 +572,12 @@
             (async () => {
                 try {
                     let rec = await readFileFromDirHandle(url);
-                    if (!rec && assetId) {
-                        rec = await idbGet(assetId, ASSET_STORE);
+                    if (!rec && idbKey) {
+                        rec = await idbGet(idbKey, ASSET_STORE);
                     }
                     if (rec?.blob) {
                         cacheResolvedBlob(
-                            [assetId, cleanUrl, cleanUrl.startsWith('/') ? cleanUrl.slice(1) : `/${cleanUrl}`],
+                            [idbKey, cleanUrl, cleanUrl.startsWith('/') ? cleanUrl.slice(1) : `/${cleanUrl}`],
                             rec
                         );
                         global.VTT?.canvasEngine?.refreshAssetUrl?.(url);
@@ -1226,15 +1240,22 @@
         return null;
     }
 
-    function resolveAdventureImageUrl(relPath, imageBaseUrl) {
+    function resolveAdventureImageUrl(relPath, imageBaseUrl, stripImgPrefix = false) {
         if (!relPath || !imageBaseUrl) return relPath;
         if (/^(https?:|data:|blob:)/i.test(relPath)) return relPath;
         const base = String(imageBaseUrl).trim().replace(/\/+$/, '');
         const cleanRel = String(relPath).replace(/^\/+/, '');
-        if (base.toLowerCase().endsWith('/img') && cleanRel.toLowerCase().startsWith('img/')) {
-            return `${base}/${cleanRel.slice(4)}`;
+        const encodedRel = cleanRel
+            .split('/')
+            .map((seg) => encodeURIComponent(seg))
+            .join('/');
+        if (stripImgPrefix && encodedRel.toLowerCase().startsWith('img/')) {
+            return `${base}/${encodedRel.slice(4)}`;
         }
-        return `${base}/${cleanRel}`;
+        if (base.toLowerCase().endsWith('/img') && encodedRel.toLowerCase().startsWith('img/')) {
+            return `${base}/${encodedRel.slice(4)}`;
+        }
+        return `${base}/${encodedRel}`;
     }
 
     function expandDisabledSourceCodes(rawList) {
@@ -1312,6 +1333,24 @@
                         src.code || 'CUSTOM',
                         lookupBaseMonster
                     );
+                    if (src.imageBaseUrl) {
+                        for (const m of normalized) {
+                            if (m.tokenImg && !/^(https?:|data:|blob:)/i.test(m.tokenImg)) {
+                                const localBlob = await global.__staticAssetStore
+                                    ?.getBlob?.(m.tokenImg)
+                                    .catch(() => null);
+                                if (!localBlob?.blob) {
+                                    const remoteTok = resolveAdventureImageUrl(
+                                        m.tokenImg,
+                                        src.imageBaseUrl,
+                                        Boolean(src.stripImgPrefix)
+                                    );
+                                    m.tokenImg = remoteTok;
+                                    m.tokenUrl = remoteTok;
+                                }
+                            }
+                        }
+                    }
                     entries.push(...normalized);
                     continue;
                 }
@@ -1679,6 +1718,53 @@
             return jsonResponse(found);
         }
 
+        if (pathname === '/api/chat') {
+            try {
+                const campId = String(parsedUrl.searchParams.get('campaignId') || 'default');
+                if (campId === '__proto__' || campId === 'constructor' || campId === 'prototype') {
+                    return jsonResponse({ error: 'Invalid campaignId' }, 400);
+                }
+                if (method === 'PUT' || method === 'POST') {
+                    const body = parseJsonBody(init);
+                    const targetCampId = String(parsedUrl.searchParams.get('campaignId') || body?.campaignId || campId);
+                    if (
+                        targetCampId === '__proto__' ||
+                        targetCampId === 'constructor' ||
+                        targetCampId === 'prototype'
+                    ) {
+                        return jsonResponse({ error: 'Invalid campaignId' }, 400);
+                    }
+                    const rawLog = Array.isArray(body) ? body : body?.chatLog;
+                    if (!Array.isArray(rawLog)) {
+                        return jsonResponse({ error: 'chatLog must be an array' }, 400);
+                    }
+                    const nextEntries = rawLog
+                        .slice(-500)
+                        .filter((entry) => entry && typeof entry === 'object' && !Array.isArray(entry));
+                    const count = await enqueueCampaignWrite(async () => {
+                        const stored = (await idbGet('chatLogs')) || {};
+                        const safeStored = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
+                        const nextLogs = { ...safeStored, [targetCampId]: nextEntries };
+                        await idbSet('chatLogs', nextLogs);
+                        return nextEntries.length;
+                    });
+                    staticSyncChannel?.postMessage({
+                        type: 'chat-updated',
+                        senderId: 'play',
+                        campaignId: targetCampId,
+                        updatedAt: Date.now()
+                    });
+                    return jsonResponse({ success: true, count });
+                }
+                const stored = (await idbGet('chatLogs')) || {};
+                const log = stored && typeof stored === 'object' && Array.isArray(stored[campId]) ? stored[campId] : [];
+                return jsonResponse(log.slice(-500));
+            } catch (err) {
+                console.error('[Static Persistence] Failed to handle /api/chat in IndexedDB:', err);
+                return jsonResponse({ error: formatPersistenceErrorMessage(err, 'chatLogs') }, 500);
+            }
+        }
+
         if (pathname === '/api/campaigns') {
             try {
                 const { campaigns: stored } = await readVerifiedCampaignsCollection({ allowBackupRecovery: true });
@@ -1801,7 +1887,8 @@
                     const entry = extractor.extractMapCatalogFromAdventure(advSrc.data, advSrc.code, {
                         name: advSrc.name,
                         author: advSrc.author,
-                        imageBaseUrl: advSrc.imageBaseUrl
+                        imageBaseUrl: advSrc.imageBaseUrl,
+                        stripImgPrefix: Boolean(advSrc.stripImgPrefix)
                     });
                     if (entry && entry.id) {
                         const targetLower = entry.id.toLowerCase();
@@ -1858,7 +1945,11 @@
                         if (h.url && !/^(https?:|data:|blob:)/i.test(h.url)) {
                             const localBlob = await global.__staticAssetStore?.getBlob?.(h.url).catch(() => null);
                             if (!localBlob?.blob) {
-                                h.url = resolveAdventureImageUrl(h.url, advSrc.imageBaseUrl);
+                                h.url = resolveAdventureImageUrl(
+                                    h.url,
+                                    advSrc.imageBaseUrl,
+                                    Boolean(advSrc.stripImgPrefix)
+                                );
                             }
                         }
                     }

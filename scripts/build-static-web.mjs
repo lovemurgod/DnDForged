@@ -176,6 +176,11 @@ if (!fs.existsSync(resolverSrc)) {
 }
 fs.copyFileSync(resolverSrc, path.join(docsPrepDir, 'vtt-entry-resolver.js'));
 
+const normalizerSrc = path.join(rootDir, 'vtt', 'js', 'shared', 'fiveetools-normalizer.js');
+if (fs.existsSync(normalizerSrc)) {
+    fs.copyFileSync(normalizerSrc, path.join(docsPrepDir, 'fiveetools-normalizer.js'));
+}
+
 const prepSchemasPath = path.join(docsPrepDir, 'builder-schemas.js');
 if (fs.existsSync(prepSchemasPath)) {
     let schemasJs = fs.readFileSync(prepSchemasPath, 'utf8');

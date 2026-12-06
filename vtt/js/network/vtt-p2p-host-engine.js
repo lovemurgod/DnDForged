@@ -304,6 +304,7 @@
             (global.VTT ? (global.VTT.campaignState = { id: adapter.campaignId, maps: {}, characters: {} }) : null);
         const data = args[0] && typeof args[0] === 'object' ? args[0] : args[0];
         const persist = () => adapter._persistHostCampaignState?.(camp);
+        const persistChat = () => adapter._persistHostChatHistory?.(global.VTT?.chatHistory || []);
 
         // 1. Chat & Whisper
         if (event === 'chat:msg') {
@@ -350,7 +351,7 @@
             } else {
                 emitToAll(adapter, 'chat:msg', [chatMsg], { senderName, senderRole });
             }
-            persist();
+            persistChat();
             return true;
         }
 
@@ -378,7 +379,7 @@
             if (senderRole !== 'GM') return true;
             if (Array.isArray(global.VTT?.chatHistory)) {
                 global.VTT.chatHistory = global.VTT.chatHistory.filter((m) => m.id !== data);
-                persist();
+                persistChat();
             }
             emitToAll(adapter, 'chat:deleted', [{ id: data }], { senderName, senderRole });
             return true;
@@ -391,7 +392,7 @@
                 : null;
             if (msg) {
                 msg.hidden = !msg.hidden;
-                persist();
+                persistChat();
                 emitToAll(adapter, 'chat:hidden_toggled', [{ id: data, hidden: msg.hidden }], {
                     senderName,
                     senderRole
@@ -419,7 +420,7 @@
                         msg.macroCard.resolved = true;
                         Object.assign(msg.macroCard, stripTagsDeep(data));
                     }
-                    persist();
+                    persistChat();
                 }
             }
             emitToAll(adapter, event, [data], { senderName, senderRole });
@@ -1548,6 +1549,10 @@
                 senderName,
                 senderRole
             });
+            return true;
+        }
+        if (event === 'presentation:requestSync') {
+            adapter._dispatch('presentation:syncRequested', { username: senderName || 'Presentation Display' });
             return true;
         }
 

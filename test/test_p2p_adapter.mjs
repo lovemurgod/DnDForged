@@ -513,3 +513,95 @@ test('[P2P Adapter] Normalizes room codes and streams requested assets over WebR
     assert.strictEqual(emptied.peerCount, 0);
     p2pBridge.stopRoom();
 });
+
+test('[P2P Adapter] Host self-join fetches saved chatlog via /api/chat and persists chat mutations', async () => {
+    const prevFetch = globalThis.fetch;
+    const prevVtt = globalThis.VTT;
+    const savedChat = [
+        { id: 'chat_1', username: 'GM', role: 'GM', text: 'Welcome to Barovia', timestamp: 1000 },
+        { id: 'chat_2', username: 'Strahd', role: 'Player', text: 'Hello', timestamp: 2000 }
+    ];
+    const fetchCalls = [];
+
+    globalThis.VTT = {
+        campaignId: 'camp_barovia',
+        campaignState: { id: 'camp_barovia', name: 'Curse of Strahd', maps: {}, characters: {} },
+        chatHistory: []
+    };
+    globalThis.fetch = async (url, init = {}) => {
+        fetchCalls.push({ url, method: init.method || 'GET', body: init.body });
+        if (String(url).startsWith('/api/chat') && (!init.method || init.method === 'GET')) {
+            return {
+                ok: true,
+                status: 200,
+                json: async () => savedChat
+            };
+        }
+        return { ok: true, status: 200, json: async () => ({ success: true }) };
+    };
+
+    try {
+        const host = new VttP2PAdapter({
+            isHost: true,
+            role: 'GM',
+            username: 'GM',
+            campaignId: 'camp_barovia'
+        });
+
+        let joinedPayload = null;
+        host.on('joined', (payload) => {
+            joinedPayload = payload;
+        });
+
+        await host._handleHostSelfJoin({ username: 'GM' });
+        await new Promise((r) => setTimeout(r, 60));
+
+        assert.ok(joinedPayload, 'Host must receive joined event');
+        assert.deepEqual(joinedPayload.chatHistory, savedChat);
+        assert.deepEqual(globalThis.VTT.chatHistory, savedChat);
+        assert.ok(
+            fetchCalls.some((c) => c.url === '/api/chat?campaignId=camp_barovia' && c.method === 'GET'),
+            'Host self-join must GET /api/chat?campaignId=camp_barovia'
+        );
+
+        // Mutate chat via VttP2PHostEngine and verify PUT /api/chat is triggered
+        VttP2PHostEngine.processEvent({
+            adapter: host,
+            event: 'chat:msg',
+            args: [{ text: 'Roll initiative!' }],
+            senderPeer: null
+        });
+
+        await new Promise((r) => setTimeout(r, 320));
+        const putCall = fetchCalls.find((c) => c.url === '/api/chat?campaignId=camp_barovia' && c.method === 'PUT');
+        assert.ok(putCall, 'Chat mutation must PUT /api/chat?campaignId=camp_barovia');
+        const parsedBody = JSON.parse(putCall.body);
+        assert.equal(parsedBody.campaignId, 'camp_barovia');
+        assert.equal(parsedBody.chatLog.length, 3);
+        assert.equal(parsedBody.chatLog[2].text, 'Roll initiative!');
+
+        // Switching campaignId in-page must fetch the new campaign's chatlog even if VTT.chatHistory is non-empty
+        host.campaignId = 'camp_waterdeep';
+        await host._handleHostSelfJoin({ username: 'GM' });
+        await new Promise((r) => setTimeout(r, 60));
+        assert.ok(
+            fetchCalls.some((c) => c.url === '/api/chat?campaignId=camp_waterdeep' && c.method === 'GET'),
+            'Switching campaignId must fetch GET /api/chat?campaignId=camp_waterdeep'
+        );
+
+        // disconnect() must flush pending debounced PUT /api/chat immediately
+        const putCountBefore = fetchCalls.filter((c) => c.method === 'PUT').length;
+        VttP2PHostEngine.processEvent({
+            adapter: host,
+            event: 'chat:msg',
+            args: [{ text: 'Final message before disconnect' }],
+            senderPeer: null
+        });
+        host.disconnect();
+        const putAfter = fetchCalls.filter((c) => c.method === 'PUT');
+        assert.equal(putAfter.length, putCountBefore + 1, 'disconnect() must flush pending chat write immediately');
+    } finally {
+        globalThis.fetch = prevFetch;
+        globalThis.VTT = prevVtt;
+    }
+});

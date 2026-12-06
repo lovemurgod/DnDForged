@@ -271,4 +271,48 @@ test('Mobile/Tablet UI and VTT Fixes Regression Suite', async (t) => {
             '#vtt-mobile-placement-banner must set animation: none !important;'
         );
     });
+
+    await t.test('Issue 9: force-desktop-ui restores 60px 1fr 60px grid and removes dead token-actions rule', () => {
+        const mobileCss = fs.readFileSync(MOBILE_CSS_PATH, 'utf8');
+        assert.ok(
+            mobileCss.includes('grid-template-columns: 60px 1fr 60px !important;'),
+            'html.force-desktop-ui #vtt-workspace must restore 60px 1fr 60px desktop grid'
+        );
+        assert.ok(
+            !mobileCss.includes('#vtt-mobile-token-actions'),
+            'Dead #vtt-mobile-token-actions CSS rule should be removed'
+        );
+    });
+
+    await t.test('Issue 10: Mobile adapter tap-to-place guard, multi-select preservation, and destroy cleanup', () => {
+        const adapterSrc = fs.readFileSync(path.join(ROOT_DIR, 'vtt', 'js', 'vtt-mobile-adapter.js'), 'utf8');
+        assert.ok(
+            adapterSrc.includes("targetEl.closest(\n                        '#vtt-mobile-placement-banner") ||
+                adapterSrc.includes('#vtt-mobile-placement-banner, #vtt-mobile-nav'),
+            'Tap-to-place touchend must ignore UI controls like placement banner cancel'
+        );
+        assert.ok(
+            adapterSrc.includes('const selIds = canvasEngine?.getSelectedTokenIds?.() || [];'),
+            'onTouchStart must preserve existing multi-token selection'
+        );
+        assert.ok(
+            adapterSrc.includes('while (cleanupListeners.length > 0)'),
+            'destroy() must remove all tracked global listeners'
+        );
+    });
+
+    await t.test('Issue 11: site.webmanifest declares start_url, scope, and any+maskable icons', () => {
+        const manifestPath = path.join(ROOT_DIR, 'vtt', 'site.webmanifest');
+        const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+        assert.equal(manifest.start_url, '/vtt/');
+        assert.equal(manifest.scope, '/vtt/');
+        assert.ok(
+            manifest.icons.some((i) => i.sizes === '192x192' && i.purpose === 'any'),
+            'Must include 192x192 any icon'
+        );
+        assert.ok(
+            manifest.icons.some((i) => i.sizes === '512x512' && i.purpose === 'any'),
+            'Must include 512x512 any icon'
+        );
+    });
 });

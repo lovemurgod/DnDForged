@@ -1,3 +1,4 @@
+import os from 'node:os';
 import express from 'express';
 import {
     DATA_DIR,
@@ -266,4 +267,25 @@ adminRouter.post('/p2p/regen', verifyGmOrSecret, (_req, res) => {
     const newCode = p2pBridge.generateRoomCode();
     const status = p2pBridge.startRoom({ roomCode: newCode });
     return res.json({ success: true, ...status });
+});
+
+adminRouter.get('/network-info', (req, res) => {
+    if (!isLoopbackRequest(req)) {
+        return res.status(403).json({ error: 'Localhost access required' });
+    }
+    let lanIp = null;
+    try {
+        const nets = os.networkInterfaces();
+        for (const iface of Object.values(nets)) {
+            if (!Array.isArray(iface)) continue;
+            for (const addr of iface) {
+                if (addr.family === 'IPv4' && !addr.internal) {
+                    lanIp = addr.address;
+                    break;
+                }
+            }
+            if (lanIp) break;
+        }
+    } catch (_) {}
+    return res.json({ lanIp });
 });

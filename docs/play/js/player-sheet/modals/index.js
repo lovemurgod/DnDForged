@@ -1,1 +1,1 @@
-export*from"./bag-modal.js?v=mxaxc0kz";export*from"./token-modal.js?v=mxaxc0kz";export*from"./settings-modal.js?v=mxaxc0kz";
+export*from"./bag-modal.js?v=mxbxoin4";export*from"./token-modal.js?v=mxbxoin4";export*from"./settings-modal.js?v=mxbxoin4";

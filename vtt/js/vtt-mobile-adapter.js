@@ -11,6 +11,14 @@
  */
 
 export function initVttMobileAdapter(vtt) {
+    if (vtt?.isPresentationMode || (typeof window !== 'undefined' && window.VTT?.isPresentationMode)) {
+        return {
+            isMobileViewport: () => false,
+            closeAllDrawers: () => {},
+            destroy: () => {}
+        };
+    }
+
     if (typeof window !== 'undefined' && typeof window.VTT?.mobileAdapter?.destroy === 'function') {
         try {
             window.VTT.mobileAdapter.destroy();
@@ -23,6 +31,15 @@ export function initVttMobileAdapter(vtt) {
     let combatPillObserver = null;
     let visibilityChangeHandler = null;
     let isDestroyed = false;
+    const cleanupListeners = [];
+
+    function addTrackedListener(target, type, handler, options) {
+        if (!target || typeof target.addEventListener !== 'function') return;
+        target.addEventListener(type, handler, options);
+        cleanupListeners.push(() => {
+            target.removeEventListener?.(type, handler, options);
+        });
+    }
 
     // Detect if device supports touch/coarse pointer input (phones, iPads, tablets, touchscreens)
     const isTouchDevice = () => {
@@ -96,7 +113,6 @@ export function initVttMobileAdapter(vtt) {
     const mobileShapePill = document.getElementById('vtt-mobile-shape-pill');
     const mobileShapeSheet = document.getElementById('vtt-mobile-shape-sheet');
     const mobileDragPill = document.getElementById('vtt-mobile-drag-pill');
-    const mobileTokenActions = document.getElementById('vtt-mobile-token-actions');
     const mobileRadialDial = document.getElementById('vtt-mobile-radial-dial');
     const mobileSheetCarousel = document.getElementById('vtt-mobile-sheet-carousel');
     const mobileSheetTrack = document.getElementById('vtt-mobile-sheet-track');
@@ -118,15 +134,16 @@ export function initVttMobileAdapter(vtt) {
     function setupCanvasTouchGestures() {
         if (!canvasInteraction) return;
 
-        canvasInteraction.addEventListener('touchstart', onTouchStart, { passive: false });
-        window.addEventListener('touchmove', onTouchMove, { passive: false });
-        window.addEventListener('touchend', onTouchEnd, { passive: false });
-        window.addEventListener('touchcancel', onTouchCancel, { passive: false });
+        addTrackedListener(canvasInteraction, 'touchstart', onTouchStart, { passive: false });
+        addTrackedListener(window, 'touchmove', onTouchMove, { passive: false });
+        addTrackedListener(window, 'touchend', onTouchEnd, { passive: false });
+        addTrackedListener(window, 'touchcancel', onTouchCancel, { passive: false });
 
         // Orientation and Viewport Resize Observer
-        window.addEventListener('resize', handleViewportResize);
-        window.addEventListener('orientationchange', () => {
+        addTrackedListener(window, 'resize', handleViewportResize);
+        addTrackedListener(window, 'orientationchange', () => {
             setTimeout(() => {
+                if (isDestroyed) return;
                 handleViewportResize();
                 if (window.VTT?.canvasEngine?.centerOnToken) {
                     window.VTT.canvasEngine.centerOnToken();
@@ -235,7 +252,6 @@ export function initVttMobileAdapter(vtt) {
                 isTokenDragEngaged = false;
                 activeTouchedToken = null;
                 if (mobileDragPill) mobileDragPill.classList.add('vtt-hidden');
-                if (mobileTokenActions) mobileTokenActions.classList.add('vtt-hidden');
                 hideMobileRadialDial();
                 return;
             }
@@ -345,7 +361,6 @@ export function initVttMobileAdapter(vtt) {
                 isSingleTouching = true;
                 activeTouchedToken = null;
                 isTokenDragEngaged = false;
-                if (mobileTokenActions) mobileTokenActions.classList.add('vtt-hidden');
                 hideMobileRadialDial();
                 return;
             }
@@ -358,10 +373,11 @@ export function initVttMobileAdapter(vtt) {
             touchMoveDist = 0;
 
             // Dedicated Selection Tap & Hold-to-Drag Paradigm:
-            // When an owned token is tapped, select it immediately so selection ring appears.
-            // Do NOT engage drag immediately to prevent accidental displacement while panning.
+            // Preserve multi-selection when touching a token already in the selection so
+            // 150ms hold-drag and 500ms long-press mass-roll remain reachable.
             if (activeTool === 'select' && touchedToken) {
-                if (canvasEngine?.selectToken) {
+                const selIds = canvasEngine?.getSelectedTokenIds?.() || [];
+                if (!selIds.includes(touchedToken.id) && canvasEngine?.selectToken) {
                     canvasEngine.selectToken(touchedToken.id);
                 }
                 cancelHoldDrag();
@@ -390,7 +406,6 @@ export function initVttMobileAdapter(vtt) {
                 if (canvasEngine?.cancelActiveMeasurement) {
                     canvasEngine.cancelActiveMeasurement();
                 }
-                if (mobileTokenActions) mobileTokenActions.classList.add('vtt-hidden');
                 if (mobileDragPill) mobileDragPill.classList.add('vtt-hidden');
 
                 if (activeTouchedToken?.id) {
@@ -488,7 +503,6 @@ export function initVttMobileAdapter(vtt) {
             // Cancel long press & hide quick action bar / radial dial if finger moved > 8px
             if (touchMoveDist > 8) {
                 cancelLongPress();
-                if (mobileTokenActions) mobileTokenActions.classList.add('vtt-hidden');
                 hideMobileRadialDial();
             }
 
@@ -528,6 +542,18 @@ export function initVttMobileAdapter(vtt) {
 
         // Tap-to-Place Token Mode: Intercept tap on canvas interaction surface and spawn at coords
         if (isTapToPlaceActive && pendingPlacementPayload) {
+            const targetEl = e.target;
+            const isUiControl =
+                targetEl &&
+                typeof targetEl.closest === 'function' &&
+                Boolean(
+                    targetEl.closest(
+                        '#vtt-mobile-placement-banner, #vtt-mobile-nav, #vtt-mobile-tools-fab, #vtt-mobile-tools-menu, button, a'
+                    )
+                );
+            if (isUiControl || (canvasInteraction && targetEl !== canvasInteraction)) {
+                return;
+            }
             if (e.cancelable) e.preventDefault();
             const touch = e.changedTouches ? e.changedTouches[0] : null;
             if (touch && window.VTT?.canvasEngine?.getCanvasMouseCoords) {
@@ -593,6 +619,9 @@ export function initVttMobileAdapter(vtt) {
                             canvasEngine.cancelTouchTokenDrag();
                         }
                         if (touchMoveDist < 10) {
+                            if (canvasEngine?.selectToken) {
+                                canvasEngine.selectToken(activeTouchedToken.id);
+                            }
                             showMobileRadialDial(changedTouch.clientX, changedTouch.clientY, activeTouchedToken);
                         }
                     } else {
@@ -885,7 +914,6 @@ export function initVttMobileAdapter(vtt) {
         if (mobileToolsMenu) mobileToolsMenu.classList.remove('active');
         if (mobileFab) mobileFab.classList.remove('active');
         if (mobileShapeSheet) mobileShapeSheet.classList.add('vtt-hidden');
-        if (mobileTokenActions) mobileTokenActions.classList.add('vtt-hidden');
         hideMobileRadialDial();
         if (mobileSheetCarousel) {
             mobileSheetCarousel.classList.add('vtt-hidden');
@@ -2669,16 +2697,16 @@ export function initVttMobileAdapter(vtt) {
     }
 
     function setupMobileFullscreenController() {
-        document.addEventListener('fullscreenchange', () => {
+        addTrackedListener(document, 'fullscreenchange', () => {
             updateFullscreenUIState(isFullscreenActive());
         });
-        document.addEventListener('webkitfullscreenchange', () => {
+        addTrackedListener(document, 'webkitfullscreenchange', () => {
             updateFullscreenUIState(isFullscreenActive());
         });
-        document.addEventListener('mozfullscreenchange', () => {
+        addTrackedListener(document, 'mozfullscreenchange', () => {
             updateFullscreenUIState(isFullscreenActive());
         });
-        document.addEventListener('MSFullscreenChange', () => {
+        addTrackedListener(document, 'MSFullscreenChange', () => {
             updateFullscreenUIState(isFullscreenActive());
         });
 
@@ -2711,7 +2739,7 @@ export function initVttMobileAdapter(vtt) {
             !window.MSStream;
 
         // Android / Chrome: capture beforeinstallprompt
-        window.addEventListener('beforeinstallprompt', (e) => {
+        addTrackedListener(window, 'beforeinstallprompt', (e) => {
             e.preventDefault();
             deferredInstallPrompt = e;
             const stillDismissed = localStorage.getItem('vtt_dismiss_install_banner') === 'true';
@@ -3063,7 +3091,8 @@ export function initVttMobileAdapter(vtt) {
             let startTime = 0;
             let isTracking = false;
 
-            panel.addEventListener(
+            addTrackedListener(
+                panel,
                 'touchstart',
                 (e) => {
                     if (!isMobileViewport()) return;
@@ -3108,7 +3137,8 @@ export function initVttMobileAdapter(vtt) {
                 { passive: true }
             );
 
-            panel.addEventListener(
+            addTrackedListener(
+                panel,
                 'touchend',
                 (e) => {
                     if (!isTracking || !isMobileViewport()) return;
@@ -3189,6 +3219,18 @@ export function initVttMobileAdapter(vtt) {
     function destroy() {
         if (isDestroyed) return;
         isDestroyed = true;
+        if (resizeDebounce) {
+            clearTimeout(resizeDebounce);
+            resizeDebounce = null;
+        }
+        cancelHoldDrag();
+        cancelLongPress();
+        while (cleanupListeners.length > 0) {
+            const unbind = cleanupListeners.pop();
+            try {
+                unbind();
+            } catch (_) {}
+        }
         if (turnBadgeTimer) {
             clearInterval(turnBadgeTimer);
             turnBadgeTimer = null;

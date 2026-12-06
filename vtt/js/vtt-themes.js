@@ -5,7 +5,7 @@
  */
 
 import { setActiveCursorTheme } from './canvas/vtt-canvas-cursors.js';
-import { ICON_PACKS, getIconPack, setIconPack } from './vtt-icons.js';
+import { ICON_PACKS, getIconPack, setIconPack, refreshDomIconPack } from './vtt-icons.js';
 
 export const THEMES = {
     classic: {
@@ -557,8 +557,9 @@ export function initVttThemes(vtt) {
 
     function setupIconPackControls() {
         const select = document.getElementById('config-icon-pack-select');
-        if (!select) return;
         const activePack = getIconPack();
+        refreshDomIconPack();
+        if (!select) return;
         select.innerHTML = '';
         Object.values(ICON_PACKS).forEach((pack) => {
             const opt = document.createElement('option');

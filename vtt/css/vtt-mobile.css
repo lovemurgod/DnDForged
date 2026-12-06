@@ -64,20 +64,6 @@
     transition: opacity 0.15s ease;
 }
 
-#vtt-mobile-token-actions {
-    display: flex;
-    position: fixed;
-    z-index: 840;
-    gap: 8px;
-    background: rgba(14, 18, 27, 0.95);
-    border: 1px solid rgba(212, 175, 55, 0.45);
-    border-radius: 24px;
-    padding: 4px 8px;
-    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.75), 0 0 15px rgba(212, 175, 55, 0.25);
-    transform: translate(-50%, -130%);
-    animation: fadeInQuickAction 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
 /* ============================================================================
    2. MOBILE & TOUCH MEDIA QUERY
    ============================================================================ */
@@ -3267,7 +3253,8 @@ html.force-desktop-ui #vtt-controls {
 
 html.force-desktop-ui #vtt-workspace {
     display: grid !important;
-    grid-template-columns: var(--vtt-sidebar-w, 360px) 1fr !important;
+    grid-template-rows: 1fr !important;
+    grid-template-columns: 60px 1fr 60px !important;
     position: relative !important;
     width: 100vw !important;
     height: 100vh !important;
@@ -3275,17 +3262,58 @@ html.force-desktop-ui #vtt-workspace {
 
 html.force-desktop-ui #vtt-sidebar {
     display: flex !important;
+    grid-row: 1 !important;
+    grid-column: 3 !important;
     position: relative !important;
     transform: none !important;
-    width: 100% !important;
-    max-width: none !important;
-    height: 100% !important;
+    width: 60px !important;
+    min-width: 60px !important;
+    max-width: 60px !important;
+    height: 100vh !important;
+    z-index: 65 !important;
 }
 
 html.force-desktop-ui #vtt-canvas-viewport {
+    grid-row: 1 !important;
+    grid-column: 2 !important;
     position: relative !important;
     width: 100% !important;
     height: 100% !important;
+}
+
+html.force-desktop-ui #vtt-coordinates-indicator {
+    bottom: 16px !important;
+    left: 16px !important;
+}
+
+html.force-desktop-ui #btn-token-locator {
+    top: 16px !important;
+    left: 16px !important;
+}
+
+html.force-desktop-ui #vtt-initiative-carousel-container {
+    width: 64px !important;
+    max-width: 64px !important;
+    right: 64px !important;
+    top: 64px !important;
+    bottom: 16px !important;
+    height: auto !important;
+    max-height: calc(100vh - 80px) !important;
+}
+
+html.force-desktop-ui #vtt-initiative-carousel-container.vtt-hidden {
+    display: none !important;
+}
+
+html.force-desktop-ui #player-sheet-panel,
+html.force-desktop-ui #creature-sheet-panel {
+    width: min(460px, 92vw) !important;
+    max-width: min(460px, 92vw) !important;
+    height: calc(100vh - 32px) !important;
+    max-height: calc(100vh - 32px) !important;
+    top: 16px !important;
+    bottom: auto !important;
+    border-radius: 12px !important;
 }
 
 /* Force Mobile UI overrides for wide viewports / touchscreen laptops */

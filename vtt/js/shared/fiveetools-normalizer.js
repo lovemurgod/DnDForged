@@ -664,3 +664,170 @@ export async function normalizeMonsterList(rawMonsters, fallbackSource = 'CUSTOM
     }
     return out;
 }
+
+/**
+ * Extract unique relative `img/...` paths referenced by a raw 5eTools JSON (adventures or bestiaries).
+ * @param {any} rawJson
+ * @param {string} [fallbackSource='']
+ * @returns {string[]}
+ */
+export function extractReferencedImagePaths(rawJson, fallbackSource = '') {
+    const paths = new Set();
+    if (!rawJson || typeof rawJson !== 'object') return [];
+
+    // 1. Bestiary creature tokens
+    const monsters = Array.isArray(rawJson) ? rawJson : Array.isArray(rawJson.monster) ? rawJson.monster : [];
+    for (const m of monsters) {
+        if (!m || typeof m !== 'object' || !m.name) continue;
+        if (m.hasToken === false) continue;
+        if (m.tokenHref && m.tokenHref.type === 'internal' && m.tokenHref.path) {
+            const tp = String(m.tokenHref.path).replace(/^\/+/, '');
+            if (tp) paths.add(tp.startsWith('img/') ? tp : `img/${tp}`);
+        }
+        let tokenSource = m.source || fallbackSource || '';
+        let tokenName = m.name;
+        if (m.token && typeof m.token === 'object') {
+            if (m.token.name) tokenName = m.token.name;
+            if (m.token.source) tokenSource = m.token.source;
+        }
+        if (!tokenSource || !tokenName) continue;
+        const cleanName = String(tokenName)
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/Æ/g, 'AE')
+            .replace(/æ/g, 'ae')
+            .replace(/[<>:"/\\|?*]/g, '')
+            .trim();
+        if (cleanName) {
+            paths.add(`img/bestiary/tokens/${tokenSource}/${cleanName}.webp`);
+        }
+    }
+
+    // 2. Adventure / Book / Fluff internal image entries
+    function walkImages(node) {
+        if (!node) return;
+        if (Array.isArray(node)) {
+            for (const item of node) walkImages(item);
+            return;
+        }
+        if (typeof node !== 'object') return;
+        if (node.type === 'image' && node.href && node.href.type === 'internal' && node.href.path) {
+            const p = String(node.href.path).replace(/^\/+/, '');
+            if (p) paths.add(p.startsWith('img/') ? p : `img/${p}`);
+        }
+        if (node.hrefThumbnail && node.hrefThumbnail.type === 'internal' && node.hrefThumbnail.path) {
+            const p = String(node.hrefThumbnail.path).replace(/^\/+/, '');
+            if (p) paths.add(p.startsWith('img/') ? p : `img/${p}`);
+        }
+        for (const [k, v] of Object.entries(node)) {
+            if (k === 'monster' || k === 'href' || k === 'hrefThumbnail') continue;
+            if (v && typeof v === 'object') walkImages(v);
+        }
+    }
+    walkImages(rawJson);
+
+    return Array.from(paths);
+}
+
+/**
+ * Derive candidate `{ baseUrl, stripImgPrefix }` pairs from a sourcebook JSON URL.
+ * @param {string} jsonUrl
+ * @returns {Array<{ baseUrl: string, stripImgPrefix: boolean }>}
+ */
+export function buildCandidateImageBases(jsonUrl) {
+    const candidates = [];
+    const seen = new Set();
+    const add = (baseUrl, stripImgPrefix) => {
+        const clean = String(baseUrl || '')
+            .trim()
+            .replace(/\/+$/, '');
+        if (!clean) return;
+        const key = `${clean}|${Boolean(stripImgPrefix)}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        candidates.push({ baseUrl: clean, stripImgPrefix: Boolean(stripImgPrefix) });
+    };
+
+    try {
+        const u = new URL(String(jsonUrl || '').trim());
+        const pathname = u.pathname;
+        const dataIdx = pathname.indexOf('/data/');
+        const repoRootPath = dataIdx !== -1 ? pathname.slice(0, dataIdx) : pathname.replace(/\/[^/]+$/, '');
+
+        // Sibling -img repo on raw.githubusercontent.com (e.g., 5etools-2014-src -> 5etools-2014-img, 5etools-src -> 5etools-img)
+        if (u.hostname === 'raw.githubusercontent.com') {
+            const parts = repoRootPath.split('/').filter(Boolean);
+            if (parts.length >= 3) {
+                const [owner, repo, branch, ...rest] = parts;
+                const imgRepos = [];
+                if (/-src$/i.test(repo)) {
+                    imgRepos.push(repo.replace(/-src$/i, '-img'));
+                }
+                if (repo.toLowerCase() !== '5etools-img') {
+                    imgRepos.push('5etools-img');
+                }
+                for (const imgRepo of imgRepos) {
+                    const imgRoot = `${u.origin}/${[owner, imgRepo, branch, ...rest].join('/')}`;
+                    add(imgRoot, true);
+                    add(`${imgRoot}/img`, false);
+                }
+            }
+        }
+
+        const sameRepoRoot = `${u.origin}${repoRootPath}`;
+        add(`${sameRepoRoot}/img`, false);
+        add(sameRepoRoot, true);
+    } catch (_) {}
+
+    return candidates;
+}
+
+/**
+ * Resolve a relative `img/...` path against a remote imageBaseUrl.
+ * @param {string} relPath
+ * @param {string} imageBaseUrl
+ * @param {boolean} [stripImgPrefix=false]
+ * @returns {string}
+ */
+export function resolveRemoteImageUrl(relPath, imageBaseUrl, stripImgPrefix = false) {
+    if (!relPath || !imageBaseUrl) return relPath;
+    if (/^(https?:|data:|blob:)/i.test(relPath)) return relPath;
+    const base = String(imageBaseUrl).trim().replace(/\/+$/, '');
+    const cleanRel = String(relPath).replace(/^\/+/, '');
+    const encodedRel = cleanRel
+        .split('/')
+        .map((seg) => encodeURIComponent(seg))
+        .join('/');
+    if (stripImgPrefix && encodedRel.toLowerCase().startsWith('img/')) {
+        return `${base}/${encodedRel.slice(4)}`;
+    }
+    if (base.toLowerCase().endsWith('/img') && encodedRel.toLowerCase().startsWith('img/')) {
+        return `${base}/${encodedRel.slice(4)}`;
+    }
+    return `${base}/${encodedRel}`;
+}
+
+/**
+ * Probe candidate image bases with HEAD on a sample image path to pick the first working remote base.
+ * @param {string} jsonUrl
+ * @param {string[]} samplePaths
+ * @param {typeof fetch} [fetchFn]
+ * @returns {Promise<{ imageBaseUrl: string, stripImgPrefix: boolean }|null>}
+ */
+export async function probeWorkingImageBase(jsonUrl, samplePaths, fetchFn = globalThis.fetch) {
+    if (typeof fetchFn !== 'function' || !Array.isArray(samplePaths) || !samplePaths.length) return null;
+    const candidates = buildCandidateImageBases(jsonUrl);
+    const samples = samplePaths.slice(0, 5);
+    for (const cand of candidates) {
+        for (const sample of samples) {
+            const testUrl = resolveRemoteImageUrl(sample, cand.baseUrl, cand.stripImgPrefix);
+            try {
+                const res = await fetchFn(testUrl, { method: 'HEAD' });
+                if (res && res.ok) {
+                    return { imageBaseUrl: cand.baseUrl, stripImgPrefix: cand.stripImgPrefix };
+                }
+            } catch (_) {}
+        }
+    }
+    return null;
+}

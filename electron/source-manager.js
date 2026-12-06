@@ -3,6 +3,12 @@ import path from 'path';
 import { execFileSync } from 'child_process';
 import { safeFetchPublicUrl } from '../server/url-safety.js';
 import { atomicWriteFileSync, isValidAssetPath, validateZipArchiveEntries } from '../utils.js';
+import {
+    detect5etoolsSourceCode,
+    extractReferencedImagePaths,
+    probeWorkingImageBase,
+    resolveRemoteImageUrl
+} from '../vtt/js/shared/fiveetools-normalizer.js';
 
 const VALID_SOURCE_CATEGORY_SET = new Set([
     'bestiary',
@@ -1260,7 +1266,13 @@ export class SourceManager {
             if (license !== undefined) meta.license = license.trim() || 'Not specified';
             if (licenseUrl !== undefined) meta.licenseUrl = licenseUrl.trim();
             if (attribution !== undefined) meta.attribution = attribution.trim();
-            if (imageBaseUrl !== undefined) meta.imageBaseUrl = imageBaseUrl.trim();
+            if (imageBaseUrl !== undefined) {
+                const nextBase = imageBaseUrl.trim();
+                if (nextBase !== String(meta.imageBaseUrl || '')) {
+                    meta.stripImgPrefix = false;
+                }
+                meta.imageBaseUrl = nextBase;
+            }
             this.saveConfig();
         }
 
@@ -2464,6 +2476,8 @@ export class SourceManager {
                         license,
                         licenseUrl,
                         attribution,
+                        ...(prov.imageBaseUrl ? { imageBaseUrl: prov.imageBaseUrl } : {}),
+                        ...(prov.stripImgPrefix ? { stripImgPrefix: true } : {}),
                         createdAt: new Date().toISOString()
                     });
                 } else {
@@ -2472,6 +2486,8 @@ export class SourceManager {
                     if (license) existingCustom.license = license;
                     if (licenseUrl !== undefined) existingCustom.licenseUrl = licenseUrl;
                     if (attribution !== undefined) existingCustom.attribution = attribution;
+                    if (prov.imageBaseUrl) existingCustom.imageBaseUrl = prov.imageBaseUrl;
+                    if (prov.stripImgPrefix !== undefined) existingCustom.stripImgPrefix = Boolean(prov.stripImgPrefix);
                     if (prov.sourceName) existingCustom.name = prov.sourceName;
                 }
 
@@ -2600,13 +2616,67 @@ export class SourceManager {
                 (optionalMetadata.attribution && optionalMetadata.attribution.trim()) || detectedAttribution;
             const importedAt = new Date().toISOString();
 
+            const detectedCode = detect5etoolsSourceCode(json, '');
+            const refPaths = extractReferencedImagePaths(json, detectedCode);
+            let resolvedImageInfo = null;
+            if (refPaths.length > 0) {
+                resolvedImageInfo = await probeWorkingImageBase(cleanUrl, refPaths, async (u, opts) => {
+                    try {
+                        const { response: r } = await this.fetchPublicUrl(u, opts);
+                        return r;
+                    } catch (_) {
+                        return null;
+                    }
+                });
+            }
+
+            const shouldLocalize = Boolean(
+                optionalMetadata.localizeImages && resolvedImageInfo?.imageBaseUrl && refPaths.length > 0
+            );
+            if (shouldLocalize) {
+                const assetsRoot = path.resolve(this.campaignDataDir, 'assets');
+                const concurrency = 6;
+                const onComplete = optionalMetadata.onLocalizedComplete;
+                const imgBase = resolvedImageInfo.imageBaseUrl;
+                const stripPrefix = Boolean(resolvedImageInfo.stripImgPrefix);
+                void (async () => {
+                    let nextIdx = 0;
+                    let downloaded = 0;
+                    const worker = async () => {
+                        while (nextIdx < refPaths.length) {
+                            const relPath = refPaths[nextIdx++];
+                            const dest = path.resolve(assetsRoot, relPath.replace(/^\/+/, ''));
+                            if (!dest.startsWith(assetsRoot + path.sep)) continue;
+                            try {
+                                const remoteUrl = resolveRemoteImageUrl(relPath, imgBase, stripPrefix);
+                                const { response: imgRes } = await this.fetchPublicUrl(remoteUrl);
+                                if (imgRes && imgRes.ok) {
+                                    const buf = Buffer.from(await imgRes.arrayBuffer());
+                                    fs.mkdirSync(path.dirname(dest), { recursive: true });
+                                    fs.writeFileSync(dest, buf);
+                                    downloaded++;
+                                }
+                            } catch (_) {}
+                        }
+                    };
+                    await Promise.all(Array.from({ length: Math.min(concurrency, refPaths.length) }, () => worker()));
+                    if (typeof onComplete === 'function') {
+                        try {
+                            await onComplete(downloaded);
+                        } catch (_) {}
+                    }
+                })();
+            }
+
             const importMetadata = {
                 sourceUrl: cleanUrl,
                 importedAt,
                 sourceName,
                 license,
                 licenseUrl,
-                attribution
+                attribution,
+                ...(resolvedImageInfo?.imageBaseUrl ? { imageBaseUrl: resolvedImageInfo.imageBaseUrl } : {}),
+                ...(resolvedImageInfo?.stripImgPrefix ? { stripImgPrefix: true } : {})
             };
 
             let parsedPathName = 'imported_compendium.json';
@@ -2652,7 +2722,10 @@ export class SourceManager {
                 importedCount: importRes.importedCount,
                 candidates: inspected.candidates,
                 results: importRes.results,
-                provenance: importMetadata
+                provenance: importMetadata,
+                imageBaseUrl: resolvedImageInfo?.imageBaseUrl || '',
+                localizationQueued: shouldLocalize,
+                queuedImagesCount: shouldLocalize ? refPaths.length : 0
             };
         } catch (err) {
             return { success: false, error: `Error importing from URL: ${err.message}` };

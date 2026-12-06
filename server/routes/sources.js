@@ -411,7 +411,12 @@ sourcesRouter.post('/sources/execute-bulk', verifyGmOrSecret, (req, res) => {
 sourcesRouter.post('/sources/import-url', verifyGmOrSecret, async (req, res) => {
     try {
         const { url, ...metadata } = req.body || {};
-        const result = await getSourceManager().importFromUrl(url, metadata);
+        const result = await getSourceManager().importFromUrl(url, {
+            ...metadata,
+            onLocalizedComplete: () => {
+                broadcastSourcesSync();
+            }
+        });
         if (result && result.success) {
             broadcastSourcesSync();
         }

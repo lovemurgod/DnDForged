@@ -297,7 +297,7 @@
                         if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
                         drv().chatLogs[k] = safeLogs[k];
                     }
-                    await drv()._writeJsonToDir?.('chat-log.json', drv().chatLogs);
+                    await drv()._saveChatLogs();
                 }
                 if (backupData.sourcesConfig && typeof backupData.sourcesConfig === 'object') {
                     drv().sourcesConfig = { ...drv().sourcesConfig, ...sanitizeJsonObj(backupData.sourcesConfig) };
@@ -844,6 +844,12 @@
                     const res = await fetch(urlStr);
                     if (!res.ok) return { success: false, error: `HTTP ${res.status}` };
                     const content = await res.text();
+                    let parsed = null;
+                    try {
+                        parsed = JSON.parse(content);
+                    } catch (parseErr) {
+                        return { success: false, error: `Invalid JSON: ${parseErr.message}` };
+                    }
                     let derivedName = '';
                     try {
                         derivedName = decodeURIComponent(
@@ -854,19 +860,54 @@
                         .replace(/\.json$/i, '')
                         .replace(/[^a-zA-Z0-9_-]+/g, '_')
                         .replace(/^_+|_+$/g, '');
-                    return await drv().addDatabaseFile({
+
+                    let resolvedImageInfo = null;
+                    let localizedImagesCount = 0;
+                    const normalizer = await import('./fiveetools-normalizer.js')
+                        .catch(() => import('../../vtt/js/shared/fiveetools-normalizer.js'))
+                        .catch(() => null);
+                    const detectedCode = normalizer?.detect5etoolsSourceCode?.(parsed, derivedName) || '';
+                    const refPaths = normalizer?.extractReferencedImagePaths
+                        ? normalizer.extractReferencedImagePaths(parsed, detectedCode)
+                        : [];
+                    if (refPaths.length > 0 && normalizer?.probeWorkingImageBase) {
+                        params?.onProgress?.('Detecting remote image repository...');
+                        resolvedImageInfo = await normalizer.probeWorkingImageBase(urlStr, refPaths);
+                    }
+
+                    const addRes = await drv().addDatabaseFile({
                         category: params?.category || '',
                         fileName: `${preferred || `URL_${Date.now()}`}.json`,
-                        content,
+                        content: parsed,
+                        overwrite: Boolean(params?.overwrite),
                         metadata: {
                             code: params?.code || '',
                             name: params?.sourceName || '',
                             author: params?.attribution || '',
                             license: params?.license || '',
                             licenseUrl: params?.licenseUrl || '',
-                            attribution: params?.attribution || ''
+                            attribution: params?.attribution || '',
+                            imageBaseUrl: resolvedImageInfo?.imageBaseUrl || '',
+                            stripImgPrefix: Boolean(resolvedImageInfo?.stripImgPrefix)
                         }
                     });
+                    if (!addRes?.success) {
+                        return addRes;
+                    }
+                    if (params?.localizeImages && resolvedImageInfo?.imageBaseUrl && refPaths.length > 0) {
+                        localizedImagesCount = await drv().localizeImagesFromBase({
+                            paths: refPaths,
+                            imageBaseUrl: resolvedImageInfo.imageBaseUrl,
+                            stripImgPrefix: resolvedImageInfo.stripImgPrefix,
+                            resolveUrlFn: normalizer.resolveRemoteImageUrl,
+                            onProgress: params?.onProgress
+                        });
+                    }
+                    return {
+                        ...addRes,
+                        imageBaseUrl: resolvedImageInfo?.imageBaseUrl || '',
+                        localizedImagesCount
+                    };
                 } catch (err) {
                     return {
                         success: false,
@@ -874,7 +915,8 @@
                     };
                 }
             }
-            return apiFetch('/api/sources/import-url', { method: 'POST', body: JSON.stringify(params) });
+            const { onProgress: _ignored, ...httpParams } = params || {};
+            return apiFetch('/api/sources/import-url', { method: 'POST', body: JSON.stringify(httpParams) });
         },
         sourcesUploadAdventureImages: async (params) => {
             if (isStatic()) return drv().uploadAdventureImages(params);

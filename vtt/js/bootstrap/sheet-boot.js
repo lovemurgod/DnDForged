@@ -5,6 +5,9 @@ import { initVttSpellManager } from '../vtt-spell-manager.js';
 import { initVttPlayerSheet } from '../vtt-player-sheet.js';
 import { vttEventBus } from '../vtt-event-bus.js';
 import { initToastSystem } from '../vtt-toast.js';
+import { refreshDomIconPack } from '../vtt-icons.js';
+
+refreshDomIconPack();
 
 document.querySelectorAll('.standalone-logo').forEach((img) => {
     img.addEventListener('error', () => {

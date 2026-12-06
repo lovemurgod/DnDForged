@@ -308,4 +308,71 @@ describe('Presentation Window - Player-Facing Display', () => {
             assert.equal(checkAllowed('Presentation Display'), true, 'Presentation Display must be exempt and allowed');
         });
     });
+
+    describe('7. Remote Sync, Deduplication, URL & Mobile Guards', async () => {
+        const { initVttPresentation } = await import('../vtt/js/vtt-presentation.js');
+        const { initVttMobileAdapter } = await import('../vtt/js/vtt-mobile-adapter.js');
+
+        it('should forward force flag and presentation:requestSync in server/socket.js and skip knownPlayers', () => {
+            const socketSrc = fs.readFileSync(path.join(rootDir, 'server', 'socket.js'), 'utf8');
+            assert.ok(socketSrc.includes('force: Boolean(data?.force)'));
+            assert.ok(socketSrc.includes("socket.on('presentation:requestSync'"));
+            assert.ok(socketSrc.includes("username !== 'Presentation Display'"));
+            assert.ok(socketSrc.includes('isPrivateLanPresentation'));
+        });
+
+        it('should deduplicate identical consecutive camera sync events within 80ms', () => {
+            let panCount = 0;
+            const fakeSocket = {
+                handlers: {},
+                on(ev, fn) {
+                    this.handlers[ev] = fn;
+                },
+                emit() {}
+            };
+            const fakeVtt = {
+                isPresentationMode: true,
+                socket: fakeSocket,
+                canvasEngine: {
+                    panTo() {
+                        panCount += 1;
+                    },
+                    getCurrentMapId: () => 'map-1'
+                }
+            };
+
+            initVttPresentation(fakeVtt);
+            const payload = { mapId: 'map-1', x: 320, y: 240, zoom: 1.25, force: false };
+            fakeSocket.handlers['presentation:camSynced'](payload);
+            fakeSocket.handlers['presentation:camSynced'](payload);
+            assert.equal(panCount, 1);
+        });
+
+        it('should replace localhost with lanIpOverride in getPresentationUrl', () => {
+            const fakeVtt = { isPresentationMode: false, campaignId: 'camp-lan' };
+            const host = initVttPresentation(fakeVtt);
+            const url = host.getPresentationUrl('192.168.1.42');
+            assert.ok(url.includes('http://192.168.1.42/'));
+            assert.ok(url.includes('mode=presentation'));
+            assert.ok(url.includes('campaign=camp-lan'));
+        });
+
+        it('should guard map:pannedTo against locked camera and preserve calibratedZoom in presentation mode', () => {
+            const syncSrc = fs.readFileSync(
+                path.join(rootDir, 'vtt', 'js', 'canvas', 'vtt-canvas-socket-sync.js'),
+                'utf8'
+            );
+            assert.ok(syncSrc.includes('presEngine?.isCameraLocked?.()'));
+            assert.ok(syncSrc.includes('presEngine?.getCalibratedZoom?.()'));
+        });
+
+        it('should return a no-op mobileAdapter when isPresentationMode is true', () => {
+            const adapter = initVttMobileAdapter({ isPresentationMode: true });
+            assert.equal(adapter.isMobileViewport(), false);
+            assert.doesNotThrow(() => {
+                adapter.closeAllDrawers();
+                adapter.destroy();
+            });
+        });
+    });
 });

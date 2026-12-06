@@ -1,23 +1,24 @@
 // DnDForged Switchable UI Icon Pack Engine (vtt-icons.js)
-// Supports FontAwesome (default) plus local SVG packs: game-icons & svgrepo.
+// Supports Clean Vector (svgrepo, default), RPG Classic (game-icons), and FontAwesome.
 
 export const ICON_PACK_STORAGE_KEY = 'vtt_icon_pack';
+export const DEFAULT_ICON_PACK = 'svgrepo';
 
 export const ICON_PACKS = {
-    fontawesome: {
-        id: 'fontawesome',
-        name: 'FontAwesome (Default)',
-        description: 'Standard built-in FontAwesome icons.'
+    svgrepo: {
+        id: 'svgrepo',
+        name: 'Clean Vector (SVG Repo CC0 — Default)',
+        description: 'Crisp minimalist geometric SVG icons.'
     },
     'game-icons': {
         id: 'game-icons',
         name: 'RPG Classic (Game-icons.net)',
         description: 'Bold tabletop fantasy SVG silhouettes.'
     },
-    svgrepo: {
-        id: 'svgrepo',
-        name: 'Clean Vector (SVG Repo CC0)',
-        description: 'Crisp minimalist geometric SVG icons.'
+    fontawesome: {
+        id: 'fontawesome',
+        name: 'FontAwesome (Classic)',
+        description: 'Standard built-in FontAwesome icons.'
     }
 };
 
@@ -99,7 +100,51 @@ export const FA_ICON_CLASSES = {
     users: 'fa-solid fa-users',
     wand: 'fa-solid fa-wand-magic-sparkles',
     warning: 'fa-solid fa-triangle-exclamation',
-    xmark: 'fa-solid fa-xmark'
+    xmark: 'fa-solid fa-xmark',
+    paintbrush: 'fa-solid fa-paintbrush',
+    pointer: 'fa-solid fa-mouse-pointer',
+    hand: 'fa-solid fa-hand',
+    polygon: 'fa-solid fa-draw-polygon',
+    crop: 'fa-solid fa-crop',
+    magnet: 'fa-solid fa-magnet',
+    slash: 'fa-solid fa-slash',
+    expand: 'fa-solid fa-expand',
+    compress: 'fa-solid fa-compress',
+    move: 'fa-solid fa-arrows-up-down-left-right',
+    spinner: 'fa-solid fa-spinner',
+    grip: 'fa-solid fa-grip-vertical',
+    sort: 'fa-solid fa-sort',
+    square: 'fa-solid fa-square',
+    font: 'fa-solid fa-font',
+    'external-link': 'fa-solid fa-arrow-up-right-from-square',
+    ellipsis: 'fa-solid fa-ellipsis-vertical',
+    chart: 'fa-solid fa-chart-simple',
+    repeat: 'fa-solid fa-repeat',
+    shuffle: 'fa-solid fa-shuffle',
+    forward: 'fa-solid fa-forward-step',
+    infinity: 'fa-solid fa-infinity',
+    'graduation-cap': 'fa-solid fa-graduation-cap',
+    ring: 'fa-solid fa-ring',
+    brain: 'fa-solid fa-brain',
+    paw: 'fa-solid fa-paw',
+    gem: 'fa-solid fa-gem',
+    scale: 'fa-solid fa-scale-balanced',
+    feather: 'fa-solid fa-feather',
+    mask: 'fa-solid fa-masks-theater',
+    moon: 'fa-solid fa-moon',
+    rest: 'fa-solid fa-mug-hot',
+    movement: 'fa-solid fa-person-running',
+    weight: 'fa-solid fa-weight-hanging',
+    dna: 'fa-solid fa-dna',
+    calculator: 'fa-solid fa-calculator',
+    broadcast: 'fa-solid fa-tower-broadcast',
+    display: 'fa-solid fa-display',
+    mobile: 'fa-solid fa-mobile-screen-button',
+    server: 'fa-solid fa-server',
+    film: 'fa-solid fa-film',
+    'paper-plane': 'fa-solid fa-paper-plane',
+    battery: 'fa-solid fa-battery-empty',
+    language: 'fa-solid fa-language'
 };
 
 // Map FontAwesome class names (fa-*) to local SVG pack keys
@@ -300,7 +345,94 @@ const FA_CLASS_TO_KEY = {
     'fa-ban': 'warning',
     'fa-xmark': 'xmark',
     'fa-times': 'xmark',
-    'fa-circle-xmark': 'xmark'
+    'fa-circle-xmark': 'xmark',
+    'fa-paintbrush': 'paintbrush',
+    'fa-paint-brush': 'paintbrush',
+    'fa-palette': 'paintbrush',
+    'fa-fill-drip': 'paintbrush',
+    'fa-mouse-pointer': 'pointer',
+    'fa-hand-pointer': 'pointer',
+    'fa-hand': 'hand',
+    'fa-hand-holding': 'hand',
+    'fa-handshake': 'hand',
+    'fa-draw-polygon': 'polygon',
+    'fa-circle-nodes': 'polygon',
+    'fa-crop': 'crop',
+    'fa-magnet': 'magnet',
+    'fa-slash': 'slash',
+    'fa-expand': 'expand',
+    'fa-window-maximize': 'expand',
+    'fa-compress': 'compress',
+    'fa-arrow-down-left-and-arrow-up-right-to-center': 'compress',
+    'fa-arrows-up-down-left-right': 'move',
+    'fa-arrows-up-down': 'move',
+    'fa-arrows-left-right': 'move',
+    'fa-spinner': 'spinner',
+    'fa-circle-notch': 'spinner',
+    'fa-arrows-spin': 'spinner',
+    'fa-grip-vertical': 'grip',
+    'fa-grip-lines-vertical': 'grip',
+    'fa-sort': 'sort',
+    'fa-arrow-down-a-z': 'sort',
+    'fa-arrow-up-z-a': 'sort',
+    'fa-arrow-up-a-z': 'sort',
+    'fa-arrow-down-1-9': 'sort',
+    'fa-arrow-up-9-1': 'sort',
+    'fa-arrow-down-short-wide': 'sort',
+    'fa-arrow-up-wide-short': 'sort',
+    'fa-arrow-down-wide-short': 'sort',
+    'fa-arrow-up-short-wide': 'sort',
+    'fa-arrow-trend-up': 'chart',
+    'fa-square': 'square',
+    'fa-square-full': 'square',
+    'fa-font': 'font',
+    'fa-text-height': 'font',
+    'fa-arrow-up-right-from-square': 'external-link',
+    'fa-ellipsis-vertical': 'ellipsis',
+    'fa-chart-simple': 'chart',
+    'fa-repeat': 'repeat',
+    'fa-shuffle': 'shuffle',
+    'fa-forward-step': 'forward',
+    'fa-infinity': 'infinity',
+    'fa-graduation-cap': 'graduation-cap',
+    'fa-ring': 'ring',
+    'fa-brain': 'brain',
+    'fa-paw': 'paw',
+    'fa-gem': 'gem',
+    'fa-scale-balanced': 'scale',
+    'fa-feather': 'feather',
+    'fa-feather-pointed': 'feather',
+    'fa-masks-theater': 'mask',
+    'fa-mask': 'mask',
+    'fa-moon': 'moon',
+    'fa-mug-hot': 'rest',
+    'fa-bed': 'rest',
+    'fa-pizza-slice': 'rest',
+    'fa-shoe-prints': 'movement',
+    'fa-person-running': 'movement',
+    'fa-person-walking': 'movement',
+    'fa-person-falling': 'movement',
+    'fa-street-view': 'movement',
+    'fa-person-arrow-up-from-line': 'movement',
+    'fa-weight-hanging': 'weight',
+    'fa-sack-xmark': 'weight',
+    'fa-dna': 'dna',
+    'fa-calculator': 'calculator',
+    'fa-tower-broadcast': 'broadcast',
+    'fa-bullhorn': 'broadcast',
+    'fa-tv': 'display',
+    'fa-display': 'display',
+    'fa-desktop': 'display',
+    'fa-mobile-screen-button': 'mobile',
+    'fa-server': 'server',
+    'fa-network-wired': 'server',
+    'fa-database': 'server',
+    'fa-film': 'film',
+    'fa-youtube': 'film',
+    'fa-paper-plane': 'paper-plane',
+    'fa-battery-empty': 'battery',
+    'fa-language': 'language',
+    'fa-face-angry': 'warning'
 };
 
 function resolveIconSvgUrl(packId, key) {
@@ -319,6 +451,15 @@ let iconMutationObserver = null;
 let iconRefreshQueued = false;
 let isRefreshingIcons = false;
 
+function findMappedIconKey(el) {
+    if (!el || !el.classList) return null;
+    for (const cls of el.classList) {
+        const mappedKey = FA_CLASS_TO_KEY[cls];
+        if (mappedKey) return mappedKey;
+    }
+    return null;
+}
+
 function ensureIconMutationObserver(pack) {
     if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
     if (pack === 'fontawesome') {
@@ -331,20 +472,34 @@ function ensureIconMutationObserver(pack) {
     if (iconMutationObserver || !document.body) return;
     iconMutationObserver = new MutationObserver((mutations) => {
         if (isRefreshingIcons || iconRefreshQueued) return;
-        let hasNewFa = false;
+        let needsRefresh = false;
         for (const m of mutations) {
+            if (m.type === 'attributes' && m.target && m.target.nodeType === 1) {
+                const target = m.target;
+                if (target.closest?.('#config-icon-pack-select')) continue;
+                const mappedKey = findMappedIconKey(target);
+                if (
+                    mappedKey &&
+                    (!target.classList.contains('vtt-pack-icon') || target.dataset.vttIcon !== mappedKey)
+                ) {
+                    target.dataset.vttIcon = mappedKey;
+                    target.dataset.vttFa = target.className;
+                    needsRefresh = true;
+                }
+                continue;
+            }
             for (const node of m.addedNodes) {
                 if (
                     node.nodeType === 1 &&
                     (node.matches?.('i[class*="fa-"]') || node.querySelector?.('i[class*="fa-"]'))
                 ) {
-                    hasNewFa = true;
+                    needsRefresh = true;
                     break;
                 }
             }
-            if (hasNewFa) break;
+            if (needsRefresh) break;
         }
-        if (!hasNewFa) return;
+        if (!needsRefresh) return;
         iconRefreshQueued = true;
         setTimeout(() => {
             iconRefreshQueued = false;
@@ -353,7 +508,12 @@ function ensureIconMutationObserver(pack) {
             }
         }, 0);
     });
-    iconMutationObserver.observe(document.body, { childList: true, subtree: true });
+    iconMutationObserver.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['class']
+    });
 }
 
 export function getDamageIconKey(rawType) {
@@ -365,13 +525,13 @@ export function getDamageIconKey(rawType) {
 }
 
 export function getIconPack() {
-    if (typeof localStorage === 'undefined') return 'fontawesome';
+    if (typeof localStorage === 'undefined') return DEFAULT_ICON_PACK;
     const saved = localStorage.getItem(ICON_PACK_STORAGE_KEY);
-    return saved && ICON_PACKS[saved] ? saved : 'fontawesome';
+    return saved && ICON_PACKS[saved] ? saved : DEFAULT_ICON_PACK;
 }
 
 export function setIconPack(packId) {
-    const valid = ICON_PACKS[packId] ? packId : 'fontawesome';
+    const valid = ICON_PACKS[packId] ? packId : DEFAULT_ICON_PACK;
     if (typeof localStorage !== 'undefined') {
         localStorage.setItem(ICON_PACK_STORAGE_KEY, valid);
     }
@@ -410,6 +570,17 @@ export function renderVttIconHtml(key, options = {}) {
 }
 
 const FA_STYLE_PREFIX_SET = new Set(['fa', 'fas', 'far', 'fab', 'fal', 'fad', 'vtt-pack-icon']);
+const FA_PRESERVE_MODIFIERS = new Set([
+    'fa-spin',
+    'fa-pulse',
+    'fa-fw',
+    'fa-xs',
+    'fa-sm',
+    'fa-lg',
+    'fa-2x',
+    'fa-3x',
+    'fa-xl'
+]);
 
 export function refreshDomIconPack() {
     if (typeof document === 'undefined' || isRefreshingIcons) return;
@@ -423,13 +594,10 @@ export function refreshDomIconPack() {
         if (pack !== 'fontawesome') {
             document.querySelectorAll('i[class*="fa-"]:not([data-vtt-icon])').forEach((el) => {
                 if (el.closest('#config-icon-pack-select')) return;
-                for (const cls of el.classList) {
-                    const mappedKey = FA_CLASS_TO_KEY[cls];
-                    if (mappedKey) {
-                        el.dataset.vttIcon = mappedKey;
-                        el.dataset.vttFa = el.className;
-                        break;
-                    }
+                const mappedKey = findMappedIconKey(el);
+                if (mappedKey) {
+                    el.dataset.vttIcon = mappedKey;
+                    el.dataset.vttFa = el.className;
                 }
             });
         }
@@ -437,37 +605,45 @@ export function refreshDomIconPack() {
         document.querySelectorAll('[data-vtt-icon]').forEach((el) => {
             const key = el.dataset.vttIcon;
             if (!key || !FA_ICON_CLASSES[key]) return;
-            const isPackSpan = el.classList.contains('vtt-pack-icon');
-            if (pack === 'fontawesome' && !isPackSpan) return;
-            if (pack !== 'fontawesome' && isPackSpan && el.dataset.vttPack === pack) return;
+            const isPackEl = el.classList.contains('vtt-pack-icon');
+            if (pack === 'fontawesome' && !isPackEl) return;
 
-            const faClass = el.dataset.vttFa || FA_ICON_CLASSES[key];
-            const color = el.style?.color || '';
-            const rawStyle = el.getAttribute('style') || '';
-            const extraStyle = rawStyle
-                .replace(/--vtt-icon-url\s*:[^;]+;?/gi, '')
-                .replace(/(?:^|;)\s*color\s*:[^;]+;?/gi, '')
-                .trim();
-            const title = el.getAttribute('title') || '';
-            const prevClasses = Array.from(el.classList).filter(
-                (c) => !FA_STYLE_PREFIX_SET.has(c) && !c.startsWith('fa-')
-            );
-            const html = renderVttIconHtml(key, {
-                pack,
-                faClass,
-                color,
-                extraClass: prevClasses.join(' '),
-                inlineStyle: extraStyle,
-                title
-            });
-            const tpl = document.createElement('template');
-            tpl.innerHTML = html.trim();
-            const nextEl = tpl.content.firstElementChild;
-            if (nextEl && el.parentNode) {
-                el.parentNode.replaceChild(nextEl, el);
+            const safeKey = FA_ICON_CLASSES[key] ? key : 'slashing';
+            const expectedUrl = pack === 'fontawesome' ? '' : `url('${resolveIconSvgUrl(pack, safeKey)}')`;
+            if (
+                pack !== 'fontawesome' &&
+                isPackEl &&
+                el.dataset.vttPack === pack &&
+                el.style?.getPropertyValue('--vtt-icon-url') === expectedUrl
+            ) {
+                return;
             }
+
+            if (pack === 'fontawesome') {
+                const faClasses = (el.dataset.vttFa || FA_ICON_CLASSES[safeKey]).split(/\s+/).filter(Boolean);
+                const extraClasses = Array.from(el.classList).filter(
+                    (c) => !FA_STYLE_PREFIX_SET.has(c) && !c.startsWith('fa-')
+                );
+                el.className = Array.from(new Set([...faClasses, ...extraClasses])).join(' ');
+                el.style.removeProperty('--vtt-icon-url');
+                delete el.dataset.vttPack;
+                return;
+            }
+
+            if (!el.dataset.vttFa) {
+                el.dataset.vttFa = el.className;
+            }
+            const keptClasses = Array.from(el.classList).filter(
+                (c) => !FA_STYLE_PREFIX_SET.has(c) && (!c.startsWith('fa-') || FA_PRESERVE_MODIFIERS.has(c))
+            );
+            el.className = Array.from(new Set(['vtt-pack-icon', ...keptClasses])).join(' ');
+            el.dataset.vttPack = pack;
+            el.style.setProperty('--vtt-icon-url', expectedUrl);
         });
     } finally {
+        if (iconMutationObserver) {
+            iconMutationObserver.takeRecords();
+        }
         isRefreshingIcons = false;
     }
 }

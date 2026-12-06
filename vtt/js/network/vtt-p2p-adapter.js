@@ -280,6 +280,47 @@
             }, 350);
         }
 
+        _flushHostChatHistory({ useKeepalive = false } = {}) {
+            if (this._chatPersistTimer) {
+                clearTimeout(this._chatPersistTimer);
+                this._chatPersistTimer = null;
+            }
+            const pending = this._pendingChatSnapshot;
+            if (!pending || !this.isHost || typeof fetch !== 'function') return;
+            this._pendingChatSnapshot = null;
+            try {
+                const headers = {
+                    'Content-Type': 'application/json',
+                    ...(typeof global.vttAuthHeaders === 'function' ? global.vttAuthHeaders() : {})
+                };
+                if (global.VTT?.gmSessionToken) headers['x-gm-token'] = global.VTT.gmSessionToken;
+                fetch(`/api/chat?campaignId=${encodeURIComponent(pending.campaignId)}`, {
+                    method: 'PUT',
+                    headers,
+                    keepalive: Boolean(useKeepalive),
+                    body: JSON.stringify({ campaignId: pending.campaignId, chatLog: pending.chatLog })
+                }).catch(() => {});
+            } catch (_) {
+                /* ignore background chat sync errors */
+            }
+        }
+
+        _persistHostChatHistory(chatHistory) {
+            if (!this.isHost || typeof fetch !== 'function' || !this.campaignId) return;
+            this._pendingChatSnapshot = {
+                campaignId: this.campaignId,
+                chatLog: Array.isArray(chatHistory) ? chatHistory.slice(-500) : []
+            };
+            if (!this._chatPageHideHandler && typeof global.addEventListener === 'function') {
+                this._chatPageHideHandler = () => this._flushHostChatHistory({ useKeepalive: true });
+                global.addEventListener('pagehide', this._chatPageHideHandler);
+            }
+            if (this._chatPersistTimer) clearTimeout(this._chatPersistTimer);
+            this._chatPersistTimer = setTimeout(() => {
+                this._flushHostChatHistory();
+            }, 250);
+        }
+
         _syncPeersToBackendBridge() {
             if (!this.isHost || global.__FORGEDVTT_STATIC_WEB__ || typeof fetch !== 'function') return;
             try {
@@ -463,6 +504,29 @@
                 }
             }
 
+            let chatHistory = Array.isArray(global.VTT?.chatHistory) ? global.VTT.chatHistory : null;
+            const needsChatFetch =
+                this._loadedChatCampaignId !== this.campaignId || !chatHistory || chatHistory.length === 0;
+            if (needsChatFetch && typeof fetch === 'function') {
+                try {
+                    const headers = typeof global.vttAuthHeaders === 'function' ? global.vttAuthHeaders() : {};
+                    if (gmSessionToken) headers['x-gm-token'] = gmSessionToken;
+                    const chatRes = await fetch(`/api/chat?campaignId=${encodeURIComponent(this.campaignId)}`, {
+                        headers
+                    });
+                    if (chatRes.ok) {
+                        const loadedChat = await chatRes.json();
+                        if (Array.isArray(loadedChat)) {
+                            chatHistory = loadedChat.slice(-500);
+                            this._loadedChatCampaignId = this.campaignId;
+                            if (global.VTT) global.VTT.chatHistory = chatHistory;
+                        }
+                    }
+                } catch (e) {
+                    console.warn('[P2P Adapter] Could not fetch chat history:', e);
+                }
+            }
+
             setTimeout(() => {
                 this._dispatch('joined', {
                     role: 'GM',
@@ -474,7 +538,7 @@
                         maps: {},
                         characters: {}
                     },
-                    chatHistory: global.VTT?.chatHistory || []
+                    chatHistory: chatHistory || global.VTT?.chatHistory || []
                 });
             }, 30);
         }
@@ -490,6 +554,11 @@
             if (this._expressPersistTimer) {
                 clearTimeout(this._expressPersistTimer);
                 this._expressPersistTimer = null;
+            }
+            this._flushHostChatHistory({ useKeepalive: true });
+            if (this._chatPageHideHandler && typeof global.removeEventListener === 'function') {
+                global.removeEventListener('pagehide', this._chatPageHideHandler);
+                this._chatPageHideHandler = null;
             }
 
             // Clear all active asset & RPC transfer timeouts and prune memory

@@ -10,7 +10,14 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-import { detect5etoolsSourceCode, normalizeMonsterList } from '../vtt/js/shared/fiveetools-normalizer.js';
+import {
+    detect5etoolsSourceCode,
+    normalizeMonsterList,
+    extractReferencedImagePaths,
+    buildCandidateImageBases,
+    resolveRemoteImageUrl,
+    probeWorkingImageBase
+} from '../vtt/js/shared/fiveetools-normalizer.js';
 import {
     extractHandoutsFromAdventure,
     extractMapCatalogFromAdventure,
@@ -206,4 +213,72 @@ test('extractMapCatalogFromAdventure extracts all 83 maps across 15 chapters fro
     assert.equal(mapCatalog.chapters.length, 15);
     const totalMaps = mapCatalog.chapters.reduce((sum, ch) => sum + ch.images.length, 0);
     assert.equal(totalMaps, 83);
+});
+
+test('image resolution helpers derive 5etools-2014-img candidates, extract paths, and resolve root vs img URLs', () => {
+    const candidates = buildCandidateImageBases(
+        'https://raw.githubusercontent.com/5etools-mirror-3/5etools-2014-src/main/data/adventure/adventure-cos.json'
+    );
+    assert.ok(
+        candidates.some(
+            (c) =>
+                c.baseUrl === 'https://raw.githubusercontent.com/5etools-mirror-3/5etools-2014-img/main' &&
+                c.stripImgPrefix === true
+        )
+    );
+
+    const resolvedRoot = resolveRemoteImageUrl(
+        'img/adventure/CoS/000-cos01-01.webp',
+        'https://raw.githubusercontent.com/5etools-mirror-3/5etools-2014-img/main',
+        true
+    );
+    assert.equal(
+        resolvedRoot,
+        'https://raw.githubusercontent.com/5etools-mirror-3/5etools-2014-img/main/adventure/CoS/000-cos01-01.webp'
+    );
+
+    const resolvedTok = resolveRemoteImageUrl(
+        'img/bestiary/tokens/CoS/Amber Golem.webp',
+        'https://raw.githubusercontent.com/5etools-mirror-3/5etools-2014-img/main',
+        true
+    );
+    assert.equal(
+        resolvedTok,
+        'https://raw.githubusercontent.com/5etools-mirror-3/5etools-2014-img/main/bestiary/tokens/CoS/Amber%20Golem.webp'
+    );
+
+    const samplePaths = extractReferencedImagePaths(
+        {
+            monster: [
+                { name: 'Amber Golem', source: 'CoS', hasToken: true },
+                {
+                    name: 'Custom Token Monster',
+                    source: 'CoS',
+                    tokenHref: { type: 'internal', path: 'bestiary/tokens/CoS/Custom.webp' }
+                }
+            ],
+            data: [{ type: 'image', href: { type: 'internal', path: 'adventure/CoS/000-cos01-01.webp' } }]
+        },
+        'CoS'
+    );
+    assert.deepEqual(samplePaths, [
+        'img/bestiary/tokens/CoS/Amber Golem.webp',
+        'img/bestiary/tokens/CoS/Custom.webp',
+        'img/bestiary/tokens/CoS/Custom Token Monster.webp',
+        'img/adventure/CoS/000-cos01-01.webp'
+    ]);
+});
+
+test('probeWorkingImageBase falls back across multiple sample paths when samplePaths[0] returns 404', async () => {
+    const probed = await probeWorkingImageBase(
+        'https://raw.githubusercontent.com/5etools-mirror-3/5etools-2014-src/main/data/bestiary/bestiary-cos.json',
+        ['img/bestiary/tokens/CoS/Missing.webp', 'img/bestiary/tokens/CoS/Amber Golem.webp'],
+        async (url) => ({
+            ok: url.endsWith('/5etools-2014-img/main/bestiary/tokens/CoS/Amber%20Golem.webp')
+        })
+    );
+    assert.deepEqual(probed, {
+        imageBaseUrl: 'https://raw.githubusercontent.com/5etools-mirror-3/5etools-2014-img/main',
+        stripImgPrefix: true
+    });
 });

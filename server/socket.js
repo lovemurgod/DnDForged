@@ -397,6 +397,14 @@ export function initSocketServer(io) {
                 gmSessionToken: providedGmSessionToken
             } = {}) => {
                 const isLocal = isLoopbackRequest(socket.handshake);
+                const rawAddr = String(socket.handshake?.address || '').replace(/^::ffff:/, '');
+                const hasProxyFwd = Boolean(
+                    socket.handshake?.headers?.['x-forwarded-for'] || socket.handshake?.headers?.['cf-connecting-ip']
+                );
+                const isPrivateLan =
+                    !hasProxyFwd &&
+                    (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(rawAddr) ||
+                        /^(fc|fd)[0-9a-f]{2}:/i.test(rawAddr));
                 let targetCampaignId = campaignId || socketSubdomain || 'default';
                 if (RESERVED_OBJECT_KEYS.has(String(targetCampaignId))) {
                     socket.emit('join_rejected', { reason: 'Invalid campaign ID.' });
@@ -570,14 +578,17 @@ export function initSocketServer(io) {
                 }
 
                 let finalRole = normalizedRole;
+                const isLocalPresentation = isLocal && username === 'Presentation Display';
+                const isPrivateLanPresentation = isPrivateLan && username === 'Presentation Display';
                 if (finalRole === 'Player') {
-                    // Enforce allowlist if populated (Presentation Display exemption applies ONLY to local loopback)
+                    // Enforce allowlist if populated (Presentation Display exemption applies to local loopback & direct LAN)
                     const allowed = campaigns[activeCampId].allowedUsers || [];
-                    const isLocalPresentation = isLocal && username === 'Presentation Display';
                     if (allowed.length > 0 && !allowed.includes(username) && !isLocalPresentation) {
-                        socket.emit('join_rejected', { reason: 'Username not on the allowed list' });
-                        socket.disconnect(true);
-                        return;
+                        if (!isPrivateLanPresentation) {
+                            socket.emit('join_rejected', { reason: 'Username not on the allowed list' });
+                            socket.disconnect(true);
+                            return;
+                        }
                     }
                 }
 
@@ -586,13 +597,13 @@ export function initSocketServer(io) {
                 socket.username = username;
                 socket.role = finalRole;
                 socket.isSubWindow = Boolean(
-                    isSubWindow && (finalRole === 'GM' || (isLocal && username === 'Presentation Display'))
+                    isSubWindow && (finalRole === 'GM' || isLocalPresentation || isPrivateLanPresentation)
                 );
 
                 if (!campaigns[activeCampId].knownPlayers) {
                     campaigns[activeCampId].knownPlayers = [];
                 }
-                if (!campaigns[activeCampId].knownPlayers.includes(username)) {
+                if (username !== 'Presentation Display' && !campaigns[activeCampId].knownPlayers.includes(username)) {
                     campaigns[activeCampId].knownPlayers.push(username);
                     saveCampaigns();
                 }
@@ -2922,7 +2933,8 @@ export function initSocketServer(io) {
                 mapId: data?.mapId,
                 x: data?.x,
                 y: data?.y,
-                zoom: data?.zoom
+                zoom: data?.zoom,
+                force: Boolean(data?.force)
             });
         });
 
@@ -2931,6 +2943,14 @@ export function initSocketServer(io) {
             if (!campaignId || socket.role !== 'GM') return;
             socket.to(campaignId).emit('presentation:camLocked', {
                 locked: Boolean(data?.locked)
+            });
+        });
+
+        socket.on('presentation:requestSync', () => {
+            const { campaignId } = socket;
+            if (!campaignId) return;
+            socket.to(campaignId).emit('presentation:syncRequested', {
+                username: socket.username || 'Presentation Display'
             });
         });
 

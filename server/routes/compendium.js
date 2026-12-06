@@ -26,7 +26,7 @@ import {
     extractEntityArray,
     onDatabaseDirectoryChanged
 } from '../state.js';
-import { normalizeMonsterList } from '../../vtt/js/shared/fiveetools-normalizer.js';
+import { normalizeMonsterList, resolveRemoteImageUrl } from '../../vtt/js/shared/fiveetools-normalizer.js';
 import {
     extractHandoutsFromAdventure,
     extractMapCatalogFromAdventure,
@@ -793,22 +793,12 @@ function loadCustomAdventureSources() {
                 name: meta.name || raw?.adventure?.[0]?.name || code,
                 author: meta.author || '',
                 imageBaseUrl: meta.imageBaseUrl || '',
+                stripImgPrefix: Boolean(meta.stripImgPrefix),
                 data: raw
             });
         } catch (_) {}
     }
     return out;
-}
-
-function resolveRemoteAdventureImg(relPath, imageBaseUrl) {
-    if (!relPath || !imageBaseUrl) return relPath;
-    if (/^(https?:|data:|blob:)/i.test(relPath)) return relPath;
-    const base = String(imageBaseUrl).trim().replace(/\/+$/, '');
-    const cleanRel = String(relPath).replace(/^\/+/, '');
-    if (base.toLowerCase().endsWith('/img') && cleanRel.toLowerCase().startsWith('img/')) {
-        return `${base}/${cleanRel.slice(4)}`;
-    }
-    return `${base}/${cleanRel}`;
 }
 
 compendiumRouter.get(
@@ -856,7 +846,7 @@ compendiumRouter.get('/api/handouts/:source', (req, res) => {
                 if (h.url && !/^(https?:|data:|blob:)/i.test(h.url)) {
                     const localAsset = path.join(ASSETS_DIR, h.url.replace(/^\/+/, ''));
                     if (!fs.existsSync(localAsset)) {
-                        h.url = resolveRemoteAdventureImg(h.url, adv.imageBaseUrl);
+                        h.url = resolveRemoteImageUrl(h.url, adv.imageBaseUrl, adv.stripImgPrefix);
                     }
                 }
             }
@@ -879,7 +869,8 @@ compendiumRouter.get(['/data/generated/gendata-maps.json', '/vtt/data/generated/
         const entry = extractMapCatalogFromAdventure(adv.data, adv.code, {
             name: adv.name,
             author: adv.author,
-            imageBaseUrl: adv.imageBaseUrl
+            imageBaseUrl: adv.imageBaseUrl,
+            stripImgPrefix: adv.stripImgPrefix
         });
         if (entry && entry.id) {
             const targetLower = entry.id.toLowerCase();
@@ -920,6 +911,22 @@ compendiumRouter.get(['/img/adventure/*', '/vtt/img/adventure/*'], (req, res, ne
     }
     return next();
 });
+
+compendiumRouter.get(
+    ['/img/bestiary/tokens/*', '/vtt/img/bestiary/tokens/*', '/play/img/bestiary/tokens/*'],
+    (req, res, next) => {
+        const rel = String(req.params[0] || '')
+            .replace(/\\/g, '/')
+            .replace(/^\/+/, '');
+        if (!rel || rel.includes('..')) return next();
+        const localAsset = path.resolve(ASSETS_DIR, 'img', 'bestiary', 'tokens', rel);
+        const allowedRoot = path.resolve(ASSETS_DIR, 'img', 'bestiary', 'tokens');
+        if (localAsset.startsWith(allowedRoot) && fs.existsSync(localAsset)) {
+            return res.sendFile(localAsset);
+        }
+        return next();
+    }
+);
 
 // Endpoint to get disabled sources for campaign/global
 compendiumRouter.get('/api/sources/disabled', (req, res) => {
@@ -1075,6 +1082,24 @@ async function getNormalizedCustomBestiary(rawListOverride = null) {
         return [];
     }
     const normalized = await normalizeMonsterList(rawList, 'MYBREW', lookupServerBaseMonster);
+    const cfg = loadSourcesConfig() || {};
+    const customMeta = Array.isArray(cfg.customSources)
+        ? cfg.customSources.filter((c) => c && c.category === 'bestiary' && c.imageBaseUrl)
+        : [];
+    if (customMeta.length > 0) {
+        for (const m of normalized) {
+            if (!m.tokenImg || /^(https?:|data:|blob:)/i.test(m.tokenImg)) continue;
+            const localAsset = path.join(ASSETS_DIR, m.tokenImg.replace(/^\/+/, ''));
+            if (fs.existsSync(localAsset)) continue;
+            const srcUpper = String(m.source || '').toUpperCase();
+            const meta = customMeta.find((c) => String(c.id || c.code || '').toUpperCase() === srcUpper);
+            if (meta?.imageBaseUrl) {
+                const remoteTok = resolveRemoteImageUrl(m.tokenImg, meta.imageBaseUrl, Boolean(meta.stripImgPrefix));
+                m.tokenImg = remoteTok;
+                m.tokenUrl = remoteTok;
+            }
+        }
+    }
     if (!rawListOverride) normalizedCustomBestiaryCache = normalized;
     return normalized;
 }
