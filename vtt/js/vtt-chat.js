@@ -256,7 +256,14 @@ export function initVttChat(vtt, chatHistory) {
             for (const c of chars) {
                 if (!c || !c.name) continue;
                 const assigned = Array.isArray(c.assignedPlayers) ? c.assignedPlayers : [];
-                if (assigned.some((p) => String(p || '').toLowerCase().trim() === uLower)) {
+                if (
+                    assigned.some(
+                        (p) =>
+                            String(p || '')
+                                .toLowerCase()
+                                .trim() === uLower
+                    )
+                ) {
                     const opt = document.createElement('option');
                     opt.value = `char:${c.id}`;
                     opt.textContent = c.name;
@@ -273,7 +280,9 @@ export function initVttChat(vtt, chatHistory) {
     function refreshToDropdown() {
         if (!chatToSelect) return;
         const prev = vtt.whisperGM ? 'gm' : chatToSelect.value || 'everyone';
-        const selfLower = String(vtt.username || '').toLowerCase().trim();
+        const selfLower = String(vtt.username || '')
+            .toLowerCase()
+            .trim();
         chatToSelect.innerHTML = '';
 
         const everyoneOpt = document.createElement('option');

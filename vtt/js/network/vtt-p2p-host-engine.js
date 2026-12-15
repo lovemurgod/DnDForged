@@ -314,7 +314,10 @@
                 safeMsg.language && typeof safeMsg.language === 'object' && safeMsg.language.id
                     ? langApi?.normalizeLanguage
                         ? langApi.normalizeLanguage(stripTags(safeMsg.language.id))
-                        : { id: stripTags(safeMsg.language.id).toLowerCase(), name: stripTags(safeMsg.language.name || safeMsg.language.id) }
+                        : {
+                              id: stripTags(safeMsg.language.id).toLowerCase(),
+                              name: stripTags(safeMsg.language.name || safeMsg.language.id)
+                          }
                     : typeof safeMsg.language === 'string' && safeMsg.language.trim()
                       ? langApi?.normalizeLanguage
                           ? langApi.normalizeLanguage(stripTags(safeMsg.language))

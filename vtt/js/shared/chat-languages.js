@@ -200,7 +200,12 @@ export function canUserUnderstandLanguage({ role, username, senderUsername, char
     for (const char of charList) {
         if (!char || typeof char !== 'object') continue;
         const assigned = Array.isArray(char.assignedPlayers) ? char.assignedPlayers : [];
-        const isAssigned = assigned.some((p) => String(p || '').toLowerCase().trim() === uLower);
+        const isAssigned = assigned.some(
+            (p) =>
+                String(p || '')
+                    .toLowerCase()
+                    .trim() === uLower
+        );
         if (!isAssigned) continue;
 
         const langs = parseCharacterLanguages(char.proficiencies?.languages || char.languages);
