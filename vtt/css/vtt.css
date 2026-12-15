@@ -16,26 +16,7 @@
 @import './components/presentation.css';
 
 /* Bundled SIL OFL 1.1 Fantasy Language Fonts */
-@font-face {
-    font-family: 'VTT-Runic';
-    src: url('../vendor/fonts/NotoSansRunic-Regular.ttf') format('truetype');
-    font-display: swap;
-}
-
-@font-face {
-    font-family: 'VTT-Uncial';
-    src: url('../vendor/fonts/UncialAntiqua-Regular.ttf') format('truetype');
-    font-display: swap;
-}
-
-@font-face {
-    font-family: 'VTT-Elvish';
-    src: url('../vendor/fonts/AlmendraDisplay-Regular.ttf') format('truetype');
-    font-display: swap;
-}
-
-@font-face {
-    font-family: 'VTT-Draconic';
-    src: url('../vendor/fonts/MacondoSwashCaps-Regular.ttf') format('truetype');
-    font-display: swap;
-}
+@font-face { font-family: 'VTT-Runic'; src: url('../vendor/fonts/NotoSansRunic-Regular.ttf') format('truetype'); font-display: swap; }
+@font-face { font-family: 'VTT-Uncial'; src: url('../vendor/fonts/UncialAntiqua-Regular.ttf') format('truetype'); font-display: swap; }
+@font-face { font-family: 'VTT-Elvish'; src: url('../vendor/fonts/AlmendraDisplay-Regular.ttf') format('truetype'); font-display: swap; }
+@font-face { font-family: 'VTT-Draconic'; src: url('../vendor/fonts/MacondoSwashCaps-Regular.ttf') format('truetype'); font-display: swap; }
