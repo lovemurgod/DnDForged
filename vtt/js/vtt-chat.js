@@ -3,6 +3,7 @@ import { VTTDiceParser } from './vtt-dice-parser.js';
 import { getSafeVttUrl } from './vtt-utils.js';
 import { evaluateSafeMath } from './shared/math-eval.js';
 import { getDamageIconKey, renderVttIconHtml } from './vtt-icons.js';
+import { DND_LANGUAGES, parseCharacterLanguages, getLanguageScript } from './shared/chat-languages.js';
 
 function stripAllHtmlFallback(html) {
     return String(html || '').replace(/<[^>]*>/g, '');
@@ -64,7 +65,7 @@ export function initVttChat(vtt, chatHistory) {
         document
             .querySelectorAll('.chat-roll-mode .roll-mode-btn, .ps-roll-mode-btn, .cs-roll-mode-btn')
             .forEach((b) => {
-                if (b.id === 'btn-gm-whisper' || b.id === 'ps-btn-gm-whisper' || b.id === 'cs-btn-gm-whisper') return;
+                if (b.id === 'ps-btn-gm-whisper' || b.id === 'cs-btn-gm-whisper') return;
                 b.classList.remove('active', 'adv', 'dis');
                 if (b.dataset.mode === mode) {
                     b.classList.add('active');
@@ -90,10 +91,17 @@ export function initVttChat(vtt, chatHistory) {
 
     function updateAllWhisperButtonsUI(isWhisper) {
         const active = Boolean(isWhisper);
-        const chatWhisperBtn = document.getElementById('btn-gm-whisper');
-        if (chatWhisperBtn) {
-            chatWhisperBtn.classList.toggle('active', active);
-            chatWhisperBtn.classList.toggle('gm-whisper', active);
+        const toSelect = document.getElementById('chat-to-select');
+        if (toSelect) {
+            if (active && toSelect.value !== 'gm') {
+                toSelect.value = 'gm';
+            } else if (!active && toSelect.value === 'gm') {
+                toSelect.value = 'everyone';
+            }
+            const inputArea = document.querySelector('.chat-input-area');
+            if (inputArea) {
+                inputArea.classList.toggle('is-whispering', toSelect.value !== 'everyone');
+            }
         }
         const psWhisperBtn = document.getElementById('ps-btn-gm-whisper');
         if (psWhisperBtn) {
@@ -127,6 +135,258 @@ export function initVttChat(vtt, chatHistory) {
 
     updateAllRollModeButtonsUI(savedRollMode);
     updateAllWhisperButtonsUI(savedWhisperGM);
+
+    // Chat Versatility Bar ("By" / "To" / "In") state & helpers
+    const chatBySelect = document.getElementById('chat-by-select');
+    const chatToSelect = document.getElementById('chat-to-select');
+    const chatInSelect = document.getElementById('chat-in-select');
+    const chatInputArea = document.querySelector('.chat-input-area');
+
+    function getCampaignCharactersList() {
+        const chars = vtt.campaignState?.characters;
+        if (!chars) return [];
+        return Array.isArray(chars) ? chars : Object.values(chars);
+    }
+
+    function getSelectedTokenInfo() {
+        const ce = window.VTT?.canvasEngine;
+        if (!ce) return null;
+        const ids = ce.getSelectedTokenIds ? ce.getSelectedTokenIds() : [];
+        if (!Array.isArray(ids) || ids.length === 0) return null;
+        const tokens = ce.getTokens ? ce.getTokens() : {};
+        const tok = tokens[ids[0]];
+        if (!tok) return null;
+        return { id: ids[0], token: tok };
+    }
+
+    function getSpeakerRawLanguages(byValue) {
+        if (!byValue || byValue === 'user') return null;
+        if (byValue.startsWith('token:')) {
+            const tokId = byValue.slice(6);
+            const ce = window.VTT?.canvasEngine;
+            const tok = ce?.getTokens ? ce.getTokens()[tokId] : null;
+            if (!tok) return null;
+            if (tok.characterId) {
+                const c = vtt.campaignState?.characters?.[tok.characterId];
+                if (c) return c.proficiencies?.languages || c.languages;
+            }
+            return (
+                tok.languages ||
+                tok.statblock?.languages ||
+                tok.creatureData?.languages ||
+                (tok.creatureId ? window.VTT?.creatureStatblockCache?.[tok.creatureId]?.languages : null) ||
+                null
+            );
+        }
+        if (byValue.startsWith('char:')) {
+            const charId = byValue.slice(5);
+            const c = getCampaignCharactersList().find((ch) => String(ch.id) === charId);
+            return c ? c.proficiencies?.languages || c.languages : null;
+        }
+        return null;
+    }
+
+    function refreshInDropdown() {
+        if (!chatInSelect) return;
+        const prev = chatInSelect.value || 'common';
+        const byVal = chatBySelect ? chatBySelect.value : 'user';
+        const speakerLangs = parseCharacterLanguages(getSpeakerRawLanguages(byVal));
+        const speakerIds = new Set(speakerLangs.map((l) => l.id));
+
+        chatInSelect.innerHTML = '';
+        const addOpt = (id, label) => {
+            const opt = document.createElement('option');
+            opt.value = id;
+            opt.textContent = label;
+            chatInSelect.appendChild(opt);
+        };
+
+        addOpt('common', 'Common');
+        if (vtt.role === 'GM') {
+            for (const lang of DND_LANGUAGES) {
+                if (lang.id === 'common') continue;
+                const mark = speakerIds.has(lang.id) ? ' ★' : '';
+                addOpt(lang.id, `${lang.name}${mark}`);
+            }
+            for (const lang of speakerLangs) {
+                if (lang.id === 'common' || DND_LANGUAGES.some((d) => d.id === lang.id)) continue;
+                addOpt(lang.id, `${lang.name} ★`);
+            }
+        } else {
+            for (const lang of speakerLangs) {
+                if (lang.id === 'common') continue;
+                addOpt(lang.id, lang.name);
+            }
+        }
+
+        const hasPrev = Array.from(chatInSelect.options).some((o) => o.value === prev);
+        chatInSelect.value = hasPrev ? prev : 'common';
+    }
+
+    function refreshByDropdown() {
+        if (!chatBySelect) return;
+        const prev = chatBySelect.value || 'user';
+        const selfName = vtt.username || 'Player';
+        chatBySelect.innerHTML = '';
+
+        const userOpt = document.createElement('option');
+        userOpt.value = 'user';
+        userOpt.textContent = vtt.role === 'GM' ? `${selfName} (GM)` : selfName;
+        chatBySelect.appendChild(userOpt);
+
+        const chars = getCampaignCharactersList();
+        const uLower = String(selfName).toLowerCase().trim();
+
+        if (vtt.role === 'GM') {
+            const selTok = getSelectedTokenInfo();
+            if (selTok && selTok.token?.name) {
+                const tokOpt = document.createElement('option');
+                tokOpt.value = `token:${selTok.id}`;
+                tokOpt.textContent = `Token: ${selTok.token.name}`;
+                chatBySelect.appendChild(tokOpt);
+            }
+            for (const c of chars) {
+                if (!c || !c.name) continue;
+                const opt = document.createElement('option');
+                opt.value = `char:${c.id}`;
+                opt.textContent = c.isCustomNpc ? `${c.name} (NPC)` : c.name;
+                chatBySelect.appendChild(opt);
+            }
+        } else {
+            for (const c of chars) {
+                if (!c || !c.name) continue;
+                const assigned = Array.isArray(c.assignedPlayers) ? c.assignedPlayers : [];
+                if (assigned.some((p) => String(p || '').toLowerCase().trim() === uLower)) {
+                    const opt = document.createElement('option');
+                    opt.value = `char:${c.id}`;
+                    opt.textContent = c.name;
+                    chatBySelect.appendChild(opt);
+                }
+            }
+        }
+
+        const hasPrev = Array.from(chatBySelect.options).some((o) => o.value === prev);
+        chatBySelect.value = hasPrev ? prev : 'user';
+        refreshInDropdown();
+    }
+
+    function refreshToDropdown() {
+        if (!chatToSelect) return;
+        const prev = vtt.whisperGM ? 'gm' : chatToSelect.value || 'everyone';
+        const selfLower = String(vtt.username || '').toLowerCase().trim();
+        chatToSelect.innerHTML = '';
+
+        const everyoneOpt = document.createElement('option');
+        everyoneOpt.value = 'everyone';
+        everyoneOpt.textContent = 'Everyone';
+        chatToSelect.appendChild(everyoneOpt);
+
+        const gmOpt = document.createElement('option');
+        gmOpt.value = 'gm';
+        gmOpt.textContent = vtt.role === 'GM' ? 'GM (Secret)' : 'GM';
+        chatToSelect.appendChild(gmOpt);
+
+        const online = Array.isArray(vtt.campaignState?.onlinePlayers) ? vtt.campaignState.onlinePlayers : [];
+        for (const pName of online) {
+            const clean = String(pName || '').trim();
+            if (!clean || clean.toLowerCase() === selfLower) continue;
+            const opt = document.createElement('option');
+            opt.value = `player:${clean}`;
+            opt.textContent = clean;
+            chatToSelect.appendChild(opt);
+        }
+
+        const hasPrev = Array.from(chatToSelect.options).some((o) => o.value === prev);
+        chatToSelect.value = hasPrev ? prev : 'everyone';
+        if (chatInputArea) {
+            chatInputArea.classList.toggle('is-whispering', chatToSelect.value !== 'everyone');
+        }
+    }
+
+    function getActiveSpeakerPayload() {
+        if (!chatBySelect || chatBySelect.value === 'user') return null;
+        const val = chatBySelect.value;
+        if (val.startsWith('token:')) {
+            const tokId = val.slice(6);
+            const ce = window.VTT?.canvasEngine;
+            const tok = ce?.getTokens ? ce.getTokens()[tokId] : null;
+            if (tok && tok.name) {
+                return {
+                    name: tok.name,
+                    actorId: tok.characterId || tokId,
+                    actorType: tok.characterId ? 'character' : 'creature'
+                };
+            }
+        } else if (val.startsWith('char:')) {
+            const charId = val.slice(5);
+            const c = getCampaignCharactersList().find((ch) => String(ch.id) === charId);
+            if (c && c.name) {
+                return {
+                    name: c.name,
+                    actorId: String(c.id),
+                    actorType: c.isCustomNpc ? 'creature' : 'character'
+                };
+            }
+        }
+        return null;
+    }
+
+    function getActiveTargetPayload() {
+        if (!chatToSelect) return { whisperToGM: Boolean(vtt.whisperGM), whisperTo: null };
+        const val = chatToSelect.value;
+        if (val === 'gm') return { whisperToGM: true, whisperTo: null };
+        if (val.startsWith('player:')) return { whisperToGM: false, whisperTo: val.slice(7) };
+        return { whisperToGM: false, whisperTo: null };
+    }
+
+    function getActiveLanguagePayload() {
+        if (!chatInSelect || !chatInSelect.value || chatInSelect.value === 'common') return null;
+        const opt = chatInSelect.options[chatInSelect.selectedIndex];
+        const cleanName = (opt ? opt.textContent : chatInSelect.value).replace(/\s*★$/, '').trim();
+        return { id: chatInSelect.value, name: cleanName };
+    }
+
+    if (chatBySelect) {
+        chatBySelect.addEventListener('change', () => refreshInDropdown());
+        chatBySelect.addEventListener('pointerdown', () => refreshByDropdown());
+    }
+    if (chatToSelect) {
+        chatToSelect.addEventListener('change', () => {
+            const val = chatToSelect.value;
+            setGlobalWhisperGM(val === 'gm');
+            if (chatInputArea) {
+                chatInputArea.classList.toggle('is-whispering', val !== 'everyone');
+            }
+        });
+    }
+
+    refreshByDropdown();
+    refreshToDropdown();
+
+    if (vtt.socket) {
+        vtt.socket.on('players:presence', (data) => {
+            if (data && Array.isArray(data.onlinePlayers)) {
+                if (!vtt.campaignState) vtt.campaignState = {};
+                vtt.campaignState.onlinePlayers = data.onlinePlayers;
+                refreshToDropdown();
+            }
+        });
+        ['campaign:state-sync', 'character:updated', 'character:created', 'character:deleted'].forEach((ev) => {
+            vtt.socket.on(ev, () => {
+                setTimeout(() => {
+                    refreshByDropdown();
+                    refreshToDropdown();
+                }, 0);
+            });
+        });
+    }
+
+    const vttCanvasEl = document.getElementById('vtt-canvas');
+    if (vttCanvasEl && vtt.role === 'GM') {
+        vttCanvasEl.addEventListener('pointerup', () => {
+            setTimeout(refreshByDropdown, 0);
+        });
+    }
 
     // Cross-window / popout sync listener
     window.addEventListener('storage', (e) => {
@@ -185,10 +445,9 @@ export function initVttChat(vtt, chatHistory) {
 
     const MAX_CHAT_DOM_MESSAGES = 500;
 
-    // Load initial chat history
+    // Load initial chat history in a single DocumentFragment to avoid per-message layout thrash
     if (chatHistory && chatHistory.length > 0) {
-        chatMessages.innerHTML = '';
-        chatHistory.slice(-MAX_CHAT_DOM_MESSAGES).forEach((msg) => appendMessageToDom(msg, true));
+        batchAppendMessagesToDom(chatHistory.slice(-MAX_CHAT_DOM_MESSAGES));
     }
 
     // Connect WebSocket hooks
@@ -498,10 +757,6 @@ export function initVttChat(vtt, chatHistory) {
         // Chat bar roll mode toggles
         chatRollModeBtns.forEach((btn) => {
             btn.addEventListener('click', () => {
-                if (btn.id === 'btn-gm-whisper') {
-                    setGlobalWhisperGM(!window.VTT?.whisperGM);
-                    return;
-                }
                 const newMode = btn.dataset.mode || 'normal';
                 setGlobalRollMode(newMode);
             });
@@ -847,14 +1102,16 @@ export function initVttChat(vtt, chatHistory) {
         chatInput.value = '';
 
         // Check if message is a whisper command: /w or /whisper
+        const speaker = getActiveSpeakerPayload();
+        const language = getActiveLanguagePayload();
         const whisperMatch = text.match(/^(?:\/w|\/whisper)\s+(?:"([^"]+)"|'([^']+)'|(\S+))\s+([\s\S]+)$/i);
         if (whisperMatch) {
             const target = whisperMatch[1] || whisperMatch[2] || whisperMatch[3];
             const whisperText = whisperMatch[4].trim();
             if (target.toLowerCase() === 'gm') {
-                vtt.socket.emit('chat:msg', { text: whisperText, whisperToGM: true });
+                vtt.socket.emit('chat:msg', { text: whisperText, whisperToGM: true, speaker, language });
             } else {
-                vtt.socket.emit('chat:msg', { text: whisperText, whisperTo: target });
+                vtt.socket.emit('chat:msg', { text: whisperText, whisperTo: target, speaker, language });
             }
             return;
         }
@@ -865,7 +1122,14 @@ export function initVttChat(vtt, chatHistory) {
             rollAndSend(formula);
         } else {
             // Standard text message
-            vtt.socket.emit('chat:msg', { text, whisperToGM: vtt.whisperGM });
+            const target = getActiveTargetPayload();
+            vtt.socket.emit('chat:msg', {
+                text,
+                whisperToGM: target.whisperToGM,
+                whisperTo: target.whisperTo,
+                speaker,
+                language
+            });
         }
     }
 
@@ -1011,12 +1275,16 @@ export function initVttChat(vtt, chatHistory) {
         };
 
         const rollLabel = mode === 'adv' ? ' (Advantage)' : mode === 'dis' ? ' (Disadvantage)' : '';
+        const target = getActiveTargetPayload();
+        const speaker = getActiveSpeakerPayload();
 
         // Broadcast to chat room
         vtt.socket.emit('chat:msg', {
             text: `rolls **${displayFormula}**${rollLabel}`,
             roll: finalRoll,
-            whisperToGM: vtt.whisperGM
+            whisperToGM: target.whisperToGM,
+            whisperTo: target.whisperTo,
+            speaker
         });
     }
 
@@ -1723,7 +1991,16 @@ export function initVttChat(vtt, chatHistory) {
         `;
     }
 
-    function appendMessageToDom(msg, isHistorical = false) {
+    function batchAppendMessagesToDom(messages) {
+        if (!chatMessages || !Array.isArray(messages)) return;
+        chatMessages.innerHTML = '';
+        const fragment = document.createDocumentFragment();
+        messages.forEach((msg) => appendMessageToDom(msg, true, { container: fragment, skipScroll: true }));
+        chatMessages.appendChild(fragment);
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
+
+    function appendMessageToDom(msg, isHistorical = false, options = {}) {
         if (msg.hidden && vtt.role !== 'GM') return;
         if (msg.whisperToGM && vtt.role !== 'GM' && msg.username !== vtt.username) return;
         if (
@@ -1769,6 +2046,10 @@ export function initVttChat(vtt, chatHistory) {
         }
 
         const safeUsername = escapeHtml(msg.username || 'Anonymous');
+        const speakerName = msg.speaker && msg.speaker.name ? escapeHtml(msg.speaker.name) : null;
+        const displayNameHtml = speakerName
+            ? `${speakerName}<span class="chat-speaker-user">(${safeUsername})</span>`
+            : safeUsername;
         let whisperLabel = '';
         if (msg.whisperToGM) {
             whisperLabel =
@@ -1776,11 +2057,28 @@ export function initVttChat(vtt, chatHistory) {
         } else if (msg.whisperTo) {
             const isTarget = vtt.username && msg.whisperTo.toLowerCase() === vtt.username.toLowerCase();
             whisperLabel = isTarget
-                ? ` <span class="whisper-label" style="font-size:0.8rem; opacity:0.8; font-style:italic;">(Whisper from ${safeUsername})</span>`
+                ? ` <span class="whisper-label" style="font-size:0.8rem; opacity:0.8; font-style:italic;">(Whisper from ${speakerName || safeUsername})</span>`
                 : ` <span class="whisper-label" style="font-size:0.8rem; opacity:0.8; font-style:italic;">(Whisper to ${escapeHtml(msg.whisperTo)})</span>`;
         }
-        let headerText = `<div class="chat-message-header"><span class="username">${safeUsername}${whisperLabel}</span><span class="timestamp">${time}</span>${actionsHtml}</div>`;
-        let bodyText = msg.text ? `<span class="message-text">${parseSimpleMarkdown(msg.text)}</span>` : '';
+        let langBadgeHtml = '';
+        if (msg.language && msg.language.id && msg.language.id !== 'common') {
+            const safeLangName = escapeHtml(msg.language.name || msg.language.id);
+            const langTitle = msg.isObfuscated
+                ? `Spoken in ${safeLangName} (you don't understand this language)`
+                : `Spoken in ${safeLangName}`;
+            langBadgeHtml = `<span class="chat-language-badge" title="${langTitle}">${safeLangName}</span>`;
+        }
+        let headerText = `<div class="chat-message-header"><span class="username">${displayNameHtml}${whisperLabel}${langBadgeHtml}</span><span class="timestamp">${time}</span>${actionsHtml}</div>`;
+        let bodyText = '';
+        if (msg.text) {
+            if (msg.isObfuscated && msg.language && msg.language.id) {
+                const script = getLanguageScript(msg.language.id);
+                const safeLangName = escapeHtml(msg.language.name || msg.language.id);
+                bodyText = `<span class="message-text chat-obfuscated-text font-${escapeHtml(script)}" title="Spoken in ${safeLangName} (you don't understand this language)">${escapeHtml(msg.text)}</span>`;
+            } else {
+                bodyText = `<span class="message-text">${parseSimpleMarkdown(msg.text)}</span>`;
+            }
+        }
 
         // Structured ability card from creature sheet
         if (msg.abilityCard) {
@@ -1985,13 +2283,18 @@ export function initVttChat(vtt, chatHistory) {
         } else {
             messageDiv.textContent = stripAllHtmlFallback(rawCardHtml);
         }
-        chatMessages.appendChild(messageDiv);
-        while (chatMessages.children.length > MAX_CHAT_DOM_MESSAGES && chatMessages.firstElementChild) {
-            chatMessages.firstElementChild.remove();
+        const targetContainer = options.container || chatMessages;
+        targetContainer.appendChild(messageDiv);
+        if (!options.container) {
+            while (chatMessages.children.length > MAX_CHAT_DOM_MESSAGES && chatMessages.firstElementChild) {
+                chatMessages.firstElementChild.remove();
+            }
         }
 
-        // Auto scroll to bottom
-        chatMessages.scrollTop = chatMessages.scrollHeight;
+        // Auto scroll to bottom unless batched
+        if (!options.skipScroll) {
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
     }
 
     function extractFaces(dice) {
@@ -3397,8 +3700,7 @@ export function initVttChat(vtt, chatHistory) {
         refreshInitiative: renderInitiativeList,
         syncChatHistory: (newHistory) => {
             if (chatMessages && Array.isArray(newHistory)) {
-                chatMessages.innerHTML = '';
-                newHistory.slice(-MAX_CHAT_DOM_MESSAGES).forEach((msg) => appendMessageToDom(msg, true));
+                batchAppendMessagesToDom(newHistory.slice(-MAX_CHAT_DOM_MESSAGES));
             }
             renderInitiativeList();
             if (!window.__vttChatAssetsReadyBound) {

@@ -2,6 +2,7 @@
 // Handles spellbook layout, spell slot counters, live spell filtering, spell parsing, and drag-and-drop
 
 import { getTotalStat, getMod, getProfBonus } from './calc/stats.js';
+import { escapeHtml } from '../vtt-utils.js';
 
 export const SPELL_LEVELS = [
     { key: 'all', label: 'All Spells' },
@@ -19,6 +20,50 @@ export const SPELL_LEVELS = [
 ];
 
 let activeSpellTab = 'cantrip';
+let allSpellsSearch = '';
+let allSpellsPrepOnly = false;
+let _spellDragMouseUpHandler = null;
+
+function getSpellEntryName(sp) {
+    if (typeof sp === 'string') {
+        const tagMatch = sp.match(/\{@spell\s+([^|}]+)/i);
+        return (tagMatch ? tagMatch[1] : sp).replace(/\[.*?\]$/, '').trim();
+    }
+    return (sp?.name || '').replace(/\[.*?\]$/, '').trim();
+}
+
+function normalizeSpellObject(sp, levelKey) {
+    if (sp && typeof sp === 'object') return sp;
+    const raw = String(sp || '');
+    const tagMatch = raw.match(/\{@spell\s+([^|}]+)(?:\|([^}]+))?\}/i);
+    const name = tagMatch ? tagMatch[1].trim() : raw.replace(/\[.*?\]$/, '').trim() || 'Unknown';
+    const source = tagMatch && tagMatch[2] ? tagMatch[2].trim() : raw.match(/\[([a-zA-Z0-9_-]+)\]$/)?.[1] || '';
+    const levelNum = levelKey === 'cantrip' ? 0 : parseInt(String(levelKey || '').replace('level', ''), 10) || 0;
+    return {
+        id: 'sp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+        name,
+        source,
+        level: levelNum,
+        prepared: true,
+        description: ''
+    };
+}
+
+function expendSpellSlot(char, castLvl) {
+    if (!char || !char.spellSlots || !castLvl || castLvl <= 0) return false;
+    const key = `level${castLvl}`;
+    const slot = char.spellSlots[key];
+    if (slot && (parseInt(slot.current) || 0) > 0) {
+        slot.current = parseInt(slot.current) - 1;
+        return true;
+    }
+    const pact = char.spellSlots.pact;
+    if (pact && parseInt(pact.level) === castLvl && (parseInt(pact.current) || 0) > 0) {
+        pact.current = parseInt(pact.current) - 1;
+        return true;
+    }
+    return false;
+}
 
 export function getActiveSpellTab() {
     return activeSpellTab;
@@ -138,36 +183,21 @@ export function findPlayerSpell(c, level, idx, spellName = null) {
             .replace(/\[.*?\]$/, '')
             .trim();
         if (list && idx !== null && idx !== undefined && !isNaN(idx) && list[idx]) {
-            const currentName = (list[idx].name || '')
-                .toLowerCase()
-                .replace(/\[.*?\]$/, '')
-                .trim();
+            const currentName = getSpellEntryName(list[idx]).toLowerCase();
             if (currentName === cleanName) {
                 return list[idx];
             }
         }
         if (Array.isArray(list)) {
-            const foundInLevel = list.find(
-                (s) =>
-                    s &&
-                    (s.name || '')
-                        .toLowerCase()
-                        .replace(/\[.*?\]$/, '')
-                        .trim() === cleanName
-            );
+            const foundInLevel = list.find((s) => s && getSpellEntryName(s).toLowerCase() === cleanName);
             if (foundInLevel) return foundInLevel;
         }
-        for (const k in c.spells) {
-            if (Array.isArray(c.spells[k])) {
-                const found = c.spells[k].find(
-                    (s) =>
-                        s &&
-                        (s.name || '')
-                            .toLowerCase()
-                            .replace(/\[.*?\]$/, '')
-                            .trim() === cleanName
-                );
-                if (found) return found;
+        if (!list) {
+            for (const k in c.spells) {
+                if (Array.isArray(c.spells[k])) {
+                    const found = c.spells[k].find((s) => s && getSpellEntryName(s).toLowerCase() === cleanName);
+                    if (found) return found;
+                }
             }
         }
     }
@@ -335,12 +365,12 @@ export function renderSpellsHtml(char, ctx) {
                                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:8px;">
                                     <span style="font-size:0.9rem; font-weight:600;">All Spells</span>
                                     <label style="display:flex; align-items:center; gap:6px; font-size:0.8rem; cursor:pointer; color:var(--color-text-secondary); user-select:none;">
-                                        <input type="checkbox" id="all-spells-prep-only" style="cursor:pointer;">
+                                        <input type="checkbox" id="all-spells-prep-only" ${allSpellsPrepOnly ? 'checked' : ''} style="cursor:pointer;">
                                         <span>Show Prepared Only</span>
                                     </label>
                                 </div>
                                 <div style="margin-bottom:12px;">
-                                    <input type="text" id="all-spells-search" placeholder="Search spells..." style="width:100%; padding:6px; font-size:0.8rem; background:rgba(0,0,0,0.3); border:1px solid var(--color-border-subtle); color:var(--color-text-primary); border-radius:4px;">
+                                    <input type="text" id="all-spells-search" value="${escapeHtml(allSpellsSearch)}" placeholder="Search spells..." style="width:100%; padding:6px; font-size:0.8rem; background:rgba(0,0,0,0.3); border:1px solid var(--color-border-subtle); color:var(--color-text-primary); border-radius:4px;">
                                 </div>
                                 <div id="all-spells-list" style="display:flex; flex-direction:column; gap:16px;">
                                     ${SPELL_LEVELS.filter((lvl) => lvl.key !== 'all')
@@ -395,26 +425,28 @@ export function renderSpellsHtml(char, ctx) {
  */
 export function wireSpellsEvents(char, ctx) {
     const { saveAndEmit, renderSheetData, vtt } = ctx;
+    const root = document.getElementById('ps-spells') || document;
+    const getActiveChar = () => (ctx.getCurrentChar ? ctx.getCurrentChar() : char);
 
     // Spell tab switching
-    document.querySelectorAll('.pc-spell-tab-btn').forEach((btn) =>
+    root.querySelectorAll('.pc-spell-tab-btn').forEach((btn) =>
         btn.addEventListener('click', (e) => {
             const level = e.currentTarget.dataset.level;
             activeSpellTab = level;
             if (ctx.setActiveSpellTab) ctx.setActiveSpellTab(level);
-            document.querySelectorAll('.pc-spell-tab-btn').forEach((b) => {
+            root.querySelectorAll('.pc-spell-tab-btn').forEach((b) => {
                 b.classList.remove('btn-primary');
                 b.classList.add('btn-secondary');
             });
             e.currentTarget.classList.add('btn-primary');
             e.currentTarget.classList.remove('btn-secondary');
-            document.querySelectorAll('.pc-spell-page').forEach((p) => p.classList.add('vtt-hidden'));
-            document.getElementById('spell-page-' + level)?.classList.remove('vtt-hidden');
+            root.querySelectorAll('.pc-spell-page').forEach((p) => p.classList.add('vtt-hidden'));
+            root.querySelector('#spell-page-' + level)?.classList.remove('vtt-hidden');
         })
     );
 
     // Add Spell buttons
-    document.querySelectorAll('#ps-spells .btn-add-spell, .btn-add-spell').forEach((btn) => {
+    root.querySelectorAll('.btn-add-spell').forEach((btn) => {
         btn.addEventListener('click', (e) => {
             const level = e.currentTarget.dataset.level || 'cantrip';
             const currentChar = ctx.getCurrentChar ? ctx.getCurrentChar() : char;
@@ -442,19 +474,19 @@ export function wireSpellsEvents(char, ctx) {
     });
 
     // Edit Spell buttons
-    document.querySelectorAll('#ps-spells .pc-spell-edit, .pc-spell-edit').forEach((btn) => {
+    root.querySelectorAll('.pc-spell-edit').forEach((btn) => {
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
             const level = e.currentTarget.dataset.level;
             const idx = parseInt(e.currentTarget.dataset.idx);
-            const currentChar = ctx.getCurrentChar ? ctx.getCurrentChar() : char;
+            const currentChar = getActiveChar();
             const is2024 = getCharIs2024(currentChar);
 
             const item =
                 e.currentTarget.closest('.cs-spell-item, .pc-spell-item') || e.currentTarget.closest('[data-level]');
             const nameEl = item?.querySelector('.pc-spell-name');
             const spellName = nameEl ? nameEl.textContent.trim() : item?.dataset.spellName || '';
-            const sp = findPlayerSpell(char, level, idx, spellName);
+            const sp = findPlayerSpell(currentChar, level, idx, spellName);
 
             const openFn =
                 (ctx && ctx.openSpellModal) ||
@@ -479,26 +511,28 @@ export function wireSpellsEvents(char, ctx) {
     });
 
     // Slot current & max inputs
-    document.querySelectorAll('.pc-slot-current').forEach((inp) =>
+    root.querySelectorAll('.pc-slot-current').forEach((inp) =>
         inp.addEventListener('change', (e) => {
+            const activeChar = getActiveChar();
             const lvl = e.currentTarget.dataset.level;
-            char.spellSlots[lvl] = char.spellSlots[lvl] || { current: 0, max: 0 };
-            char.spellSlots[lvl].current = parseInt(e.currentTarget.value) || 0;
-            saveAndEmit(char);
+            activeChar.spellSlots[lvl] = activeChar.spellSlots[lvl] || { current: 0, max: 0 };
+            activeChar.spellSlots[lvl].current = parseInt(e.currentTarget.value) || 0;
+            saveAndEmit(activeChar);
         })
     );
 
-    document.querySelectorAll('.pc-slot-max').forEach((inp) =>
+    root.querySelectorAll('.pc-slot-max').forEach((inp) =>
         inp.addEventListener('change', (e) => {
+            const activeChar = getActiveChar();
             const lvl = e.currentTarget.dataset.level;
-            char.spellSlots[lvl] = char.spellSlots[lvl] || { current: 0, max: 0 };
-            char.spellSlots[lvl].max = parseInt(e.currentTarget.value) || 0;
-            saveAndEmit(char);
+            activeChar.spellSlots[lvl] = activeChar.spellSlots[lvl] || { current: 0, max: 0 };
+            activeChar.spellSlots[lvl].max = parseInt(e.currentTarget.value) || 0;
+            saveAndEmit(activeChar);
         })
     );
 
     // Slot +/- buttons
-    document.querySelectorAll('.pc-slot-btn-minus').forEach((btn) =>
+    root.querySelectorAll('.pc-slot-btn-minus').forEach((btn) =>
         btn.addEventListener('click', (e) => {
             const input = e.currentTarget.nextElementSibling;
             if (input && input.classList.contains('pc-slot-current')) {
@@ -511,7 +545,7 @@ export function wireSpellsEvents(char, ctx) {
         })
     );
 
-    document.querySelectorAll('.pc-slot-btn-plus').forEach((btn) =>
+    root.querySelectorAll('.pc-slot-btn-plus').forEach((btn) =>
         btn.addEventListener('click', (e) => {
             const input = e.currentTarget.previousElementSibling;
             if (input && input.classList.contains('pc-slot-current')) {
@@ -524,11 +558,16 @@ export function wireSpellsEvents(char, ctx) {
 
     // All Spells search and prepared filter
     const applyAllSpellsFilters = () => {
-        const val = document.getElementById('all-spells-search')?.value.toLowerCase().trim() || '';
-        const isPrepOnly = document.getElementById('all-spells-prep-only')?.checked || false;
+        const searchEl = root.querySelector('#all-spells-search');
+        const prepEl = root.querySelector('#all-spells-prep-only');
+        const rawSearch = searchEl ? searchEl.value : allSpellsSearch;
+        allSpellsSearch = rawSearch;
+        allSpellsPrepOnly = prepEl ? prepEl.checked : allSpellsPrepOnly;
+        const val = (rawSearch || '').toLowerCase().trim();
+        const isPrepOnly = allSpellsPrepOnly;
         const isSearching = val !== '';
 
-        document.querySelectorAll('#spell-page-all .pc-spell-drag-handle').forEach((handle) => {
+        root.querySelectorAll('#spell-page-all .pc-spell-drag-handle').forEach((handle) => {
             if (isSearching) {
                 handle.dataset.disabled = 'true';
                 handle.style.opacity = '0.2';
@@ -542,7 +581,7 @@ export function wireSpellsEvents(char, ctx) {
             }
         });
 
-        document.querySelectorAll('#spell-page-all .spell-row').forEach((row) => {
+        root.querySelectorAll('#spell-page-all .spell-row').forEach((row) => {
             const name = (row.dataset.spellName || '').toLowerCase();
             const isPrep =
                 row.dataset.prepared === 'true' || row.dataset.level === 'cantrip' || row.dataset.level === 'legacy';
@@ -551,7 +590,7 @@ export function wireSpellsEvents(char, ctx) {
             row.style.display = matchesSearch && matchesPrep ? 'flex' : 'none';
         });
 
-        document.querySelectorAll('.all-spells-group').forEach((group) => {
+        root.querySelectorAll('.all-spells-group').forEach((group) => {
             const visibleSpells = Array.from(group.querySelectorAll('.spell-row')).filter(
                 (row) => row.style.display !== 'none'
             );
@@ -559,12 +598,16 @@ export function wireSpellsEvents(char, ctx) {
         });
     };
 
-    document.getElementById('all-spells-search')?.addEventListener('input', applyAllSpellsFilters);
-    document.getElementById('all-spells-prep-only')?.addEventListener('change', applyAllSpellsFilters);
+    root.querySelector('#all-spells-search')?.addEventListener('input', applyAllSpellsFilters);
+    root.querySelector('#all-spells-prep-only')?.addEventListener('change', applyAllSpellsFilters);
+    if (allSpellsSearch || allSpellsPrepOnly) {
+        applyAllSpellsFilters();
+    }
 
     // Spell expand description toggle
-    document.querySelectorAll('.pc-spell-expand-btn').forEach((btn) =>
+    root.querySelectorAll('.pc-spell-expand-btn').forEach((btn) =>
         btn.addEventListener('click', async (e) => {
+            const activeChar = getActiveChar();
             const item =
                 e.currentTarget.closest('.cs-spell-item, .pc-spell-item') || e.currentTarget.closest('[data-level]');
             if (!item) return;
@@ -582,15 +625,15 @@ export function wireSpellsEvents(char, ctx) {
                     : postChatBtn
                       ? parseInt(postChatBtn.dataset.idx)
                       : null;
-            let sp = findPlayerSpell(char, level, idx, spellName);
-            const is2024 = getCharIs2024(char);
-            if (!sp) {
+            let sp = findPlayerSpell(activeChar, level, idx, spellName);
+            const is2024 = getCharIs2024(activeChar);
+            if (!sp || typeof sp === 'string') {
                 sp = { name: spellName, level: level, source: is2024 ? 'XPHB' : 'PHB' };
             } else if (!sp.source || sp.source === 'MM' || sp.source === 'XMM') {
                 sp.source = is2024 ? 'XPHB' : 'PHB';
             }
 
-            const spellOptions = { is2024, caster: char };
+            const spellOptions = { is2024, caster: activeChar };
 
             if (details) {
                 if (details.style.display === 'none') {
@@ -622,22 +665,25 @@ export function wireSpellsEvents(char, ctx) {
     );
 
     // Post spell to chat
-    document.querySelectorAll('.pc-spell-post-chat').forEach((btn) =>
+    root.querySelectorAll('.pc-spell-post-chat').forEach((btn) =>
         btn.addEventListener('click', async (e) => {
+            const activeChar = getActiveChar();
             const level = e.currentTarget.dataset.level;
             const idx = e.currentTarget.dataset.idx;
             const item =
                 e.currentTarget.closest('.cs-spell-item, .pc-spell-item') || e.currentTarget.closest('[data-level]');
             const nameEl = item?.querySelector('.pc-spell-name');
             const spellName = nameEl ? nameEl.textContent.trim() : item?.dataset.spellName || '';
-            let sp = findPlayerSpell(char, level, idx, spellName);
-            const is2024 = getCharIs2024(char);
+            let sp = findPlayerSpell(activeChar, level, idx, spellName);
+            const is2024 = getCharIs2024(activeChar);
             if (!sp && spellName) {
                 sp = { name: spellName, level: level, source: is2024 ? 'XPHB' : 'PHB' };
+            } else if (typeof sp === 'string') {
+                sp = normalizeSpellObject(sp, level);
             }
             if (!sp) return;
 
-            const spellOptions = { is2024, caster: char };
+            const spellOptions = { is2024, caster: activeChar };
             if (window.VTTSpellManager && window.VTTSpellManager.ensureSpellIsParsed) {
                 await window.VTTSpellManager.ensureSpellIsParsed(sp, spellOptions);
             }
@@ -648,7 +694,7 @@ export function wireSpellsEvents(char, ctx) {
                     : 'public';
 
             if (window.VTTSpellManager && window.VTTSpellManager.postSpellToChat) {
-                window.VTTSpellManager.postSpellToChat(sp, level, char.name, visibility);
+                window.VTTSpellManager.postSpellToChat(sp, level, activeChar.name, visibility);
             } else {
                 const meta = getSpellMetaStrings(sp, level);
                 let metaHtml = '';
@@ -674,12 +720,13 @@ export function wireSpellsEvents(char, ctx) {
                 let bodyText = sp.description || '';
                 bodyText = cleanSpellHtml(bodyText);
                 const isWhisper = Boolean(
-                    char?.whisperToGM || (typeof window !== 'undefined' && window.vttPlayerSheetAPI?.isWhisperToGM?.())
+                    activeChar?.whisperToGM ||
+                    (typeof window !== 'undefined' && window.vttPlayerSheetAPI?.isWhisperToGM?.())
                 );
                 vtt.socket.emit('chat:msg', {
                     whisperToGM: isWhisper,
                     abilityCard: {
-                        creatureName: char.name,
+                        creatureName: activeChar.name,
                         abilityName: sp.name,
                         text: metaHtml + bodyText,
                         ...meta
@@ -690,19 +737,21 @@ export function wireSpellsEvents(char, ctx) {
     );
 
     // Ping spell macro
-    document.querySelectorAll('.pc-spell-ping-macro').forEach((btn) =>
+    root.querySelectorAll('.pc-spell-ping-macro').forEach((btn) =>
         btn.addEventListener('click', async (e) => {
+            const activeChar = getActiveChar();
             const level = e.currentTarget.dataset.level;
             const idx = e.currentTarget.dataset.idx;
             const item =
                 e.currentTarget.closest('.cs-spell-item, .pc-spell-item') || e.currentTarget.closest('[data-level]');
             const nameEl = item?.querySelector('.pc-spell-name');
             const spellName = nameEl ? nameEl.textContent.trim() : item?.dataset.spellName || '';
-            const sp = findPlayerSpell(char, level, idx, spellName);
+            let sp = findPlayerSpell(activeChar, level, idx, spellName);
             if (!sp) return;
+            if (typeof sp === 'string') sp = normalizeSpellObject(sp, level);
 
-            const is2024 = getCharIs2024(char);
-            const spellOptions = { is2024, caster: char };
+            const is2024 = getCharIs2024(activeChar);
+            const spellOptions = { is2024, caster: activeChar };
             if (window.VTTSpellManager && window.VTTSpellManager.ensureSpellIsParsed) {
                 await window.VTTSpellManager.ensureSpellIsParsed(sp, spellOptions);
             }
@@ -727,82 +776,99 @@ export function wireSpellsEvents(char, ctx) {
                     (sp.damageList && sp.damageList.some((d) => d.upcastBonus && String(d.upcastBonus).trim() !== ''));
                 const upcastFn = window.VTTSpellManager?.promptUpcastLevel || promptUpcastLevel;
                 if (level !== 'cantrip' && level !== 'legacy' && hasUpcast && upcastFn) {
-                    upcastFn(parseInt(String(level).replace('level', '')) || 1, (lvl) => {
+                    upcastFn(parseInt(String(level).replace('level', '')) || 1, (lvl, meta) => {
                         if (lvl) {
-                            window.VTTSpellManager.rollSpell(sp, level, char, {
+                            window.VTTSpellManager.rollSpell(sp, level, activeChar, {
                                 type: 'roll',
                                 castLvl: lvl,
                                 visibility
                             });
+                            if (meta?.expend && expendSpellSlot(activeChar, lvl)) {
+                                saveAndEmit(activeChar);
+                                renderSheetData(activeChar);
+                            }
                         }
                     });
                 } else {
-                    window.VTTSpellManager.rollSpell(sp, level, char, { type: 'roll', visibility });
+                    window.VTTSpellManager.rollSpell(sp, level, activeChar, { type: 'roll', visibility });
                 }
             } else if (window.VTTSpellManager && window.VTTSpellManager.postSpellToChat) {
                 // Utility spell fallback: ping description card
-                window.VTTSpellManager.postSpellToChat(sp, level, char.name, visibility);
+                window.VTTSpellManager.postSpellToChat(sp, level, activeChar.name, visibility);
             }
         })
     );
 
     // Spell prep toggle
-    document.querySelectorAll('.pc-spell-prep-toggle').forEach((btn) =>
+    root.querySelectorAll('.pc-spell-prep-toggle').forEach((btn) =>
         btn.addEventListener('click', (e) => {
+            const activeChar = getActiveChar();
             const level = e.currentTarget.dataset.level;
             const idx = e.currentTarget.dataset.idx;
             const item =
                 e.currentTarget.closest('.cs-spell-item, .pc-spell-item') || e.currentTarget.closest('[data-level]');
             const nameEl = item?.querySelector('.pc-spell-name');
             const spellName = nameEl ? nameEl.textContent.trim() : item?.dataset.spellName || '';
-            const sp = findPlayerSpell(char, level, idx, spellName);
+            let sp = findPlayerSpell(activeChar, level, idx, spellName);
             if (!sp) return;
+            if (typeof sp === 'string') {
+                const list = activeChar?.spells?.[level];
+                const numIdx = parseInt(idx, 10);
+                const upgraded = normalizeSpellObject(sp, level);
+                if (Array.isArray(list) && !isNaN(numIdx) && list[numIdx] === sp) {
+                    list[numIdx] = upgraded;
+                }
+                sp = upgraded;
+            }
             sp.prepared = sp.prepared === false ? true : false;
-            saveAndEmit(char);
-            renderSheetData(char);
+            saveAndEmit(activeChar);
+            renderSheetData(activeChar);
         })
     );
 
     // Spell attack, save, damage buttons
-    document.querySelectorAll('.pc-spell-macro-attack').forEach((btn) =>
+    root.querySelectorAll('.pc-spell-macro-attack').forEach((btn) =>
         btn.addEventListener('click', (e) => {
+            const activeChar = getActiveChar();
             const level = e.currentTarget.dataset.level;
             const idx = e.currentTarget.dataset.idx;
             const item =
                 e.currentTarget.closest('.cs-spell-item, .pc-spell-item') || e.currentTarget.closest('[data-level]');
             const nameEl = item?.querySelector('.pc-spell-name');
             const spellName = nameEl ? nameEl.textContent.trim() : item?.dataset.spellName || '';
-            const sp = findPlayerSpell(char, level, idx, spellName);
+            const sp = findPlayerSpell(activeChar, level, idx, spellName);
             if (sp && window.VTTSpellManager && window.VTTSpellManager.rollSpell) {
-                window.VTTSpellManager.rollSpell(sp, level, char, { type: 'attack' });
+                window.VTTSpellManager.rollSpell(sp, level, activeChar, { type: 'attack' });
             }
         })
     );
 
-    document.querySelectorAll('.pc-spell-macro-save').forEach((btn) =>
+    root.querySelectorAll('.pc-spell-macro-save').forEach((btn) =>
         btn.addEventListener('click', (e) => {
+            const activeChar = getActiveChar();
             const level = e.currentTarget.dataset.level;
             const idx = e.currentTarget.dataset.idx;
             const item =
                 e.currentTarget.closest('.cs-spell-item, .pc-spell-item') || e.currentTarget.closest('[data-level]');
             const nameEl = item?.querySelector('.pc-spell-name');
             const spellName = nameEl ? nameEl.textContent.trim() : item?.dataset.spellName || '';
-            const sp = findPlayerSpell(char, level, idx, spellName);
+            const sp = findPlayerSpell(activeChar, level, idx, spellName);
             if (sp && window.VTTSpellManager && window.VTTSpellManager.rollSpell) {
-                window.VTTSpellManager.rollSpell(sp, level, char, { type: 'save' });
+                window.VTTSpellManager.rollSpell(sp, level, activeChar, { type: 'save' });
             }
         })
     );
 
-    document.querySelectorAll('.pc-spell-macro-damage').forEach((btn) =>
+    root.querySelectorAll('.pc-spell-macro-damage').forEach((btn) =>
         btn.addEventListener('click', (e) => {
+            const activeChar = getActiveChar();
             const level = e.currentTarget.dataset.level;
             const idx = e.currentTarget.dataset.idx;
             const item =
                 e.currentTarget.closest('.cs-spell-item, .pc-spell-item') || e.currentTarget.closest('[data-level]');
             const nameEl = item?.querySelector('.pc-spell-name');
             const spellName = nameEl ? nameEl.textContent.trim() : item?.dataset.spellName || '';
-            const sp = findPlayerSpell(char, level, idx, spellName);
+            const sp = findPlayerSpell(activeChar, level, idx, spellName);
             if (!sp) return;
 
             const hasUpcast =
@@ -810,13 +876,17 @@ export function wireSpellsEvents(char, ctx) {
                 (sp.damageList && sp.damageList.some((d) => d.upcastBonus && String(d.upcastBonus).trim() !== ''));
             const upcastFn = window.VTTSpellManager?.promptUpcastLevel || promptUpcastLevel;
             if (level !== 'cantrip' && level !== 'legacy' && hasUpcast && upcastFn) {
-                upcastFn(parseInt(String(level).replace('level', '')) || 1, (lvl) => {
+                upcastFn(parseInt(String(level).replace('level', '')) || 1, (lvl, meta) => {
                     if (lvl && window.VTTSpellManager && window.VTTSpellManager.rollSpell) {
-                        window.VTTSpellManager.rollSpell(sp, level, char, { type: 'damage', castLvl: lvl });
+                        window.VTTSpellManager.rollSpell(sp, level, activeChar, { type: 'damage', castLvl: lvl });
+                        if (meta?.expend && expendSpellSlot(activeChar, lvl)) {
+                            saveAndEmit(activeChar);
+                            renderSheetData(activeChar);
+                        }
                     }
                 });
             } else if (window.VTTSpellManager && window.VTTSpellManager.rollSpell) {
-                window.VTTSpellManager.rollSpell(sp, level, char, { type: 'damage' });
+                window.VTTSpellManager.rollSpell(sp, level, activeChar, { type: 'damage' });
             }
         })
     );
@@ -827,7 +897,7 @@ export function wireSpellsEvents(char, ctx) {
     let spellDraggedLevel = null;
 
     const clearSpellDropIndicators = () => {
-        document.querySelectorAll('#ps-spells .spell-row').forEach((row) => {
+        root.querySelectorAll('.spell-row').forEach((row) => {
             row.style.borderTop = '';
             row.style.borderBottom = '';
             row.style.boxShadow = '';
@@ -835,19 +905,23 @@ export function wireSpellsEvents(char, ctx) {
         });
     };
 
-    document.querySelectorAll('.pc-spell-drag-handle').forEach((handle) => {
+    root.querySelectorAll('.pc-spell-drag-handle').forEach((handle) => {
         handle.addEventListener('mousedown', () => {
             spellDragHandlePressed = true;
         });
     });
 
-    window.addEventListener('mouseup', () => {
+    if (_spellDragMouseUpHandler) {
+        window.removeEventListener('mouseup', _spellDragMouseUpHandler);
+    }
+    _spellDragMouseUpHandler = () => {
         spellDragHandlePressed = false;
-    });
+    };
+    window.addEventListener('mouseup', _spellDragMouseUpHandler);
 
-    document.querySelectorAll('#ps-spells .spell-row').forEach((row) => {
+    root.querySelectorAll('.spell-row').forEach((row) => {
         row.addEventListener('dragstart', (e) => {
-            const searchInput = document.getElementById('all-spells-search');
+            const searchInput = root.querySelector('#all-spells-search');
             if (searchInput && searchInput.value.trim() !== '') {
                 e.preventDefault();
                 return;
@@ -867,7 +941,7 @@ export function wireSpellsEvents(char, ctx) {
 
         row.addEventListener('dragover', (e) => {
             if (spellDraggedIdx === null || spellDraggedIdx === undefined || !spellDraggedLevel) return;
-            const searchInput = document.getElementById('all-spells-search');
+            const searchInput = root.querySelector('#all-spells-search');
             if (searchInput && searchInput.value.trim() !== '') return;
 
             const targetLevel = row.dataset.level;
@@ -881,8 +955,8 @@ export function wireSpellsEvents(char, ctx) {
             const midY = rect.top + rect.height / 2;
             clearSpellDropIndicators();
 
-            const draggedRow = document.querySelector(
-                `#ps-spells .spell-row[data-level="${spellDraggedLevel}"][data-idx="${spellDraggedIdx}"]`
+            const draggedRow = root.querySelector(
+                `.spell-row[data-level="${spellDraggedLevel}"][data-idx="${spellDraggedIdx}"]`
             );
             if (draggedRow) draggedRow.style.opacity = '0.4';
 
@@ -900,6 +974,7 @@ export function wireSpellsEvents(char, ctx) {
             e.stopPropagation();
             clearSpellDropIndicators();
 
+            const activeChar = getActiveChar();
             const fromIdx = spellDraggedIdx;
             const fromLevel = spellDraggedLevel;
             const targetIdx = parseInt(row.dataset.idx);
@@ -920,11 +995,11 @@ export function wireSpellsEvents(char, ctx) {
                 insertAt--;
             }
 
-            if (char.spells[fromLevel] && char.spells[fromLevel][fromIdx]) {
-                const [movedSpell] = char.spells[fromLevel].splice(fromIdx, 1);
-                char.spells[fromLevel].splice(insertAt, 0, movedSpell);
-                saveAndEmit(char);
-                renderSheetData(char);
+            if (activeChar.spells[fromLevel] && activeChar.spells[fromLevel][fromIdx]) {
+                const [movedSpell] = activeChar.spells[fromLevel].splice(fromIdx, 1);
+                activeChar.spells[fromLevel].splice(insertAt, 0, movedSpell);
+                saveAndEmit(activeChar);
+                renderSheetData(activeChar);
             }
         });
 

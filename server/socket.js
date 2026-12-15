@@ -18,6 +18,7 @@ import {
 import { verifyPasswordAsync, updateMapProperty, RESERVED_OBJECT_KEYS } from '../utils.js';
 import { checkAndRecordGmAuthFailure, clearGmAuthFailures, isGmAuthRateLimited } from './routes/admin.js';
 import { registerCampaignBroadcaster } from './routes/campaigns.js';
+import { projectChatMessageForUser, normalizeLanguage } from '../vtt/js/shared/chat-languages.js';
 
 let activeIo = null;
 
@@ -614,7 +615,8 @@ export function initSocketServer(io) {
 
                 // Welcome user and send current state (sanitized to avoid 1MB websocket limit)
                 const rawChat = (chatLogs[activeCampId] || []).slice(-50);
-                const sanitizedChat =
+                const campCharacters = campaigns[activeCampId]?.characters || [];
+                const filteredChat =
                     finalRole === 'GM'
                         ? rawChat
                         : rawChat.filter((m) => {
@@ -627,6 +629,13 @@ export function initSocketServer(io) {
                               }
                               return true;
                           });
+                const sanitizedChat = filteredChat.map((m) =>
+                    projectChatMessageForUser(m, {
+                        role: finalRole,
+                        username,
+                        characters: campCharacters
+                    })
+                );
 
                 let gmSessionToken = null;
                 if (finalRole === 'GM') {
@@ -1126,7 +1135,7 @@ export function initSocketServer(io) {
                     if (existingToken._animReq) delete existingToken._animReq;
                     isVisibleToPlayers =
                         existingToken.layer !== 'gm' && existingToken.isVisible !== false && !existingToken.hidden;
-                    tokenSnapshot = JSON.parse(JSON.stringify(existingToken));
+                    tokenSnapshot = structuredClone(existingToken);
                     saveCampaigns();
                 }
             }
@@ -1437,26 +1446,31 @@ export function initSocketServer(io) {
 
             // Find wall by wallId or wallIdx
             let targetWall = null;
+            let resolvedIdx = -1;
             if (data.wallId) {
-                targetWall = map.walls.find((w) => w && w.id === data.wallId);
+                resolvedIdx = map.walls.findIndex((w) => w && w.id === data.wallId);
+                if (resolvedIdx !== -1) targetWall = map.walls[resolvedIdx];
             }
             if (!targetWall && typeof data.wallIdx === 'number' && map.walls[data.wallIdx]) {
-                targetWall = map.walls[data.wallIdx];
+                resolvedIdx = data.wallIdx;
+                targetWall = map.walls[resolvedIdx];
             }
             if (!targetWall) return;
 
             // Validate that the wall is a door or window
             if (targetWall.type !== 'door' && targetWall.type !== 'window') return;
 
-            // Locked doors can only be toggled by the GM
-            if (targetWall.isLocked && socket.role !== 'GM') return;
+            // Locked and secret doors can only be toggled by the GM
+            if ((targetWall.isLocked || targetWall.isSecret) && socket.role !== 'GM') return;
 
             targetWall.isOpen = !targetWall.isOpen;
             saveCampaigns();
 
-            io.to(campaignId).emit('walls:updated', {
+            io.to(campaignId).emit('door:toggled', {
                 mapId: targetMapId,
-                walls: map.walls
+                wallId: targetWall.id,
+                wallIdx: resolvedIdx,
+                isOpen: targetWall.isOpen
             });
         });
 
@@ -2103,6 +2117,54 @@ export function initSocketServer(io) {
             });
         });
 
+        // Delta sync for persistent object-keyed map layers (shapes, drawings)
+        socket.on('map:layer_delta', (data) => {
+            const { campaignId, role, username } = socket;
+            if (!campaignId || !campaigns[campaignId] || !data) return;
+            const camp = campaigns[campaignId];
+            if (role !== 'GM' && camp.isPaused) return;
+            const layer = data.layer;
+            if (layer !== 'shapes' && layer !== 'drawings') return;
+            const id = typeof data.id === 'string' ? data.id : '';
+            if (!id || RESERVED_OBJECT_KEYS.has(id)) return;
+            const op = data.op === 'delete' ? 'delete' : 'upsert';
+            const targetMapId = data.mapId || camp.activeMapId;
+            const currentMap = camp.maps?.[targetMapId];
+            if (!currentMap) return;
+            if (!currentMap[layer] || typeof currentMap[layer] !== 'object') {
+                currentMap[layer] = {};
+            }
+            const layerMap = currentMap[layer];
+            const existing = layerMap[id];
+            if (role !== 'GM') {
+                if (
+                    existing &&
+                    (!existing.ownerUsername || existing.ownerUsername.toLowerCase() !== (username || '').toLowerCase())
+                ) {
+                    return;
+                }
+            }
+            let outItem = null;
+            if (op === 'delete') {
+                delete layerMap[id];
+            } else {
+                const sanitized = sanitizeImportedObject(data.item || {});
+                if (role !== 'GM') sanitized.ownerUsername = username;
+                if (!sanitized.id) sanitized.id = id;
+                layerMap[id] = sanitized;
+                outItem = sanitized;
+            }
+            saveCampaigns();
+            io.to(campaignId).emit('map:layer_delta', {
+                mapId: targetMapId,
+                layer,
+                op,
+                id,
+                item: outItem,
+                origin: socket.id
+            });
+        });
+
         // Sync persistent drawings/paint objects
         socket.on('drawings:update', (data) => {
             const { campaignId, role, username } = socket;
@@ -2742,10 +2804,28 @@ export function initSocketServer(io) {
                 };
             }
 
+            const normLang =
+                safeMsg.language && typeof safeMsg.language === 'object' && safeMsg.language.id
+                    ? normalizeLanguage(stripTags(safeMsg.language.id))
+                    : typeof safeMsg.language === 'string' && safeMsg.language.trim()
+                      ? normalizeLanguage(stripTags(safeMsg.language))
+                      : null;
+
+            let cleanSpeaker = null;
+            if (safeMsg.speaker && typeof safeMsg.speaker === 'object' && safeMsg.speaker.name) {
+                cleanSpeaker = {
+                    name: stripTags(safeMsg.speaker.name).slice(0, 80),
+                    actorId: safeMsg.speaker.actorId ? stripTags(safeMsg.speaker.actorId).slice(0, 120) : null,
+                    actorType: safeMsg.speaker.actorType === 'creature' ? 'creature' : 'character'
+                };
+            }
+
             const chatMsg = {
                 id: `chat_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
                 username: socket.username,
                 role: socket.role,
+                speaker: cleanSpeaker,
+                language: normLang && normLang.id !== 'common' ? { id: normLang.id, name: normLang.name } : null,
                 text: safeMsg.text !== undefined ? stripTags(safeMsg.text) : safeMsg.text,
                 roll: cleanRoll || null,
                 abilityCard: safeMsg.abilityCard ? stripTagsDeep(safeMsg.abilityCard) : null,
@@ -2765,20 +2845,28 @@ export function initSocketServer(io) {
             chatLogs[campaignId].push(chatMsg);
             // Keep chat history capped
             if (chatLogs[campaignId].length > 500) chatLogs[campaignId].shift();
+            const campCharacters = campaigns[campaignId]?.characters || [];
+            const projectFor = (targetSocket) =>
+                projectChatMessageForUser(chatMsg, {
+                    role: targetSocket.role,
+                    username: targetSocket.username,
+                    characters: campCharacters
+                });
+
             if (chatMsg.whisperToGM) {
-                socket.emit('chat:msg', chatMsg);
+                socket.emit('chat:msg', projectFor(socket));
                 const room = io.sockets.adapter.rooms.get(campaignId);
                 if (room) {
                     for (const sId of room) {
                         const clientSocket = io.sockets.sockets.get(sId);
                         if (clientSocket && clientSocket.role === 'GM' && clientSocket.id !== socket.id) {
-                            clientSocket.emit('chat:msg', chatMsg);
+                            clientSocket.emit('chat:msg', projectFor(clientSocket));
                         }
                     }
                 }
             } else if (chatMsg.whisperTo) {
                 // Targeted player whisper: delivered to sender, recipient, and table GM
-                socket.emit('chat:msg', chatMsg);
+                socket.emit('chat:msg', projectFor(socket));
                 const targetLower = String(chatMsg.whisperTo).toLowerCase().trim();
                 const room = io.sockets.adapter.rooms.get(campaignId);
                 if (room) {
@@ -2788,7 +2876,17 @@ export function initSocketServer(io) {
                         const uMatch = (clientSocket.username || '').toLowerCase().trim() === targetLower;
                         const isGm = clientSocket.role === 'GM';
                         if (uMatch || isGm) {
-                            clientSocket.emit('chat:msg', chatMsg);
+                            clientSocket.emit('chat:msg', projectFor(clientSocket));
+                        }
+                    }
+                }
+            } else if (chatMsg.language) {
+                const room = io.sockets.adapter.rooms.get(campaignId);
+                if (room) {
+                    for (const sId of room) {
+                        const clientSocket = io.sockets.sockets.get(sId);
+                        if (clientSocket) {
+                            clientSocket.emit('chat:msg', projectFor(clientSocket));
                         }
                     }
                 }

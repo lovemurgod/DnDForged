@@ -1040,8 +1040,6 @@
 
         const mats = MaterialManager.getMaterialsForType(type, skin, d4Shift);
         const mesh = new THREE.Mesh(geom, mats);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
         mesh.diceType = type;
         return mesh;
     }
@@ -1186,8 +1184,7 @@
         });
         renderer.setSize(window.innerWidth, window.innerHeight);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-        renderer.shadowMap.enabled = true;
-        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.shadowMap.enabled = false;
 
         canvasEl = renderer.domElement;
         canvasEl.style.width = '100%';
@@ -1200,7 +1197,6 @@
 
         const spotLight = new THREE.SpotLight(0xfffdf0, 1.4);
         spotLight.position.set(16, 28, 30);
-        spotLight.castShadow = true;
         scene.add(spotLight);
 
         const fillLight = new THREE.DirectionalLight(0x90caf9, 0.45);
@@ -1278,15 +1274,21 @@
         }
     }
 
+    let sharedParticleGeom = null;
+
     function spawnParticleBurst(x, y, z, color = '#ffd700', count = 28) {
+        if (!sharedParticleGeom) {
+            sharedParticleGeom = new THREE.SphereGeometry(1, 6, 6);
+        }
         for (let i = 0; i < count; i++) {
-            const geom = new THREE.SphereGeometry(0.12 + Math.random() * 0.08, 6, 6);
+            const radius = 0.12 + Math.random() * 0.08;
             const mat = new THREE.MeshBasicMaterial({
                 color: new THREE.Color(color),
                 transparent: true,
                 opacity: 0.95
             });
-            const pMesh = new THREE.Mesh(geom, mat);
+            const pMesh = new THREE.Mesh(sharedParticleGeom, mat);
+            pMesh.scale.setScalar(radius);
             pMesh.position.set(x, y, z);
 
             const angle = Math.random() * Math.PI * 2;
@@ -1840,7 +1842,7 @@
 
             if (p.alpha <= 0) {
                 scene.remove(p.mesh);
-                if (p.mesh.geometry) p.mesh.geometry.dispose();
+                if (p.mesh.geometry && p.mesh.geometry !== sharedParticleGeom) p.mesh.geometry.dispose();
                 if (p.mesh.material) p.mesh.material.dispose();
             }
         });
@@ -1906,10 +1908,14 @@
 
         activeParticles.forEach((p) => {
             scene.remove(p.mesh);
-            if (p.mesh.geometry) p.mesh.geometry.dispose();
+            if (p.mesh.geometry && p.mesh.geometry !== sharedParticleGeom) p.mesh.geometry.dispose();
             if (p.mesh.material) p.mesh.material.dispose();
         });
         activeParticles = [];
+        if (sharedParticleGeom) {
+            sharedParticleGeom.dispose();
+            sharedParticleGeom = null;
+        }
 
         activeBadges.forEach((b) => {
             if (b.el) b.el.remove();

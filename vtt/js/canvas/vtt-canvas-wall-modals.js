@@ -287,6 +287,8 @@ export function showWindowSettingsModal(wallIdx, clientX, clientY, ctx) {
 
     popup.querySelector('#modal-convert-to-wall').onclick = () => {
         wall.type = 'wall';
+        delete wall.isSeeThrough;
+        delete wall.isDrawn;
         onWallsUpdated();
         popup._cleanupOutsideClick?.();
         popup.remove();
@@ -294,6 +296,8 @@ export function showWindowSettingsModal(wallIdx, clientX, clientY, ctx) {
 
     popup.querySelector('#modal-convert-to-door').onclick = () => {
         wall.type = 'door';
+        delete wall.isSeeThrough;
+        delete wall.isDrawn;
         onWallsUpdated();
         popup._cleanupOutsideClick?.();
         popup.remove();

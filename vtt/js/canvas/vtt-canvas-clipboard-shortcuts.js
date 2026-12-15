@@ -583,6 +583,7 @@ export function setupKeyboardShortcuts(ctx = {}) {
                     ctx.measureAnchorPoints.push(pt);
                     if (ctx.localIsMeasuring) {
                         ctx.localMeasureEnd = pt;
+                        ctx.localMeasureFree = Boolean(e.altKey);
                         if (typeof ctx.emitMeasureUpdateThrottled === 'function') {
                             const color = document.getElementById('measure-color')?.value || '#00ffff';
                             const anchor = document.getElementById('measure-square-anchor')?.value || 'center';
@@ -598,12 +599,16 @@ export function setupKeyboardShortcuts(ctx = {}) {
                                     color,
                                     squareAnchor: anchor,
                                     beamWidth: beamW,
-                                    points: [...ctx.measureAnchorPoints, ctx.localMeasureEnd]
+                                    points: [...ctx.measureAnchorPoints, ctx.localMeasureEnd],
+                                    freeMeasure: ctx.localMeasureFree
                                 });
                             }
                         }
                     }
-                    if (ctx.localIsShaping) ctx.localShapeEnd = pt;
+                    if (ctx.localIsShaping) {
+                        ctx.localShapeEnd = pt;
+                        ctx.localShapeFree = Boolean(e.altKey);
+                    }
                     ctx.renderAll();
                     return;
                 }
@@ -631,7 +636,8 @@ export function setupKeyboardShortcuts(ctx = {}) {
                                 color,
                                 squareAnchor: anchor,
                                 beamWidth: beamW,
-                                points: [...ctx.measureAnchorPoints, ctx.localMeasureEnd]
+                                points: [...ctx.measureAnchorPoints, ctx.localMeasureEnd],
+                                freeMeasure: ctx.localMeasureFree
                             });
                         }
                     }
@@ -686,12 +692,14 @@ export function setupKeyboardShortcuts(ctx = {}) {
                     }
                     if (ctx.localIsMeasuring) {
                         ctx.localIsMeasuring = false;
+                        ctx.localMeasureFree = false;
                         vtt.socket.emit('measure:clear', { mapId: ctx.currentMapId, username: vtt.username });
                         ctx.localMeasureStart = null;
                         ctx.localMeasureEnd = null;
                     }
                     if (ctx.localIsShaping) {
                         ctx.localIsShaping = false;
+                        ctx.localShapeFree = false;
                         ctx.localShapeStart = null;
                         ctx.localShapeEnd = null;
                     }
@@ -1166,11 +1174,11 @@ export function setupKeyboardShortcuts(ctx = {}) {
                         ctx.emitDrawingsUpdate();
                     }
                     if (changedWalls) {
+                        if (typeof ctx.syncWallSpatialIndex === 'function') {
+                            ctx.syncWallSpatialIndex();
+                        }
                         if (vtt?.socket?.emit) {
                             vtt.socket.emit('walls:update', { mapId: ctx.currentMapId, walls: ctx.walls });
-                        }
-                        if (typeof ctx.rebuildWallSpatialIndex === 'function') {
-                            ctx.rebuildWallSpatialIndex();
                         }
                     }
                     if (changedLights && vtt?.socket?.emit) {

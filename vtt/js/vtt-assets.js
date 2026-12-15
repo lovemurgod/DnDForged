@@ -416,7 +416,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 thumbInner = `<img class="asset-thumb" src="https://img.youtube.com/vi/${ytMatch[1]}/mqdefault.jpg" alt="${safeName}" loading="lazy">`;
             } else {
                 if (isGif) badgeHtml = `<span class="asset-media-badge"><i class="fa-solid fa-bolt"></i> GIF</span>`;
-                thumbInner = `<img class="asset-thumb" src="${escapeHtml(getSafeVttUrl(item.url))}" data-raw-src="${escapeHtml(item.url)}" alt="${safeName}" loading="lazy">`;
+                const displaySrc = item.thumbUrl || item.url;
+                thumbInner = `<img class="asset-thumb" src="${escapeHtml(getSafeVttUrl(displaySrc))}" data-raw-src="${escapeHtml(item.url)}" alt="${safeName}" loading="lazy">`;
             }
 
             el.innerHTML = `
@@ -632,6 +633,64 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    async function generateWebpThumbnail(file, maxSize = 256) {
+        try {
+            if (!file || !file.type || !file.type.startsWith('image/')) return null;
+            if (file.type === 'image/gif' || file.type === 'image/svg+xml') return null;
+            if (typeof createImageBitmap !== 'function' && typeof Image !== 'function') return null;
+
+            let bitmap = null;
+            let fallbackImg = null;
+            let objUrl = null;
+            let srcW = 0;
+            let srcH = 0;
+
+            if (typeof createImageBitmap === 'function') {
+                bitmap = await createImageBitmap(file);
+                srcW = bitmap.width;
+                srcH = bitmap.height;
+            } else {
+                objUrl = URL.createObjectURL(file);
+                fallbackImg = await new Promise((resolve, reject) => {
+                    const img = new Image();
+                    img.onload = () => resolve(img);
+                    img.onerror = reject;
+                    img.src = objUrl;
+                });
+                srcW = fallbackImg.naturalWidth;
+                srcH = fallbackImg.naturalHeight;
+            }
+
+            if (srcW <= maxSize && srcH <= maxSize && file.size < 40 * 1024) {
+                bitmap?.close?.();
+                if (objUrl) URL.revokeObjectURL(objUrl);
+                return null;
+            }
+
+            const scale = Math.min(1, maxSize / Math.max(1, srcW, srcH));
+            const w = Math.max(1, Math.round(srcW * scale));
+            const h = Math.max(1, Math.round(srcH * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+                bitmap?.close?.();
+                if (objUrl) URL.revokeObjectURL(objUrl);
+                return null;
+            }
+            ctx.drawImage(bitmap || fallbackImg, 0, 0, w, h);
+            bitmap?.close?.();
+            if (objUrl) URL.revokeObjectURL(objUrl);
+
+            return await new Promise((resolve) => {
+                canvas.toBlob((blob) => resolve(blob || null), 'image/webp', 0.78);
+            });
+        } catch (_) {
+            return null;
+        }
+    }
+
     // Unified Upload Queue & Progress
     async function uploadFilesBatch(filesList) {
         if (!filesList || filesList.length === 0 || isUploading) return;
@@ -663,6 +722,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (targetFolder) formData.append('folderPath', targetFolder);
                 if (relativePath) formData.append('relativePath', relativePath);
                 formData.append('file', file);
+                const thumbBlob = await generateWebpThumbnail(file, 256);
+                if (thumbBlob) {
+                    formData.append('thumb', thumbBlob, `${file.name}.thumb.webp`);
+                }
 
                 try {
                     const queryParams = new URLSearchParams();
@@ -1026,7 +1089,17 @@ document.addEventListener('DOMContentLoaded', () => {
         modalPreview.classList.remove('vtt-hidden');
     }
 
-    if (btnPreviewClose) btnPreviewClose.addEventListener('click', () => modalPreview.classList.add('vtt-hidden'));
+    if (btnPreviewClose) {
+        btnPreviewClose.addEventListener('click', () => {
+            modalPreview.classList.add('vtt-hidden');
+            const activeVid = previewContainer?.querySelector('video');
+            if (activeVid) {
+                activeVid.pause();
+                activeVid.removeAttribute('src');
+            }
+            if (previewContainer) previewContainer.innerHTML = '';
+        });
+    }
     if (btnPreviewCopy) {
         btnPreviewCopy.addEventListener('click', () => {
             if (activePreviewAsset && activePreviewAsset.url) {
@@ -1355,52 +1428,80 @@ document.addEventListener('DOMContentLoaded', () => {
         const confirmBtn = modal.querySelector('.btn-confirm-asset-picker');
 
         const localSelected = new Set();
+        const PICKER_CHUNK_SIZE = 48;
+        let pickerFiltered = [];
+        let pickerRendered = 0;
+
+        const appendPickerChunk = () => {
+            const end = Math.min(pickerRendered + PICKER_CHUNK_SIZE, pickerFiltered.length);
+            if (pickerRendered >= end) return;
+            const frag = document.createDocumentFragment();
+            for (let idx = pickerRendered; idx < end; idx++) {
+                const item = pickerFiltered[idx];
+                const isSel = localSelected.has(item);
+                const thumb = document.createElement('div');
+                thumb.className = 'picker-asset-thumb';
+                thumb.dataset.idx = String(idx);
+                thumb.style.cssText = `border: 2px solid ${isSel ? 'var(--color-gold-base)' : 'rgba(255,255,255,0.1)'}; border-radius: 6px; overflow: hidden; background: #0c0a14; cursor: pointer; display: flex; flex-direction: column; align-items: center; padding: 4px; box-shadow: ${isSel ? '0 0 8px rgba(212,175,55,0.4)' : 'none'};`;
+                thumb.innerHTML = `
+                    <img src="${escapeHtml(getSafeVttUrl(item.url))}" data-raw-src="${escapeHtml(item.url)}" alt="${escapeHtml(item.name)}" loading="lazy" decoding="async" style="width:100%; height:75px; object-fit:cover; border-radius:4px;" data-fallback-src="favicon.svg">
+                    <div style="font-size:0.65rem; color:#fff; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; width:100%; margin-top:2px;">
+                        ${escapeHtml(item.name)}
+                    </div>
+                `;
+                thumb.addEventListener('click', () => {
+                    if (!multiSelect) {
+                        localSelected.clear();
+                        localSelected.add(item);
+                        grid.querySelectorAll('.picker-asset-thumb').forEach((el) => {
+                            const active = el === thumb;
+                            el.style.borderColor = active ? 'var(--color-gold-base)' : 'rgba(255,255,255,0.1)';
+                            el.style.boxShadow = active ? '0 0 8px rgba(212,175,55,0.4)' : 'none';
+                        });
+                    } else {
+                        if (localSelected.has(item)) localSelected.delete(item);
+                        else localSelected.add(item);
+                        const active = localSelected.has(item);
+                        thumb.style.borderColor = active ? 'var(--color-gold-base)' : 'rgba(255,255,255,0.1)';
+                        thumb.style.boxShadow = active ? '0 0 8px rgba(212,175,55,0.4)' : 'none';
+                    }
+                    if (countSpan) countSpan.textContent = `${localSelected.size} selected`;
+                });
+                frag.appendChild(thumb);
+            }
+            grid.appendChild(frag);
+            pickerRendered = end;
+        };
 
         const renderGrid = () => {
             const query = (searchInput?.value || '').toLowerCase().trim();
-            const filtered = allImages.filter((img) => !query || (img.name || '').toLowerCase().includes(query));
+            pickerFiltered = allImages.filter((img) => !query || (img.name || '').toLowerCase().includes(query));
+            pickerRendered = 0;
 
-            if (filtered.length === 0) {
+            if (pickerFiltered.length === 0) {
                 grid.innerHTML =
                     '<div style="grid-column: 1/-1; text-align:center; padding:32px; color:var(--color-text-muted);">No images found in asset gallery.</div>';
                 return;
             }
 
-            grid.innerHTML = filtered
-                .map((item, idx) => {
-                    const isSel = localSelected.has(item);
-                    return `
-                    <div class="picker-asset-thumb" data-idx="${idx}" style="border: 2px solid ${isSel ? 'var(--color-gold-base)' : 'rgba(255,255,255,0.1)'}; border-radius: 6px; overflow: hidden; background: #0c0a14; cursor: pointer; display: flex; flex-direction: column; align-items: center; padding: 4px; box-shadow: ${isSel ? '0 0 8px rgba(212,175,55,0.4)' : 'none'};">
-                        <img src="${escapeHtml(getSafeVttUrl(item.url))}" data-raw-src="${escapeHtml(item.url)}" alt="${escapeHtml(item.name)}" style="width:100%; height:75px; object-fit:cover; border-radius:4px;" data-fallback-src="favicon.svg">
-                        <div style="font-size:0.65rem; color:#fff; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; width:100%; margin-top:2px;">
-                            ${escapeHtml(item.name)}
-                        </div>
-                    </div>
-                `;
-                })
-                .join('');
+            grid.innerHTML = '';
+            appendPickerChunk();
+        };
 
-            grid.querySelectorAll('.picker-asset-thumb').forEach((thumb) => {
-                thumb.addEventListener('click', () => {
-                    const idx = parseInt(thumb.dataset.idx, 10);
-                    const item = filtered[idx];
-                    if (!multiSelect) {
-                        localSelected.clear();
-                        localSelected.add(item);
-                        renderGrid();
-                    } else {
-                        if (localSelected.has(item)) localSelected.delete(item);
-                        else localSelected.add(item);
-                        renderGrid();
-                    }
-                    if (countSpan) countSpan.textContent = `${localSelected.size} selected`;
-                });
-            });
+        grid.onscroll = () => {
+            if (pickerRendered >= pickerFiltered.length) return;
+            if (grid.scrollTop + grid.clientHeight >= grid.scrollHeight - 200) {
+                appendPickerChunk();
+            }
         };
 
         if (searchInput) {
             searchInput.value = '';
-            searchInput.oninput = () => renderGrid();
+            let pickerSearchTimer = null;
+            searchInput.oninput = () => {
+                if (pickerSearchTimer) clearTimeout(pickerSearchTimer);
+                pickerSearchTimer = setTimeout(() => renderGrid(), 150);
+            };
         }
 
         confirmBtn.onclick = () => {
@@ -1457,6 +1558,33 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Initial fetch
-    fetchAssetTree();
+    // Lazy/idle initial fetch (avoids blocking initial page load)
+    const assetsTabBtn = document.querySelector('[data-tab="assets"], #tab-btn-assets');
+    if (assetsTabBtn) {
+        assetsTabBtn.addEventListener(
+            'click',
+            () => {
+                if (!assetTree || (Array.isArray(assetTree) && assetTree.length === 0)) {
+                    fetchAssetTree();
+                }
+            },
+            { once: true }
+        );
+    }
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(
+            () => {
+                if (!assetTree || (Array.isArray(assetTree) && assetTree.length === 0)) {
+                    fetchAssetTree();
+                }
+            },
+            { timeout: 2500 }
+        );
+    } else {
+        setTimeout(() => {
+            if (!assetTree || (Array.isArray(assetTree) && assetTree.length === 0)) {
+                fetchAssetTree();
+            }
+        }, 1200);
+    }
 });

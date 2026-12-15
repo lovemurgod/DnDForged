@@ -309,10 +309,33 @@
         // 1. Chat & Whisper
         if (event === 'chat:msg') {
             const safeMsg = data && typeof data === 'object' ? sanitizeObject(data) : {};
+            const langApi = global.VTT_ChatLanguages;
+            const normLang =
+                safeMsg.language && typeof safeMsg.language === 'object' && safeMsg.language.id
+                    ? langApi?.normalizeLanguage
+                        ? langApi.normalizeLanguage(stripTags(safeMsg.language.id))
+                        : { id: stripTags(safeMsg.language.id).toLowerCase(), name: stripTags(safeMsg.language.name || safeMsg.language.id) }
+                    : typeof safeMsg.language === 'string' && safeMsg.language.trim()
+                      ? langApi?.normalizeLanguage
+                          ? langApi.normalizeLanguage(stripTags(safeMsg.language))
+                          : { id: stripTags(safeMsg.language).toLowerCase(), name: stripTags(safeMsg.language) }
+                      : null;
+
+            let cleanSpeaker = null;
+            if (safeMsg.speaker && typeof safeMsg.speaker === 'object' && safeMsg.speaker.name) {
+                cleanSpeaker = {
+                    name: stripTags(safeMsg.speaker.name).slice(0, 80),
+                    actorId: safeMsg.speaker.actorId ? stripTags(safeMsg.speaker.actorId).slice(0, 120) : null,
+                    actorType: safeMsg.speaker.actorType === 'creature' ? 'creature' : 'character'
+                };
+            }
+
             const chatMsg = {
                 id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
                 username: senderName,
                 role: senderRole,
+                speaker: cleanSpeaker,
+                language: normLang && normLang.id !== 'common' ? { id: normLang.id, name: normLang.name } : null,
                 text: safeMsg.text !== undefined ? stripTags(safeMsg.text) : safeMsg.text,
                 html: null,
                 roll: safeMsg.roll ? stripTagsDeep(safeMsg.roll) : null,
@@ -333,20 +356,55 @@
                 global.VTT.chatHistory.push(chatMsg);
                 if (global.VTT.chatHistory.length > 500) global.VTT.chatHistory.shift();
             }
+            const campChars = camp?.characters || [];
+            const projectFor = (role, username) =>
+                langApi?.projectChatMessageForUser
+                    ? langApi.projectChatMessageForUser(chatMsg, { role, username, characters: campChars })
+                    : chatMsg;
+
             if (chatMsg.whisperToGM) {
-                adapter._dispatch('chat:msg', chatMsg);
-                if (senderPeer) sendPacket(adapter, senderPeer, 'chat:msg', [chatMsg], senderName, senderRole);
+                adapter._dispatch('chat:msg', projectFor('GM', adapter.username || senderName));
+                if (senderPeer) {
+                    sendPacket(
+                        adapter,
+                        senderPeer,
+                        'chat:msg',
+                        [projectFor(senderPeer.role || senderRole, senderPeer.username || senderName)],
+                        senderName,
+                        senderRole
+                    );
+                }
             } else if (chatMsg.whisperTo) {
                 const targetLower = String(chatMsg.whisperTo).toLowerCase().trim();
-                adapter._dispatch('chat:msg', chatMsg);
+                adapter._dispatch('chat:msg', projectFor('GM', adapter.username || senderName));
                 for (const [, peer] of adapter.peers.entries()) {
                     if (!peer.joined) continue;
                     const pLower = String(peer.username || '')
                         .toLowerCase()
                         .trim();
                     if (peer === senderPeer || pLower === targetLower) {
-                        sendPacket(adapter, peer, 'chat:msg', [chatMsg], senderName, senderRole);
+                        sendPacket(
+                            adapter,
+                            peer,
+                            'chat:msg',
+                            [projectFor(peer.role || 'Player', peer.username)],
+                            senderName,
+                            senderRole
+                        );
                     }
+                }
+            } else if (chatMsg.language) {
+                adapter._dispatch('chat:msg', projectFor('GM', adapter.username || senderName));
+                for (const [, peer] of adapter.peers.entries()) {
+                    if (!peer.joined) continue;
+                    sendPacket(
+                        adapter,
+                        peer,
+                        'chat:msg',
+                        [projectFor(peer.role || 'Player', peer.username)],
+                        senderName,
+                        senderRole
+                    );
                 }
             } else {
                 emitToAll(adapter, 'chat:msg', [chatMsg], { senderName, senderRole });
@@ -498,7 +556,49 @@
             return true;
         }
 
-        // 4. Tokens
+        // 4. Tokens & Layer Deltas
+        if (event === 'map:layer_delta' && camp && data) {
+            if (senderRole !== 'GM' && camp.isPaused) return true;
+            const layer = data.layer;
+            if (layer !== 'shapes' && layer !== 'drawings') return true;
+            const id = typeof data.id === 'string' ? data.id : '';
+            if (!id || RESERVED_KEYS.has(id)) return true;
+            const op = data.op === 'delete' ? 'delete' : 'upsert';
+            const mapId = resolveTargetMapId(camp, data.mapId, senderRole, senderName);
+            const targetMap = camp.maps?.[mapId];
+            if (!targetMap) return true;
+            if (!targetMap[layer] || typeof targetMap[layer] !== 'object') targetMap[layer] = {};
+            const layerMap = targetMap[layer];
+            const existing = layerMap[id];
+            if (senderRole !== 'GM') {
+                if (
+                    existing &&
+                    (!existing.ownerUsername ||
+                        existing.ownerUsername.toLowerCase() !== (senderName || '').toLowerCase())
+                ) {
+                    return true;
+                }
+            }
+            let outItem = null;
+            if (op === 'delete') {
+                delete layerMap[id];
+            } else {
+                const sanitized = sanitizeObject(fastDeepClone(data.item || {}));
+                if (senderRole !== 'GM') sanitized.ownerUsername = senderName;
+                if (!sanitized.id) sanitized.id = id;
+                layerMap[id] = sanitized;
+                outItem = sanitized;
+            }
+            persist();
+            const payload = { mapId, layer, op, id, item: outItem, origin: originId };
+            adapter._dispatch('map:layer_delta', payload);
+            for (const [, peer] of adapter.peers.entries()) {
+                if (!peer.joined || !isPeerViewingMap(camp, peer, mapId)) continue;
+                sendPacket(adapter, peer, 'map:layer_delta', [payload], senderName, senderRole);
+            }
+            return true;
+        }
+
         if (event === 'token:add' && camp) {
             if (senderRole !== 'GM' && camp.isPaused) return true;
             const mapId = resolveTargetMapId(camp, data?.mapId, senderRole, senderName);
@@ -809,7 +909,7 @@
             let targetWall = data.wallId ? targetMap.walls.find((w) => w && w.id === data.wallId) : null;
             if (!targetWall && typeof data.wallIdx === 'number') targetWall = targetMap.walls[data.wallIdx];
             if (!targetWall || (targetWall.type !== 'door' && targetWall.type !== 'window')) return true;
-            if (targetWall.isLocked && senderRole !== 'GM') return true;
+            if ((targetWall.isLocked || targetWall.isSecret) && senderRole !== 'GM') return true;
             targetWall.isOpen = !targetWall.isOpen;
             persist();
             adapter._dispatch('walls:updated', { mapId, walls: targetMap.walls });

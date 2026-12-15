@@ -35,11 +35,32 @@ export function computeWallAABB(wall, pad = 0) {
     const y1 = Number(wall.y1) || 0;
     const x2 = Number(wall.x2) || 0;
     const y2 = Number(wall.y2) || 0;
+    let minX = Math.min(x1, x2);
+    let minY = Math.min(y1, y2);
+    let maxX = Math.max(x1, x2);
+    let maxY = Math.max(y1, y2);
+
+    if ((wall.type === 'door' || wall.type === 'window') && wall.hasHinge) {
+        const angleRad = ((wall.swingAngle || 90) * Math.PI) / 180;
+        const pivotX = wall.hingeEndpoint === 1 ? x1 : x2;
+        const pivotY = wall.hingeEndpoint === 1 ? y1 : y2;
+        const otherX = wall.hingeEndpoint === 1 ? x2 : x1;
+        const otherY = wall.hingeEndpoint === 1 ? y2 : y1;
+        const dx = otherX - pivotX;
+        const dy = otherY - pivotY;
+        const swungX = pivotX + (dx * Math.cos(angleRad) - dy * Math.sin(angleRad));
+        const swungY = pivotY + (dx * Math.sin(angleRad) + dy * Math.cos(angleRad));
+        minX = Math.min(minX, swungX);
+        minY = Math.min(minY, swungY);
+        maxX = Math.max(maxX, swungX);
+        maxY = Math.max(maxY, swungY);
+    }
+
     return {
-        minX: Math.min(x1, x2) - pad,
-        minY: Math.min(y1, y2) - pad,
-        maxX: Math.max(x1, x2) + pad,
-        maxY: Math.max(y1, y2) + pad
+        minX: minX - pad,
+        minY: minY - pad,
+        maxX: maxX + pad,
+        maxY: maxY + pad
     };
 }
 
@@ -260,6 +281,8 @@ export class WallSpatialIndex {
             maxY: Math.max(1000, height)
         });
         this.wallsList = [];
+        this.wallIndexMap = new Map();
+        this.doorIndices = [];
     }
 
     /**
@@ -272,11 +295,27 @@ export class WallSpatialIndex {
         const bounds = width && height ? { minX: 0, minY: 0, maxX: width, maxY: height } : null;
         this.tree.clear(bounds);
         this.wallsList = Array.isArray(walls) ? [...walls] : [];
+        this.wallIndexMap = new Map();
+        this.doorIndices = [];
 
-        for (const wall of this.wallsList) {
+        for (let i = 0; i < this.wallsList.length; i++) {
+            const wall = this.wallsList[i];
+            this.wallIndexMap.set(wall, i);
+            if (wall && (wall.type === 'door' || wall.type === 'window')) {
+                this.doorIndices.push(i);
+            }
             const aabb = computeWallAABB(wall, 10);
             this.tree.insert(wall, aabb);
         }
+    }
+
+    getWallIndex(wall) {
+        const idx = this.wallIndexMap.get(wall);
+        return idx === undefined ? -1 : idx;
+    }
+
+    getDoorIndices() {
+        return this.doorIndices;
     }
 
     /**
@@ -314,5 +353,72 @@ export class WallSpatialIndex {
      */
     get count() {
         return this.tree.size;
+    }
+}
+
+/**
+ * Spatial index for tokens to accelerate pointer hover/click hit-testing on large maps.
+ */
+export class TokenSpatialIndex {
+    constructor(width = 10000, height = 10000) {
+        this.tree = new SpatialQuadTree({
+            minX: -2000,
+            minY: -2000,
+            maxX: Math.max(10000, width + 2000),
+            maxY: Math.max(10000, height + 2000)
+        });
+        this._dirty = true;
+        this._lastTokensRef = null;
+        this._lastCount = -1;
+        this._orderMap = new Map();
+    }
+
+    markDirty() {
+        this._dirty = true;
+    }
+
+    ensureBuilt(tokens, getDimsFn, width = 10000, height = 10000) {
+        if (!tokens || typeof tokens !== 'object') return;
+        const keys = Object.keys(tokens);
+        if (!this._dirty && this._lastTokensRef === tokens && this._lastCount === keys.length) {
+            return;
+        }
+        this._dirty = false;
+        this._lastTokensRef = tokens;
+        this._lastCount = keys.length;
+        this.tree.clear({
+            minX: -2000,
+            minY: -2000,
+            maxX: Math.max(10000, width + 2000),
+            maxY: Math.max(10000, height + 2000)
+        });
+        this._orderMap.clear();
+        for (let i = 0; i < keys.length; i++) {
+            const t = tokens[keys[i]];
+            if (!t) continue;
+            this._orderMap.set(t, i);
+            const { drawW, drawH } = getDimsFn(t);
+            const pad = t.rotation ? Math.max(drawW, drawH) * 0.25 : 8;
+            this.tree.insert(t, {
+                minX: (t.x || 0) - pad,
+                minY: (t.y || 0) - pad,
+                maxX: (t.x || 0) + drawW + pad,
+                maxY: (t.y || 0) + drawH + pad
+            });
+        }
+    }
+
+    queryPoint(x, y, radius = 0, tokens = null, getDimsFn = null, width = 10000, height = 10000) {
+        if (tokens && getDimsFn) {
+            this.ensureBuilt(tokens, getDimsFn, width, height);
+        }
+        const candidates = this.tree.queryPoint(x, y, radius + 16);
+        if (candidates.length <= 1) return candidates;
+        return candidates.sort((a, b) => {
+            const za = Number(a.zIndex) || 0;
+            const zb = Number(b.zIndex) || 0;
+            if (za !== zb) return zb - za;
+            return (this._orderMap.get(b) || 0) - (this._orderMap.get(a) || 0);
+        });
     }
 }

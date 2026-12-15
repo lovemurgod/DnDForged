@@ -1,7 +1,14 @@
 // DnDForged Player Sheet - Bio, Proficiencies & Features Subsystem
 // Handles Character Bio, Notes, Other Proficiencies, and Ability Cards/Traits with counters & categories
 
-import { evaluateAbilityFormula, extractTextFromEntries, simulateRoll } from './vtt-sheet-rolls.js';
+import {
+    evaluateAbilityFormula,
+    evaluateAbilityMaxUses,
+    extractTextFromEntries,
+    simulateRoll
+} from './vtt-sheet-rolls.js';
+
+let _abilityDragMouseUpHandler = null;
 import { switchModalTab } from './vtt-sheet-importers.js';
 import { escapeHtml } from '../vtt-utils.js';
 import { renderVttIconHtml } from '../vtt-icons.js';
@@ -62,24 +69,24 @@ export function renderPrimaryBioCardHtml(char) {
                 <div style="display:flex; gap:10px; flex-wrap:wrap;">
                     <div class="form-group" style="flex:1; min-width:70px; margin:0;">
                         <label style="font-size:0.75rem; color:var(--color-text-muted);">Age</label>
-                        <input type="text" id="pc-primary-bio-age" value="${char.bio.age || ''}" style="width:100%; font-size:0.85rem; padding:4px 8px; background:rgba(0,0,0,0.3); border:1px solid var(--color-border-subtle); border-radius:4px; color:var(--color-text-primary);">
+                        <input type="text" id="pc-primary-bio-age" value="${escapeHtml(char.bio.age || '')}" style="width:100%; font-size:0.85rem; padding:4px 8px; background:rgba(0,0,0,0.3); border:1px solid var(--color-border-subtle); border-radius:4px; color:var(--color-text-primary);">
                     </div>
                     <div class="form-group" style="flex:1; min-width:70px; margin:0;">
                         <label style="font-size:0.75rem; color:var(--color-text-muted);">Height</label>
-                        <input type="text" id="pc-primary-bio-height" value="${char.bio.height || ''}" style="width:100%; font-size:0.85rem; padding:4px 8px; background:rgba(0,0,0,0.3); border:1px solid var(--color-border-subtle); border-radius:4px; color:var(--color-text-primary);">
+                        <input type="text" id="pc-primary-bio-height" value="${escapeHtml(char.bio.height || '')}" style="width:100%; font-size:0.85rem; padding:4px 8px; background:rgba(0,0,0,0.3); border:1px solid var(--color-border-subtle); border-radius:4px; color:var(--color-text-primary);">
                     </div>
                     <div class="form-group" style="flex:1; min-width:70px; margin:0;">
                         <label style="font-size:0.75rem; color:var(--color-text-muted);">Weight</label>
-                        <input type="text" id="pc-primary-bio-weight" value="${char.bio.weight || ''}" style="width:100%; font-size:0.85rem; padding:4px 8px; background:rgba(0,0,0,0.3); border:1px solid var(--color-border-subtle); border-radius:4px; color:var(--color-text-primary);">
+                        <input type="text" id="pc-primary-bio-weight" value="${escapeHtml(char.bio.weight || '')}" style="width:100%; font-size:0.85rem; padding:4px 8px; background:rgba(0,0,0,0.3); border:1px solid var(--color-border-subtle); border-radius:4px; color:var(--color-text-primary);">
                     </div>
                 </div>
                 <div class="form-group" style="margin:0;">
                     <label style="font-size:0.75rem; color:var(--color-text-muted);">Backstory</label>
-                    <textarea id="pc-primary-bio-backstory" class="scroll-styled" style="height:80px; width:100%; resize:vertical; background:rgba(0,0,0,0.3); border:1px solid var(--color-border-subtle); border-radius:4px; color:var(--color-text-primary); font-size:0.85rem; padding:6px 8px; line-height:1.4;">${char.bio.backstory || ''}</textarea>
+                    <textarea id="pc-primary-bio-backstory" class="scroll-styled" style="height:80px; width:100%; resize:vertical; background:rgba(0,0,0,0.3); border:1px solid var(--color-border-subtle); border-radius:4px; color:var(--color-text-primary); font-size:0.85rem; padding:6px 8px; line-height:1.4;">${escapeHtml(char.bio.backstory || '')}</textarea>
                 </div>
                 <div class="form-group" style="margin:0;">
                     <label style="font-size:0.75rem; color:var(--color-text-muted);">Other Notes</label>
-                    <textarea id="pc-primary-bio-notes" class="scroll-styled" style="height:80px; width:100%; resize:vertical; background:rgba(0,0,0,0.3); border:1px solid var(--color-border-subtle); border-radius:4px; color:var(--color-text-primary); font-size:0.85rem; padding:6px 8px; line-height:1.4;">${char.bio.notes || ''}</textarea>
+                    <textarea id="pc-primary-bio-notes" class="scroll-styled" style="height:80px; width:100%; resize:vertical; background:rgba(0,0,0,0.3); border:1px solid var(--color-border-subtle); border-radius:4px; color:var(--color-text-primary); font-size:0.85rem; padding:6px 8px; line-height:1.4;">${escapeHtml(char.bio.notes || '')}</textarea>
                 </div>
             </div>
         </div>
@@ -97,22 +104,22 @@ export function renderOtherProficienciesHtml(char) {
             <div style="display:flex; flex-direction:column; gap:8px;">
                 <div style="display:flex; align-items:center; gap:8px;">
                     <label style="width:80px; font-size:0.8rem; color:var(--color-text-muted);">Languages</label>
-                    <input type="text" id="pc-prof-languages" value="${char.proficiencies.languages || ''}" style="flex:1; padding:4px; font-size:0.8rem; background:rgba(0,0,0,0.3); border:1px solid var(--color-border-subtle); color:var(--color-text-primary); border-radius:4px;">
+                    <input type="text" id="pc-prof-languages" value="${escapeHtml(char.proficiencies.languages || '')}" style="flex:1; padding:4px; font-size:0.8rem; background:rgba(0,0,0,0.3); border:1px solid var(--color-border-subtle); color:var(--color-text-primary); border-radius:4px;">
                     <button class="btn btn-secondary btn-xxs pc-prof-ping" data-type="languages" data-name="Languages" title="Ping Languages to Chat"><i class="fa-solid fa-comment-dots"></i></button>
                 </div>
                 <div style="display:flex; align-items:center; gap:8px;">
                     <label style="width:80px; font-size:0.8rem; color:var(--color-text-muted);">Weapons</label>
-                    <input type="text" id="pc-prof-weapons" value="${char.proficiencies.weapons || ''}" style="flex:1; padding:4px; font-size:0.8rem; background:rgba(0,0,0,0.3); border:1px solid var(--color-border-subtle); color:var(--color-text-primary); border-radius:4px;">
+                    <input type="text" id="pc-prof-weapons" value="${escapeHtml(char.proficiencies.weapons || '')}" style="flex:1; padding:4px; font-size:0.8rem; background:rgba(0,0,0,0.3); border:1px solid var(--color-border-subtle); color:var(--color-text-primary); border-radius:4px;">
                     <button class="btn btn-secondary btn-xxs pc-prof-ping" data-type="weapons" data-name="Weapon Proficiencies" title="Ping Weapons to Chat"><i class="fa-solid fa-comment-dots"></i></button>
                 </div>
                 <div style="display:flex; align-items:center; gap:8px;">
                     <label style="width:80px; font-size:0.8rem; color:var(--color-text-muted);">Armor</label>
-                    <input type="text" id="pc-prof-armor" value="${char.proficiencies.armor || ''}" style="flex:1; padding:4px; font-size:0.8rem; background:rgba(0,0,0,0.3); border:1px solid var(--color-border-subtle); color:var(--color-text-primary); border-radius:4px;">
+                    <input type="text" id="pc-prof-armor" value="${escapeHtml(char.proficiencies.armor || '')}" style="flex:1; padding:4px; font-size:0.8rem; background:rgba(0,0,0,0.3); border:1px solid var(--color-border-subtle); color:var(--color-text-primary); border-radius:4px;">
                     <button class="btn btn-secondary btn-xxs pc-prof-ping" data-type="armor" data-name="Armor Proficiencies" title="Ping Armor to Chat"><i class="fa-solid fa-comment-dots"></i></button>
                 </div>
                 <div style="display:flex; align-items:center; gap:8px;">
                     <label style="width:80px; font-size:0.8rem; color:var(--color-text-muted);">Tools</label>
-                    <input type="text" id="pc-prof-tools" value="${char.proficiencies.tools || ''}" style="flex:1; padding:4px; font-size:0.8rem; background:rgba(0,0,0,0.3); border:1px solid var(--color-border-subtle); color:var(--color-text-primary); border-radius:4px;">
+                    <input type="text" id="pc-prof-tools" value="${escapeHtml(char.proficiencies.tools || '')}" style="flex:1; padding:4px; font-size:0.8rem; background:rgba(0,0,0,0.3); border:1px solid var(--color-border-subtle); color:var(--color-text-primary); border-radius:4px;">
                     <button class="btn btn-secondary btn-xxs pc-prof-ping" data-type="tools" data-name="Tool Proficiencies" title="Ping Tools to Chat"><i class="fa-solid fa-comment-dots"></i></button>
                 </div>
             </div>
@@ -621,8 +628,8 @@ export function wireAbilityCardsEvents(char, ctx) {
             const idx = e.currentTarget.dataset.idx;
             const ab = char.abilityCards[idx];
             if (ab) {
-                const current = ab.usesCurrent || 0;
-                const max = ab.usesMax || 0;
+                const current = parseInt(ab.usesCurrent) || 0;
+                const max = ab.usesMax ? evaluateAbilityMaxUses(ab.usesMax, char) : 0;
                 if (max > 0) {
                     ab.usesCurrent = Math.min(max, current + 1);
                 } else {
@@ -863,10 +870,14 @@ export function wireAbilityCardsEvents(char, ctx) {
         });
     });
 
-    window.addEventListener('mouseup', () => {
+    if (_abilityDragMouseUpHandler) {
+        window.removeEventListener('mouseup', _abilityDragMouseUpHandler);
+    }
+    _abilityDragMouseUpHandler = () => {
         abilityDragHandlePressed = false;
         abilityCatDragHandlePressed = false;
-    });
+    };
+    window.addEventListener('mouseup', _abilityDragMouseUpHandler);
 
     // Drag ability rows
     document.querySelectorAll('#pc-ability-list .ability-row').forEach((row) => {

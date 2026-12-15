@@ -781,6 +781,58 @@ export function buildItemsDatabase() {
     fs.writeFileSync(catalogPath, JSON.stringify(catalog, null, 2), 'utf8');
     console.log(`📁 Items search catalog generated: ${catalogPath} (${catalog.length} items)`);
 
+    // 1b. Generate lightweight compact index (omitting heavy descriptionMarkdown/descriptionHtml)
+    const indexPath = path.join(targetDataDir, 'items-index.json');
+    const compactIndex = catalog.map(({ descriptionMarkdown, descriptionHtml, ...meta }) => meta);
+    fs.writeFileSync(indexPath, JSON.stringify(compactIndex), 'utf8');
+    console.log(`📁 Items lightweight index generated: ${indexPath} (${compactIndex.length} items)`);
+
+    // 1c. Generate category-sharded lightweight chunks for incremental static-web loading
+    const chunksDir = path.join(targetDataDir, 'items-chunks');
+    if (!fs.existsSync(chunksDir)) {
+        fs.mkdirSync(chunksDir, { recursive: true });
+    }
+    const categoryBuckets = {
+        weapons: [],
+        armor: [],
+        consumables: [],
+        wondrous: [],
+        gear: [],
+        other: []
+    };
+    for (const it of compactIndex) {
+        const rt = String(it.rawType || '').toUpperCase();
+        if (it.isWeapon || rt === 'M' || rt === 'R' || rt === 'A' || rt === 'EXP') {
+            categoryBuckets.weapons.push(it);
+        } else if (it.isArmor || rt === 'LA' || rt === 'MA' || rt === 'HA' || rt === 'S') {
+            categoryBuckets.armor.push(it);
+        } else if (rt === 'P' || rt === 'SC') {
+            categoryBuckets.consumables.push(it);
+        } else if (rt === 'W' || rt === 'RG' || rt === 'RD' || rt === 'WD' || rt === 'ST') {
+            categoryBuckets.wondrous.push(it);
+        } else if (
+            rt === 'G' ||
+            rt === 'T' ||
+            rt === 'AT' ||
+            rt === 'GS' ||
+            rt === 'INS' ||
+            rt === 'TAH' ||
+            rt === 'TG'
+        ) {
+            categoryBuckets.gear.push(it);
+        } else {
+            categoryBuckets.other.push(it);
+        }
+    }
+    const manifest = {};
+    for (const [cat, list] of Object.entries(categoryBuckets)) {
+        const chunkFile = path.join(chunksDir, `${cat}.json`);
+        fs.writeFileSync(chunkFile, JSON.stringify(list), 'utf8');
+        manifest[cat] = { count: list.length, file: `items-chunks/${cat}.json` };
+    }
+    fs.writeFileSync(path.join(chunksDir, 'manifest.json'), JSON.stringify(manifest), 'utf8');
+    console.log(`📁 Items category chunks generated in ${chunksDir}`);
+
     // 2. Strict Source Partitions: output items-normalized/items-<source>.json
     if (!fs.existsSync(partitionsDir)) {
         fs.mkdirSync(partitionsDir, { recursive: true });

@@ -55,6 +55,9 @@ let itemFilterState = {
 let activePreviewItem = null;
 let filteredItemsCache = [];
 let renderedItemCount = 0;
+let serverSearchTotal = 0;
+let serverSearchSeq = 0;
+let serverSearchLoadingMore = false;
 const ITEM_PAGE_SIZE = 50;
 
 export function getItemCache() {
@@ -96,21 +99,29 @@ export function updateSortHeaderIcons() {
     }
 }
 
-export function populateItemFilterDropdowns(items) {
+export function populateItemFilterDropdowns(items, facets = null) {
     const typeSelect = document.getElementById('pc-item-filter-type');
     const sourceSelect = document.getElementById('pc-item-filter-source');
-    if (!typeSelect || !sourceSelect || !items) return;
+    if (!typeSelect || !sourceSelect) return;
 
-    const types = new Set();
-    const sources = new Set();
-    items.forEach((it) => {
-        if (it.type) types.add(it.type);
-        else if (it.weaponCategory) types.add(it.weaponCategory);
-        if (it.source) sources.add(it.source);
-    });
-
-    const sortedTypes = Array.from(types).sort((a, b) => a.localeCompare(b));
-    const sortedSources = Array.from(sources).sort((a, b) => a.localeCompare(b));
+    let sortedTypes = [];
+    let sortedSources = [];
+    if (facets && Array.isArray(facets.types) && Array.isArray(facets.sources)) {
+        sortedTypes = facets.types;
+        sortedSources = facets.sources;
+    } else if (items) {
+        const types = new Set();
+        const sources = new Set();
+        items.forEach((it) => {
+            if (it.type) types.add(it.type);
+            else if (it.weaponCategory) types.add(it.weaponCategory);
+            if (it.source) sources.add(it.source);
+        });
+        sortedTypes = Array.from(types).sort((a, b) => a.localeCompare(b));
+        sortedSources = Array.from(sources).sort((a, b) => a.localeCompare(b));
+    } else {
+        return;
+    }
 
     const curType = typeSelect.value;
     const curSource = sourceSelect.value;
@@ -846,10 +857,60 @@ export function openCustomItemModal(editIdx = null, options = {}) {
 }
 
 export function renderItemSearchList(options = {}) {
-    if (!itemCache || !itemCache.items) return;
+    if (!itemCache) return;
     const tbody = document.getElementById('pc-item-tbody');
     if (!tbody) return;
 
+    if (itemCache.isServerSearch) {
+        const seq = ++serverSearchSeq;
+        const params = new URLSearchParams({
+            q: (itemFilterState.query || '').trim(),
+            mode: itemFilterState.mode || 'all',
+            type: itemFilterState.type || 'all',
+            rarity: itemFilterState.rarity || 'all',
+            source: itemFilterState.source || 'all',
+            sortCol: itemFilterState.sortCol || 'name',
+            sortDir: itemFilterState.sortDir || 'asc',
+            limit: String(ITEM_PAGE_SIZE),
+            offset: '0'
+        });
+        const campId = window.VTT?.campaignId || window.VTT?.campaignState?.id;
+        if (campId) params.set('campaignId', campId);
+
+        fetch(`/api/items/search?${params.toString()}`)
+            .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+            .then((data) => {
+                if (seq !== serverSearchSeq) return;
+                const list = Array.isArray(data?.items) ? data.items : [];
+                serverSearchTotal = typeof data?.total === 'number' ? data.total : list.length;
+                filteredItemsCache = list;
+                renderedItemCount = 0;
+                tbody.innerHTML = '';
+                const scrollEl = document.getElementById('pc-item-table-scroll');
+                if (scrollEl) scrollEl.scrollTop = 0;
+                renderNextItemChunk(options);
+                if (list.length > 0) {
+                    const stillActive = activePreviewItem
+                        ? list.find((i) => (i.id || i.name) === (activePreviewItem.id || activePreviewItem.name))
+                        : null;
+                    renderPreviewForItem(stillActive || list[0], options);
+                } else {
+                    const previewPane = document.getElementById('pc-item-preview-pane');
+                    if (previewPane) {
+                        previewPane.innerHTML = `
+                            <div style="text-align:center; padding:40px 10px; color:var(--color-text-muted);">
+                                <i class="fa-solid fa-circle-exclamation" style="font-size:1.8rem; margin-bottom:12px; opacity:0.4;"></i>
+                                <div>No matching items found.</div>
+                            </div>
+                        `;
+                    }
+                }
+            })
+            .catch(() => {});
+        return;
+    }
+
+    if (!itemCache.items) return;
     const { items } = itemCache;
     const q = (itemFilterState.query || '').trim().toLowerCase();
     const mode = itemFilterState.mode || 'all';
@@ -974,6 +1035,41 @@ export function renderNextItemChunk(options = {}) {
         return;
     }
 
+    if (
+        itemCache?.isServerSearch &&
+        renderedItemCount >= filteredItemsCache.length &&
+        filteredItemsCache.length < serverSearchTotal &&
+        !serverSearchLoadingMore
+    ) {
+        serverSearchLoadingMore = true;
+        const seq = serverSearchSeq;
+        const params = new URLSearchParams({
+            q: (itemFilterState.query || '').trim(),
+            mode: itemFilterState.mode || 'all',
+            type: itemFilterState.type || 'all',
+            rarity: itemFilterState.rarity || 'all',
+            source: itemFilterState.source || 'all',
+            sortCol: itemFilterState.sortCol || 'name',
+            sortDir: itemFilterState.sortDir || 'asc',
+            limit: String(ITEM_PAGE_SIZE),
+            offset: String(filteredItemsCache.length)
+        });
+        const campId = window.VTT?.campaignId || window.VTT?.campaignState?.id;
+        if (campId) params.set('campaignId', campId);
+        fetch(`/api/items/search?${params.toString()}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+                serverSearchLoadingMore = false;
+                if (seq !== serverSearchSeq || !data || !Array.isArray(data.items) || data.items.length === 0) return;
+                filteredItemsCache = filteredItemsCache.concat(data.items);
+                renderNextItemChunk(options);
+            })
+            .catch(() => {
+                serverSearchLoadingMore = false;
+            });
+        return;
+    }
+
     const chunk = filteredItemsCache.slice(renderedItemCount, renderedItemCount + ITEM_PAGE_SIZE);
     if (chunk.length === 0) return;
 
@@ -1016,7 +1112,8 @@ export function renderNextItemChunk(options = {}) {
     renderedItemCount += chunk.length;
 
     if (countIndicator) {
-        countIndicator.textContent = `Showing ${renderedItemCount} of ${filteredItemsCache.length} items`;
+        const totalDisplay = itemCache?.isServerSearch ? serverSearchTotal : filteredItemsCache.length;
+        countIndicator.textContent = `Showing ${renderedItemCount} of ${totalDisplay} items`;
     }
 
     // Attach listeners to newly added rows
@@ -1077,7 +1174,7 @@ export function openItemModal(options = {}) {
     }
 
     if (itemCache) {
-        populateItemFilterDropdowns(itemCache.items);
+        populateItemFilterDropdowns(itemCache.items, itemCache.facets || null);
         renderItemSearchList(options);
     } else if (
         typeof window !== 'undefined' &&
@@ -1093,137 +1190,166 @@ export function openItemModal(options = {}) {
         populateItemFilterDropdowns(itemCache.items);
         renderItemSearchList(options);
     } else {
-        fetch('/data/items-catalog.json')
+        const campId = window.VTT?.campaignId || window.VTT?.campaignState?.id;
+        const searchQs = campId ? `&campaignId=${encodeURIComponent(campId)}` : '';
+        fetch(`/api/items/search?limit=${ITEM_PAGE_SIZE}&includeFacets=1${searchQs}`)
             .then((r) => {
                 if (!r.ok) throw new Error(`HTTP ${r.status}`);
                 return r.json();
             })
-            .then((catalogItems) => {
-                if (typeof window !== 'undefined') {
-                    window.VTT = window.VTT || {};
-                    window.VTT.sharedItemCatalog = catalogItems;
-                }
+            .then((data) => {
+                if (!data || !Array.isArray(data.items)) throw new Error('Invalid search response');
                 itemCache = {
-                    items: catalogItems,
+                    items: data.items,
+                    isServerSearch: true,
+                    total: data.total,
+                    facets: data.facets || null,
                     fluffDict: {},
                     ruleDict: { property: {}, mastery: {} },
                     isCatalog: true
                 };
-                populateItemFilterDropdowns(itemCache.items);
+                serverSearchTotal = typeof data.total === 'number' ? data.total : data.items.length;
+                populateItemFilterDropdowns(itemCache.items, itemCache.facets);
                 renderItemSearchList(options);
             })
             .catch(() => {
-                Promise.all([
-                    fetch('data/items.json')
-                        .then((res) => res.json())
-                        .catch(() => ({})),
-                    fetch('data/items-base.json')
-                        .then((res) => res.json())
-                        .catch(() => ({})),
-                    fetch('data/magicvariants.json')
-                        .then((res) => res.json())
-                        .catch(() => ({})),
-                    fetch('data/fluff-items.json')
-                        .then((res) => res.json())
-                        .catch(() => ({}))
-                ])
-                    .then(([itemData, baseData, variantData, fluffData]) => {
-                        let generatedVariants = [];
-                        if (variantData.magicvariant && baseData.baseitem) {
-                            variantData.magicvariant.forEach((variant) => {
-                                const reqs = variant.requires || [];
-                                if (reqs.length === 0) return;
-
-                                const matchingBaseItems = baseData.baseitem.filter((base) => {
-                                    return reqs.some((req) => {
-                                        for (let k in req) {
-                                            if (k === 'type' && typeof req[k] === 'string') {
-                                                const reqType = req[k].split('|')[0];
-                                                if (base.type !== reqType) return false;
-                                            } else if (req[k] !== base[k]) return false;
-                                        }
-                                        return true;
-                                    });
-                                });
-
-                                matchingBaseItems.forEach((base) => {
-                                    const prefix =
-                                        variant.inherits && variant.inherits.namePrefix
-                                            ? variant.inherits.namePrefix
-                                            : '';
-                                    const suffix =
-                                        variant.inherits && variant.inherits.nameSuffix
-                                            ? variant.inherits.nameSuffix
-                                            : '';
-                                    if (!prefix && !suffix) return;
-                                    const name = prefix + base.name + suffix;
-                                    generatedVariants.push({
-                                        ...base,
-                                        ...(variant.inherits || {}),
-                                        name: name,
-                                        _isVariant: true,
-                                        weight: base.weight || (variant.inherits ? variant.inherits.weight : 0),
-                                        value:
-                                            variant.inherits && variant.inherits.value
-                                                ? variant.inherits.value
-                                                : base.value
-                                    });
-                                });
-                            });
-                        }
-
-                        let rawItems = [
-                            ...(itemData.item || []),
-                            ...(itemData.itemGroup || []),
-                            ...(baseData.baseitem || []),
-                            ...(variantData.magicvariant || []),
-                            ...generatedVariants
-                        ];
-
-                        const uniqueMap = new Map();
-                        rawItems.forEach((it) => {
-                            const key = `${it.name}|${it.source || 'unknown'}`;
-                            if (!uniqueMap.has(key)) uniqueMap.set(key, it);
+                fetch('/data/items-index.json')
+                    .then((r) => {
+                        if (r.ok) return r.json();
+                        return fetch('/data/items-catalog.json').then((r2) => {
+                            if (!r2.ok) throw new Error(`HTTP ${r2.status}`);
+                            return r2.json();
                         });
-                        let items = Array.from(uniqueMap.values());
-
-                        const fluffDict = {};
-                        if (fluffData.itemFluff) {
-                            fluffData.itemFluff.forEach((f) => {
-                                const key = (f.name + (f.source || '')).toLowerCase();
-                                fluffDict[key] = f.entries || [];
-                                if (f._copy && f._copy.name) {
-                                    const copyKey = (f._copy.name + (f._copy.source || f.source || '')).toLowerCase();
-                                    if (!fluffDict[key] && fluffDict[copyKey]) {
-                                        fluffDict[key] = fluffDict[copyKey];
-                                    }
-                                }
-                            });
+                    })
+                    .then((catalogItems) => {
+                        if (typeof window !== 'undefined') {
+                            window.VTT = window.VTT || {};
+                            window.VTT.sharedItemCatalog = catalogItems;
                         }
-                        const ruleDict = { property: {}, mastery: {} };
-                        if (baseData.itemProperty) {
-                            baseData.itemProperty.forEach((p) => {
-                                if (p.entries && p.abbreviation) {
-                                    ruleDict.property[p.abbreviation.toLowerCase()] = p.entries;
-                                }
-                            });
-                        }
-                        if (baseData.itemMastery) {
-                            baseData.itemMastery.forEach((m) => {
-                                if (m.entries) {
-                                    ruleDict.mastery[m.name.toLowerCase()] = m.entries;
-                                }
-                            });
-                        }
-
-                        itemCache = { items, fluffDict, ruleDict };
+                        itemCache = {
+                            items: catalogItems,
+                            fluffDict: {},
+                            ruleDict: { property: {}, mastery: {} },
+                            isCatalog: true
+                        };
                         populateItemFilterDropdowns(itemCache.items);
                         renderItemSearchList(options);
                     })
-                    .catch((err) => {
-                        const tbodyErr = document.getElementById('pc-item-tbody');
-                        if (tbodyErr)
-                            tbodyErr.innerHTML = `<tr><td colspan="2" style="color:var(--color-danger); text-align:center; padding:20px;">Error loading items: ${escapeHtml(err.message)}</td></tr>`;
+                    .catch(() => {
+                        Promise.all([
+                            fetch('data/items.json')
+                                .then((res) => res.json())
+                                .catch(() => ({})),
+                            fetch('data/items-base.json')
+                                .then((res) => res.json())
+                                .catch(() => ({})),
+                            fetch('data/magicvariants.json')
+                                .then((res) => res.json())
+                                .catch(() => ({})),
+                            fetch('data/fluff-items.json')
+                                .then((res) => res.json())
+                                .catch(() => ({}))
+                        ])
+                            .then(([itemData, baseData, variantData, fluffData]) => {
+                                let generatedVariants = [];
+                                if (variantData.magicvariant && baseData.baseitem) {
+                                    variantData.magicvariant.forEach((variant) => {
+                                        const reqs = variant.requires || [];
+                                        if (reqs.length === 0) return;
+
+                                        const matchingBaseItems = baseData.baseitem.filter((base) => {
+                                            return reqs.some((req) => {
+                                                for (let k in req) {
+                                                    if (k === 'type' && typeof req[k] === 'string') {
+                                                        const reqType = req[k].split('|')[0];
+                                                        if (base.type !== reqType) return false;
+                                                    } else if (req[k] !== base[k]) return false;
+                                                }
+                                                return true;
+                                            });
+                                        });
+
+                                        matchingBaseItems.forEach((base) => {
+                                            const prefix =
+                                                variant.inherits && variant.inherits.namePrefix
+                                                    ? variant.inherits.namePrefix
+                                                    : '';
+                                            const suffix =
+                                                variant.inherits && variant.inherits.nameSuffix
+                                                    ? variant.inherits.nameSuffix
+                                                    : '';
+                                            if (!prefix && !suffix) return;
+                                            const name = prefix + base.name + suffix;
+                                            generatedVariants.push({
+                                                ...base,
+                                                ...(variant.inherits || {}),
+                                                name: name,
+                                                _isVariant: true,
+                                                weight: base.weight || (variant.inherits ? variant.inherits.weight : 0),
+                                                value:
+                                                    variant.inherits && variant.inherits.value
+                                                        ? variant.inherits.value
+                                                        : base.value
+                                            });
+                                        });
+                                    });
+                                }
+
+                                let rawItems = [
+                                    ...(itemData.item || []),
+                                    ...(itemData.itemGroup || []),
+                                    ...(baseData.baseitem || []),
+                                    ...(variantData.magicvariant || []),
+                                    ...generatedVariants
+                                ];
+
+                                const uniqueMap = new Map();
+                                rawItems.forEach((it) => {
+                                    const key = `${it.name}|${it.source || 'unknown'}`;
+                                    if (!uniqueMap.has(key)) uniqueMap.set(key, it);
+                                });
+                                let items = Array.from(uniqueMap.values());
+
+                                const fluffDict = {};
+                                if (fluffData.itemFluff) {
+                                    fluffData.itemFluff.forEach((f) => {
+                                        const key = (f.name + (f.source || '')).toLowerCase();
+                                        fluffDict[key] = f.entries || [];
+                                        if (f._copy && f._copy.name) {
+                                            const copyKey = (
+                                                f._copy.name + (f._copy.source || f.source || '')
+                                            ).toLowerCase();
+                                            if (!fluffDict[key] && fluffDict[copyKey]) {
+                                                fluffDict[key] = fluffDict[copyKey];
+                                            }
+                                        }
+                                    });
+                                }
+                                const ruleDict = { property: {}, mastery: {} };
+                                if (baseData.itemProperty) {
+                                    baseData.itemProperty.forEach((p) => {
+                                        if (p.entries && p.abbreviation) {
+                                            ruleDict.property[p.abbreviation.toLowerCase()] = p.entries;
+                                        }
+                                    });
+                                }
+                                if (baseData.itemMastery) {
+                                    baseData.itemMastery.forEach((m) => {
+                                        if (m.entries) {
+                                            ruleDict.mastery[m.name.toLowerCase()] = m.entries;
+                                        }
+                                    });
+                                }
+
+                                itemCache = { items, fluffDict, ruleDict };
+                                populateItemFilterDropdowns(itemCache.items);
+                                renderItemSearchList(options);
+                            })
+                            .catch((err) => {
+                                const tbodyErr = document.getElementById('pc-item-tbody');
+                                if (tbodyErr)
+                                    tbodyErr.innerHTML = `<tr><td colspan="2" style="color:var(--color-danger); text-align:center; padding:20px;">Error loading items: ${escapeHtml(err.message)}</td></tr>`;
+                            });
                     });
             });
     }

@@ -64,7 +64,7 @@ export function getLineIntersection(r_px, r_py, r_dx, r_dy, s_px, s_py, s_dx, s_
     const u = ((s_px - r_px) * r_h - (s_py - r_py) * r_w) / denom;
     const t = ((s_px - r_px) * s_h - (s_py - r_py) * s_w) / denom;
 
-    if (t >= 0.0001 && t <= 1 && u >= 0 && u <= 1) {
+    if (t >= 1e-6 && t <= 1 && u >= 0 && u <= 1) {
         return {
             x: r_px + t * r_w,
             y: r_py + t * r_h,
@@ -87,6 +87,7 @@ export function computeVisibilityPolygon(
     walls = [],
     spatialIndex = null
 ) {
+    if (typeof beamArc === 'number' && beamArc <= 0) return [];
     const isAngular = typeof beamArc === 'number' && beamArc < 360 && beamArc > 0;
     const facingRad = (((beamFacing || 0) * Math.PI) / 180) % (Math.PI * 2);
     const normFacing = facingRad < 0 ? facingRad + Math.PI * 2 : facingRad;
@@ -185,34 +186,34 @@ export function computeVisibilityPolygon(
             if (angle < 0) angle += Math.PI * 2;
             angles.add(angle);
         });
-        for (let a = 0; a < Math.PI * 2; a += 0.2) {
+        for (let a = 0; a < Math.PI * 2; a += Math.PI / 36) {
             angles.add(a);
         }
     }
 
     const seen = new Set();
-    allWalls.forEach((w) => {
-        [
-            { x: w.x1, y: w.y1 },
-            { x: w.x2, y: w.y2 }
-        ].forEach((p) => {
-            const key = `${Math.round(p.x)},${Math.round(p.y)}`;
-            if (!seen.has(key)) {
-                seen.add(key);
-                let angle = Math.atan2(p.y - cy, p.x - cx);
-                if (angle < 0) angle += Math.PI * 2;
-                if (isAngleInCone(angle)) {
-                    angles.add(angle);
-                    let aMinus = angle - 0.0001;
-                    if (aMinus < 0) aMinus += Math.PI * 2;
-                    if (isAngleInCone(aMinus)) angles.add(aMinus);
-                    let aPlus = angle + 0.0001;
-                    if (aPlus >= Math.PI * 2) aPlus -= Math.PI * 2;
-                    if (isAngleInCone(aPlus)) angles.add(aPlus);
-                }
+    const addEndpointAngles = (px, py) => {
+        const key = Math.round(px * 100) * 1e7 + Math.round(py * 100);
+        if (!seen.has(key)) {
+            seen.add(key);
+            let angle = Math.atan2(py - cy, px - cx);
+            if (angle < 0) angle += Math.PI * 2;
+            if (isAngleInCone(angle)) {
+                angles.add(angle);
+                let aMinus = angle - 0.0001;
+                if (aMinus < 0) aMinus += Math.PI * 2;
+                if (isAngleInCone(aMinus)) angles.add(aMinus);
+                let aPlus = angle + 0.0001;
+                if (aPlus >= Math.PI * 2) aPlus -= Math.PI * 2;
+                if (isAngleInCone(aPlus)) angles.add(aPlus);
             }
-        });
-    });
+        }
+    };
+    for (let i = 0; i < allWalls.length; i++) {
+        const w = allWalls[i];
+        addEndpointAngles(w.x1, w.y1);
+        addEndpointAngles(w.x2, w.y2);
+    }
 
     allWalls.forEach((wall) => {
         const dx = wall.x2 - wall.x1;
@@ -265,6 +266,46 @@ export function computeVisibilityPolygon(
         sortedAngles = Array.from(angles).sort((a, b) => a - b);
     }
 
+    const NUM_BUCKETS = 32;
+    const TWO_PI = Math.PI * 2;
+    const invBucketWidth = NUM_BUCKETS / TWO_PI;
+    const wallBuckets = Array.from({ length: NUM_BUCKETS }, () => []);
+
+    for (let i = 0; i < allWalls.length; i++) {
+        const wall = allWalls[i];
+        const dx1 = wall.x1 - cx;
+        const dy1 = wall.y1 - cy;
+        const dx2 = wall.x2 - cx;
+        const dy2 = wall.y2 - cy;
+        // If either endpoint is at/very near origin, bin into all buckets
+        if (dx1 * dx1 + dy1 * dy1 < 1e-4 || dx2 * dx2 + dy2 * dy2 < 1e-4) {
+            for (let b = 0; b < NUM_BUCKETS; b++) wallBuckets[b].push(wall);
+            continue;
+        }
+        let a1 = Math.atan2(dy1, dx1);
+        if (a1 < 0) a1 += TWO_PI;
+        let a2 = Math.atan2(dy2, dx2);
+        if (a2 < 0) a2 += TWO_PI;
+
+        let diff = a2 - a1;
+        if (diff < -Math.PI) diff += TWO_PI;
+        if (diff > Math.PI) diff -= TWO_PI;
+
+        // Shortest arc spans from startAng over |diff|; if near pi, bin all buckets to be safe
+        if (Math.abs(diff) >= Math.PI - 0.05) {
+            for (let b = 0; b < NUM_BUCKETS; b++) wallBuckets[b].push(wall);
+            continue;
+        }
+        const startAng = diff >= 0 ? a1 : a2;
+        const span = Math.abs(diff);
+        const startBucket = Math.floor(startAng * invBucketWidth) - 1;
+        const endBucket = Math.floor((startAng + span) * invBucketWidth) + 1;
+        for (let b = startBucket; b <= endBucket; b++) {
+            const idx = ((b % NUM_BUCKETS) + NUM_BUCKETS) % NUM_BUCKETS;
+            wallBuckets[idx].push(wall);
+        }
+    }
+
     const polygon = [];
     if (isAngular) {
         polygon.push({ x: cx, y: cy });
@@ -276,18 +317,24 @@ export function computeVisibilityPolygon(
         const rx = cx + dx * sightRadius;
         const ry = cy + dy * sightRadius;
 
+        let normA = angle % TWO_PI;
+        if (normA < 0) normA += TWO_PI;
+        const bucketIdx = Math.min(NUM_BUCKETS - 1, Math.floor(normA * invBucketWidth));
+        const bucketWalls = wallBuckets[bucketIdx];
+
         let closestT = 1.0;
         let intersectX = rx;
         let intersectY = ry;
 
-        allWalls.forEach((wall) => {
+        for (let i = 0; i < bucketWalls.length; i++) {
+            const wall = bucketWalls[i];
             const intersect = getLineIntersection(cx, cy, rx, ry, wall.x1, wall.y1, wall.x2, wall.y2);
             if (intersect && intersect.t < closestT) {
                 closestT = intersect.t;
                 intersectX = intersect.x;
                 intersectY = intersect.y;
             }
-        });
+        }
 
         polygon.push({ x: intersectX, y: intersectY });
     });

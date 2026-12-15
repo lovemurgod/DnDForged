@@ -404,6 +404,153 @@ compendiumRouter.get(
     }
 );
 
+// Fast paginated/filtered server-side item search (avoids downloading full 13.4MB+ catalog)
+let rawItemsIndexData = null;
+let rawItemsIndexMtime = 0;
+function getRawItemsIndex() {
+    const idxPath = path.join(VTT_DATA_DIR, 'items-index.json');
+    if (fs.existsSync(idxPath)) {
+        try {
+            const stat = fs.statSync(idxPath);
+            if (!rawItemsIndexData || stat.mtimeMs !== rawItemsIndexMtime) {
+                rawItemsIndexMtime = stat.mtimeMs;
+                rawItemsIndexData = JSON.parse(fs.readFileSync(idxPath, 'utf8'));
+            }
+            return rawItemsIndexData;
+        } catch (_) {}
+    }
+    return getRawItemsCatalog();
+}
+
+const SERVER_RARITY_ORDER = {
+    none: 0,
+    mundane: 0,
+    '': 0,
+    common: 1,
+    uncommon: 2,
+    rare: 3,
+    'very rare': 4,
+    legendary: 5,
+    artifact: 6,
+    varies: 7,
+    'unknown (magic)': 8,
+    unknown: 9
+};
+
+compendiumRouter.get('/api/items/search', (req, res) => {
+    const q = String(req.query.q || '')
+        .trim()
+        .toLowerCase();
+    const mode = String(req.query.mode || 'all')
+        .trim()
+        .toLowerCase();
+    const typeFilter = String(req.query.type || '')
+        .trim()
+        .toLowerCase();
+    const rarityFilter = String(req.query.rarity || '')
+        .trim()
+        .toLowerCase();
+    const sourceFilter = String(req.query.source || '')
+        .trim()
+        .toUpperCase();
+    const sortCol = String(req.query.sortCol || 'name')
+        .trim()
+        .toLowerCase();
+    const sortDir = String(req.query.sortDir || 'asc')
+        .trim()
+        .toLowerCase();
+    const includeFacets = req.query.includeFacets === '1' || req.query.includeFacets === 'true';
+    const limit = Math.max(1, Math.min(250, parseInt(req.query.limit, 10) || 50));
+    const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
+
+    const disabledSet = getDisabledSourcesSet(req.query.campaignId || null);
+    const baseItems = getRawItemsIndex();
+    const customItems = loadCustomEntities('items');
+    const combined = baseItems.slice();
+    for (const ci of customItems) {
+        if (!ci || typeof ci !== 'object') continue;
+        const genId =
+            ci.id ||
+            `item_${(ci.name || 'unnamed').toLowerCase().replace(/[^a-z0-9]/g, '_')}_${(ci.source || 'mybrew').toLowerCase()}`;
+        combined.push({
+            id: genId,
+            name: ci.name || 'Unnamed Item',
+            source: ci.source || 'MYBREW',
+            type: ci.type || ci.itemType || 'G',
+            rawType: ci.rawType || ci.type || 'G',
+            rarity: ci.rarity || 'none',
+            value: ci.value || 0,
+            weight: ci.weight || 0
+        });
+    }
+
+    const facetTypes = includeFacets ? new Set() : null;
+    const facetSources = includeFacets ? new Set() : null;
+    const matches = [];
+    for (let i = 0; i < combined.length; i++) {
+        const it = combined[i];
+        if (it.type === 'GV' || String(it.type).startsWith('GV|')) continue;
+        const src = String(it.source || 'PHB').toUpperCase();
+        if (disabledSet.has(src)) continue;
+
+        if (includeFacets) {
+            if (it.type) facetTypes.add(it.type);
+            else if (it.weaponCategory) facetTypes.add(it.weaponCategory);
+            if (it.source) facetSources.add(it.source);
+        }
+
+        const normRarity = String(it.rarity || 'none')
+            .trim()
+            .toLowerCase();
+        const isMundane = !normRarity || normRarity === 'none' || normRarity === 'mundane';
+        if (mode === 'mundane' && !isMundane) continue;
+        if (mode === 'magic' && isMundane) continue;
+
+        if (sourceFilter && sourceFilter !== 'ALL' && src !== sourceFilter) continue;
+        if (typeFilter && typeFilter !== 'all') {
+            const t = String(it.type || it.weaponCategory || '').toLowerCase();
+            const rt = String(it.rawType || '').toLowerCase();
+            if (t !== typeFilter && rt !== typeFilter) continue;
+        }
+        if (rarityFilter && rarityFilter !== 'all') {
+            const effectiveR = isMundane ? 'none' : normRarity;
+            if (effectiveR !== rarityFilter) continue;
+        }
+        if (q) {
+            const nameL = String(it.name || '').toLowerCase();
+            const typeL = String(it.type || it.weaponCategory || '').toLowerCase();
+            const srcL = String(it.source || '').toLowerCase();
+            if (!nameL.includes(q) && !typeL.includes(q) && !srcL.includes(q)) continue;
+        }
+        matches.push(it);
+    }
+
+    if (sortCol === 'rarity') {
+        matches.sort((a, b) => {
+            const ra = SERVER_RARITY_ORDER[String(a.rarity || 'none').toLowerCase()] ?? 99;
+            const rb = SERVER_RARITY_ORDER[String(b.rarity || 'none').toLowerCase()] ?? 99;
+            if (ra !== rb) return sortDir === 'asc' ? ra - rb : rb - ra;
+            return String(a.name || '').localeCompare(String(b.name || ''));
+        });
+    } else if (sortDir === 'desc') {
+        matches.sort((a, b) => String(b.name || '').localeCompare(String(a.name || '')));
+    }
+
+    const payload = {
+        total: matches.length,
+        offset,
+        limit,
+        items: matches.slice(offset, offset + limit)
+    };
+    if (includeFacets) {
+        payload.facets = {
+            types: Array.from(facetTypes).sort((a, b) => a.localeCompare(b)),
+            sources: Array.from(facetSources).sort((a, b) => a.localeCompare(b))
+        };
+    }
+    res.json(payload);
+});
+
 compendiumRouter.get('/api/item/:source/:id', (req, res) => {
     const { source, id } = req.params;
     if (!isValidCompendiumParam(source)) {

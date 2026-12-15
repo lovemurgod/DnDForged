@@ -1,4 +1,4 @@
-export function renderStep4(o){const{bodyEl:d,workingChar:l,candidateClassFeatures:p,candidateRacialTraits:u,candidateBgFeatures:g,optFeatureSections:f,allCandidateAbilities:n,recomputeCandidates:b,updateCountsDisplay:c}=o;d.innerHTML=`
+export function renderStep4(l){const{bodyEl:n,workingChar:o,candidateClassFeatures:x,candidateRacialTraits:m,candidateBgFeatures:g,optFeatureSections:v,allCandidateAbilities:c,recomputeCandidates:y,updateCountsDisplay:p}=l;n.innerHTML=`
         <!-- Action Controls -->
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
             <strong style="color:var(--color-gold-light); font-size:0.95rem;">Features, Background & Traits</strong>
@@ -8,6 +8,14 @@ export function renderStep4(o){const{bodyEl:d,workingChar:l,candidateClassFeatur
                 <button type="button" id="pc-wiz-feat-none-btn" class="btn btn-secondary btn-xs">Deselect All</button>
             </div>
         </div>
+        <div id="pc-wiz-custom-feat-form" style="display:none; flex-direction:column; gap:8px; padding:10px; margin-bottom:10px; border-radius:6px; border:1px solid var(--color-border-subtle); background:rgba(0,0,0,0.35);">
+            <input type="text" id="pc-wiz-custom-feat-name" placeholder="Feature name (required)" style="width:100%; padding:6px 8px; font-size:0.82rem; background:rgba(0,0,0,0.4); border:1px solid var(--color-border-subtle); color:var(--color-text-primary); border-radius:4px;">
+            <textarea id="pc-wiz-custom-feat-desc" placeholder="Feature description (optional)" rows="2" style="width:100%; padding:6px 8px; font-size:0.8rem; background:rgba(0,0,0,0.4); border:1px solid var(--color-border-subtle); color:var(--color-text-primary); border-radius:4px; resize:vertical;"></textarea>
+            <div style="display:flex; justify-content:flex-end; gap:6px;">
+                <button type="button" id="pc-wiz-custom-feat-cancel" class="btn btn-secondary btn-xs">Cancel</button>
+                <button type="button" id="pc-wiz-custom-feat-confirm" class="btn btn-primary btn-xs">Add Trait</button>
+            </div>
+        </div>
 
         <!-- Class Features -->
         <div class="builder-section-box">
@@ -15,7 +23,7 @@ export function renderStep4(o){const{bodyEl:d,workingChar:l,candidateClassFeatur
                 <div style="display:flex; align-items:center; gap:8px;">
                     <i class="fa-solid fa-hat-wizard text-gradient-gold"></i>
                     <strong style="font-size:0.95rem; color:var(--color-gold-base);">Class Features</strong>
-                    <span class="builder-pill">${p.length} Available</span>
+                    <span class="builder-pill">${x.length} Available</span>
                 </div>
                 <div style="position:relative; min-width:180px;">
                     <i class="fa-solid fa-search" style="position:absolute; left:8px; top:50%; transform:translateY(-50%); font-size:0.75rem; color:var(--color-text-muted);"></i>
@@ -23,7 +31,7 @@ export function renderStep4(o){const{bodyEl:d,workingChar:l,candidateClassFeatur
                 </div>
             </div>
             <div id="pc-wiz-class-feats-list" style="display:flex; flex-direction:column; gap:8px;">
-                ${p.map(e=>`
+                ${x.map(e=>`
                     <div class="glass-flat pc-wiz-feat-item" data-text="${(e.name+" "+(e.className||"")+" "+(e.description||"")).toLowerCase()}" style="padding:10px 12px; border-radius:6px; border:1px solid var(--color-border-subtle); display:flex; gap:10px; align-items:flex-start;">
                         <input type="checkbox" class="pc-wiz-feat-chk" data-feat-id="${e.id}" ${e.checked?"checked":""} style="margin-top:4px; accent-color:var(--color-gold-base); cursor:pointer;">
                         <div style="flex:1;">
@@ -55,7 +63,7 @@ export function renderStep4(o){const{bodyEl:d,workingChar:l,candidateClassFeatur
                 <div style="display:flex; align-items:center; gap:8px;">
                     <i class="fa-solid fa-dna text-gradient-gold"></i>
                     <strong style="font-size:0.95rem; color:var(--color-gold-base);">Racial Traits</strong>
-                    <span class="builder-pill">${u.length} Available</span>
+                    <span class="builder-pill">${m.length} Available</span>
                 </div>
                 <div style="position:relative; min-width:180px;">
                     <i class="fa-solid fa-search" style="position:absolute; left:8px; top:50%; transform:translateY(-50%); font-size:0.75rem; color:var(--color-text-muted);"></i>
@@ -63,7 +71,7 @@ export function renderStep4(o){const{bodyEl:d,workingChar:l,candidateClassFeatur
                 </div>
             </div>
             <div id="pc-wiz-racial-feats-list" style="display:flex; flex-direction:column; gap:8px;">
-                ${u.map(e=>`
+                ${m.map(e=>`
                     <div class="glass-flat pc-wiz-feat-item" data-text="${(e.name+" "+(e.description||"")).toLowerCase()}" style="padding:10px 12px; border-radius:6px; border:1px solid var(--color-border-subtle); display:flex; gap:10px; align-items:flex-start;">
                         <input type="checkbox" class="pc-wiz-feat-chk" data-feat-id="${e.id}" ${e.checked?"checked":""} style="margin-top:4px; accent-color:var(--color-gold-base); cursor:pointer;">
                         <div style="flex:1;">
@@ -98,7 +106,7 @@ export function renderStep4(o){const{bodyEl:d,workingChar:l,candidateClassFeatur
                             <div style="flex:1;">
                                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                                     <strong style="color:var(--color-gold-light); font-size:0.9rem;">${e.name}</strong>
-                                    <span class="builder-pill" style="font-size:0.7rem;">Background: ${l.background||"Selected"}</span>
+                                    <span class="builder-pill" style="font-size:0.7rem;">Background: ${o.background||"Selected"}</span>
                                 </div>
                                 <div style="font-size:0.8rem; color:var(--color-text-secondary); margin-top:4px; line-height:1.4;">
                                     ${(e.description||"").replace(/\n/g,"<br>")}
@@ -111,7 +119,7 @@ export function renderStep4(o){const{bodyEl:d,workingChar:l,candidateClassFeatur
         `:""}
 
         <!-- Optional Features & Specializations -->
-        ${f.map((e,t)=>`
+        ${v.map((e,t)=>`
             <div class="builder-section-box">
                 <div class="builder-section-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                     <div style="display:flex; align-items:center; gap:8px;">
@@ -147,13 +155,13 @@ export function renderStep4(o){const{bodyEl:d,workingChar:l,candidateClassFeatur
         `).join("")}
 
         <!-- Custom Added Features -->
-        ${l.customFeatures.length>0?`
+        ${o.customFeatures.length>0?`
             <div class="builder-section-box">
                 <div class="builder-section-header">
                     <strong style="font-size:0.95rem; color:var(--color-gold-base);">Custom / Homebrew Features</strong>
                 </div>
                 <div style="display:flex; flex-direction:column; gap:8px;">
-                    ${l.customFeatures.map((e,t)=>`
+                    ${o.customFeatures.map((e,t)=>`
                         <div class="glass-flat" style="padding:10px 12px; border-radius:6px; border:1px solid var(--color-border-subtle); display:flex; justify-content:space-between; align-items:flex-start;">
                             <div>
                                 <strong style="color:var(--color-gold-light); font-size:0.9rem;">${e.name}</strong>
@@ -165,6 +173,6 @@ export function renderStep4(o){const{bodyEl:d,workingChar:l,candidateClassFeatur
                 </div>
             </div>
         `:""}
-    `,d.querySelectorAll(".pc-wiz-feat-search").forEach(e=>{e.addEventListener("input",t=>{const a=t.target.dataset.target,i=(t.target.value||"").toLowerCase().trim(),s=document.getElementById(a);s&&s.querySelectorAll(".pc-wiz-feat-item").forEach(r=>{const x=r.dataset.text||"";r.style.display=!i||x.includes(i)?"flex":"none"})})}),d.querySelectorAll(".pc-wiz-feat-suboption-sel").forEach(e=>{e.addEventListener("change",t=>{const a=t.target.dataset.featId,i=t.target.value;l.featureSubChoices=l.featureSubChoices||{},l.featureSubChoices[a]=i;const s=p.find(r=>r.id===a);if(s&&s.subOptions){s.subOptionChoice=i;const r=s.subOptions.find(x=>x.name===i);r&&(s.description=(s.baseDescription||"")+`
+    `,n.querySelectorAll(".pc-wiz-feat-search").forEach(e=>{e.addEventListener("input",t=>{const a=t.target.dataset.target,i=(t.target.value||"").toLowerCase().trim(),s=document.getElementById(a);s&&s.querySelectorAll(".pc-wiz-feat-item").forEach(r=>{const b=r.dataset.text||"";r.style.display=!i||b.includes(i)?"flex":"none"})})}),n.querySelectorAll(".pc-wiz-feat-suboption-sel").forEach(e=>{e.addEventListener("change",t=>{const a=t.target.dataset.featId,i=t.target.value;o.featureSubChoices=o.featureSubChoices||{},o.featureSubChoices[a]=i;const s=x.find(r=>r.id===a);if(s&&s.subOptions){s.subOptionChoice=i;const r=s.subOptions.find(b=>b.name===i);r&&(s.description=(s.baseDescription||"")+`
 
-**`+r.name+":** "+(r.description||""))}renderStep4(o)})}),d.querySelectorAll(".pc-wiz-feat-chk").forEach(e=>{e.addEventListener("change",t=>{const a=t.target.dataset.featId,i=n.find(s=>s.id===a);i&&(i.checked=t.target.checked),c()})}),document.getElementById("pc-wiz-feat-all-btn")?.addEventListener("click",()=>{n.forEach(e=>e.checked=!0),renderStep4(o),c()}),document.getElementById("pc-wiz-feat-none-btn")?.addEventListener("click",()=>{n.forEach(e=>e.checked=!1),renderStep4(o),c()}),document.getElementById("pc-wiz-add-custom-feat-btn")?.addEventListener("click",()=>{const e=prompt("Enter feature name:");if(!e)return;const t=prompt("Enter feature description (optional):")||"",a={id:"custom_f_"+Date.now(),name:e.trim(),description:t.trim(),actionType:"passive",category:"Custom Features",checked:!0};l.customFeatures.push(a),n.push(a),renderStep4(o),c()}),d.querySelectorAll(".pc-wiz-del-custom-feat").forEach(e=>{e.addEventListener("click",t=>{const a=parseInt(t.currentTarget.dataset.idx);l.customFeatures.splice(a,1),b().then(()=>renderStep4(o))})})}
+**`+r.name+":** "+(r.description||""))}renderStep4(l)})}),n.querySelectorAll(".pc-wiz-feat-chk").forEach(e=>{e.addEventListener("change",t=>{const a=t.target.dataset.featId,i=c.find(s=>s.id===a);i&&(i.checked=t.target.checked),p()})}),document.getElementById("pc-wiz-feat-all-btn")?.addEventListener("click",()=>{c.forEach(e=>e.checked=!0),renderStep4(l),p()}),document.getElementById("pc-wiz-feat-none-btn")?.addEventListener("click",()=>{c.forEach(e=>e.checked=!1),renderStep4(l),p()});const d=document.getElementById("pc-wiz-custom-feat-form"),u=document.getElementById("pc-wiz-custom-feat-name"),f=document.getElementById("pc-wiz-custom-feat-desc");document.getElementById("pc-wiz-add-custom-feat-btn")?.addEventListener("click",()=>{d&&(d.style.display=d.style.display==="none"?"flex":"none",d.style.display==="flex"&&u?.focus())}),document.getElementById("pc-wiz-custom-feat-cancel")?.addEventListener("click",()=>{d&&(d.style.display="none"),u&&(u.value=""),f&&(f.value="")}),document.getElementById("pc-wiz-custom-feat-confirm")?.addEventListener("click",()=>{const e=(u?.value||"").trim();if(!e)return;const t=(f?.value||"").trim(),a={id:"custom_f_"+Date.now(),name:e,description:t,actionType:"passive",category:"Custom Features",checked:!0};o.customFeatures.push(a),c.push(a),renderStep4(l),p()}),n.querySelectorAll(".pc-wiz-del-custom-feat").forEach(e=>{e.addEventListener("click",t=>{const a=parseInt(t.currentTarget.dataset.idx);o.customFeatures.splice(a,1),y().then(()=>renderStep4(l))})})}

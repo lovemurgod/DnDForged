@@ -450,6 +450,7 @@ function resolveIconSvgUrl(packId, key) {
 let iconMutationObserver = null;
 let iconRefreshQueued = false;
 let isRefreshingIcons = false;
+const pendingIconNodes = new Set();
 
 function findMappedIconKey(el) {
     if (!el || !el.classList) return null;
@@ -460,6 +461,50 @@ function findMappedIconKey(el) {
     return null;
 }
 
+function flushPendingIconNodes() {
+    if (typeof document === 'undefined' || isRefreshingIcons || pendingIconNodes.size === 0) {
+        pendingIconNodes.clear();
+        return;
+    }
+    const pack = getIconPack();
+    if (pack === 'fontawesome') {
+        pendingIconNodes.clear();
+        return;
+    }
+    isRefreshingIcons = true;
+    try {
+        const nodesToProcess = Array.from(pendingIconNodes);
+        pendingIconNodes.clear();
+        const seen = new Set();
+        const processIconEl = (el) => {
+            if (!el || seen.has(el) || !el.isConnected) return;
+            if (el.closest?.('#config-icon-pack-select')) return;
+            seen.add(el);
+            if (!el.dataset.vttIcon) {
+                const mappedKey = findMappedIconKey(el);
+                if (mappedKey) {
+                    el.dataset.vttIcon = mappedKey;
+                    el.dataset.vttFa = el.className;
+                }
+            }
+            applyIconPackToElement(el, pack);
+        };
+
+        for (const node of nodesToProcess) {
+            if (!node || !node.isConnected) continue;
+            if (node.matches?.('i[class*="fa-"], [data-vtt-icon]')) {
+                processIconEl(node);
+            }
+            node.querySelectorAll?.('i[class*="fa-"]:not([data-vtt-icon]), [data-vtt-icon]').forEach(processIconEl);
+        }
+    } finally {
+        if (iconMutationObserver) {
+            iconMutationObserver.takeRecords();
+        }
+        isRefreshingIcons = false;
+    }
+}
+
 function ensureIconMutationObserver(pack) {
     if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
     if (pack === 'fontawesome') {
@@ -467,12 +512,13 @@ function ensureIconMutationObserver(pack) {
             iconMutationObserver.disconnect();
             iconMutationObserver = null;
         }
+        pendingIconNodes.clear();
         return;
     }
     if (iconMutationObserver || !document.body) return;
     iconMutationObserver = new MutationObserver((mutations) => {
-        if (isRefreshingIcons || iconRefreshQueued) return;
-        let needsRefresh = false;
+        if (isRefreshingIcons) return;
+        let hasPending = false;
         for (const m of mutations) {
             if (m.type === 'attributes' && m.target && m.target.nodeType === 1) {
                 const target = m.target;
@@ -484,28 +530,27 @@ function ensureIconMutationObserver(pack) {
                 ) {
                     target.dataset.vttIcon = mappedKey;
                     target.dataset.vttFa = target.className;
-                    needsRefresh = true;
+                    pendingIconNodes.add(target);
+                    hasPending = true;
                 }
                 continue;
             }
             for (const node of m.addedNodes) {
                 if (
                     node.nodeType === 1 &&
-                    (node.matches?.('i[class*="fa-"]') || node.querySelector?.('i[class*="fa-"]'))
+                    (node.matches?.('i[class*="fa-"], [data-vtt-icon]') ||
+                        node.querySelector?.('i[class*="fa-"], [data-vtt-icon]'))
                 ) {
-                    needsRefresh = true;
-                    break;
+                    pendingIconNodes.add(node);
+                    hasPending = true;
                 }
             }
-            if (needsRefresh) break;
         }
-        if (!needsRefresh) return;
+        if (!hasPending || iconRefreshQueued) return;
         iconRefreshQueued = true;
         setTimeout(() => {
             iconRefreshQueued = false;
-            if (getIconPack() !== 'fontawesome') {
-                refreshDomIconPack();
-            }
+            flushPendingIconNodes();
         }, 0);
     });
     iconMutationObserver.observe(document.body, {
@@ -582,6 +627,45 @@ const FA_PRESERVE_MODIFIERS = new Set([
     'fa-xl'
 ]);
 
+function applyIconPackToElement(el, pack) {
+    const key = el.dataset?.vttIcon;
+    if (!key || !FA_ICON_CLASSES[key]) return;
+    const isPackEl = el.classList.contains('vtt-pack-icon');
+    if (pack === 'fontawesome' && !isPackEl) return;
+
+    const safeKey = FA_ICON_CLASSES[key] ? key : 'slashing';
+    const expectedUrl = pack === 'fontawesome' ? '' : `url('${resolveIconSvgUrl(pack, safeKey)}')`;
+    if (
+        pack !== 'fontawesome' &&
+        isPackEl &&
+        el.dataset.vttPack === pack &&
+        el.style?.getPropertyValue('--vtt-icon-url') === expectedUrl
+    ) {
+        return;
+    }
+
+    if (pack === 'fontawesome') {
+        const faClasses = (el.dataset.vttFa || FA_ICON_CLASSES[safeKey]).split(/\s+/).filter(Boolean);
+        const extraClasses = Array.from(el.classList).filter(
+            (c) => !FA_STYLE_PREFIX_SET.has(c) && !c.startsWith('fa-')
+        );
+        el.className = Array.from(new Set([...faClasses, ...extraClasses])).join(' ');
+        el.style.removeProperty('--vtt-icon-url');
+        delete el.dataset.vttPack;
+        return;
+    }
+
+    if (!el.dataset.vttFa) {
+        el.dataset.vttFa = el.className;
+    }
+    const keptClasses = Array.from(el.classList).filter(
+        (c) => !FA_STYLE_PREFIX_SET.has(c) && (!c.startsWith('fa-') || FA_PRESERVE_MODIFIERS.has(c))
+    );
+    el.className = Array.from(new Set(['vtt-pack-icon', ...keptClasses])).join(' ');
+    el.dataset.vttPack = pack;
+    el.style.setProperty('--vtt-icon-url', expectedUrl);
+}
+
 export function refreshDomIconPack() {
     if (typeof document === 'undefined' || isRefreshingIcons) return;
     isRefreshingIcons = true;
@@ -603,42 +687,7 @@ export function refreshDomIconPack() {
         }
 
         document.querySelectorAll('[data-vtt-icon]').forEach((el) => {
-            const key = el.dataset.vttIcon;
-            if (!key || !FA_ICON_CLASSES[key]) return;
-            const isPackEl = el.classList.contains('vtt-pack-icon');
-            if (pack === 'fontawesome' && !isPackEl) return;
-
-            const safeKey = FA_ICON_CLASSES[key] ? key : 'slashing';
-            const expectedUrl = pack === 'fontawesome' ? '' : `url('${resolveIconSvgUrl(pack, safeKey)}')`;
-            if (
-                pack !== 'fontawesome' &&
-                isPackEl &&
-                el.dataset.vttPack === pack &&
-                el.style?.getPropertyValue('--vtt-icon-url') === expectedUrl
-            ) {
-                return;
-            }
-
-            if (pack === 'fontawesome') {
-                const faClasses = (el.dataset.vttFa || FA_ICON_CLASSES[safeKey]).split(/\s+/).filter(Boolean);
-                const extraClasses = Array.from(el.classList).filter(
-                    (c) => !FA_STYLE_PREFIX_SET.has(c) && !c.startsWith('fa-')
-                );
-                el.className = Array.from(new Set([...faClasses, ...extraClasses])).join(' ');
-                el.style.removeProperty('--vtt-icon-url');
-                delete el.dataset.vttPack;
-                return;
-            }
-
-            if (!el.dataset.vttFa) {
-                el.dataset.vttFa = el.className;
-            }
-            const keptClasses = Array.from(el.classList).filter(
-                (c) => !FA_STYLE_PREFIX_SET.has(c) && (!c.startsWith('fa-') || FA_PRESERVE_MODIFIERS.has(c))
-            );
-            el.className = Array.from(new Set(['vtt-pack-icon', ...keptClasses])).join(' ');
-            el.dataset.vttPack = pack;
-            el.style.setProperty('--vtt-icon-url', expectedUrl);
+            applyIconPackToElement(el, pack);
         });
     } finally {
         if (iconMutationObserver) {

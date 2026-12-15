@@ -1,6 +1,12 @@
 import assert from 'assert';
 import fs from 'fs';
 import path from 'path';
+import { JSDOM } from 'jsdom';
+import {
+    simulateRoll,
+    evaluateAbilityFormula,
+    evaluateAbilityMaxUses
+} from '../vtt/js/player-sheet/vtt-sheet-rolls.js';
 
 // Calculation engines
 import {
@@ -448,6 +454,148 @@ console.log('\n[TEST 7] Testing ASAR Packaging Configuration...');
     assert.strictEqual(srd.asar, true, 'electron-builder-srd.json asar must be true');
 
     console.log('  ✓ ASAR packaging enabled in package.json and electron-builder-srd.json.');
+}
+
+// ─── TEST 8: Spell Prep, Filter Persistence, Bold Markdown & Fallback Dice ──
+console.log('\n[TEST 8] Testing Spell Prep Regression Fixes, Bold Markdown & Fallback Dice...');
+{
+    const { wireSpellsEvents } = await import('../vtt/js/player-sheet/vtt-sheet-spells-tab.js');
+    const { renderSpellRowHtml } = await import('../vtt/js/vtt-spell-manager.js');
+
+    // 1. findPlayerSpell level-boundary check
+    const multiLevelChar = {
+        spells: {
+            level1: [{ name: 'Shield', prepared: true }],
+            level2: [{ name: 'Misty Step', prepared: false }]
+        }
+    };
+    assert.strictEqual(
+        findPlayerSpell(multiLevelChar, 'level1', 0, 'Misty Step').name,
+        'Shield',
+        'findPlayerSpell does not cross level boundaries when level list exists'
+    );
+
+    // 2. Inventory bold markdown regex fix
+    const eqChar = {
+        equipment: [{ id: 'e1', name: 'Potion', qty: 1, weight: 0.5, description: '**Heals** 2d4+2 **HP**' }]
+    };
+    const eqHtml = renderEquipmentHtml(eqChar, { getProfBonus: () => 2 });
+    assert.ok(eqHtml.includes('<b>Heals</b> 2d4+2 <b>HP</b>'), 'Multiple bold spans render without eating middle text');
+
+    // 3. Fallback dice roller dl / dh
+    const rollDl = simulateRoll('4d6dl1');
+    assert.strictEqual(rollDl.diceList.length, 4, '4d6dl1 rolls 4 dice');
+    assert.strictEqual(rollDl.diceList.filter((d) => d.isDropped).length, 1, '4d6dl1 drops exactly 1 die');
+    const rollDh = simulateRoll('4d6dh2');
+    assert.strictEqual(rollDh.diceList.filter((d) => d.isDropped).length, 2, '4d6dh2 drops exactly 2 dice');
+
+    // 4. JSDOM: String-format spell prep toggle & filter persistence across re-render
+    const dom = new JSDOM('<!doctype html><html><body><div id="ps-spells"></div></body></html>');
+    const prevDoc = globalThis.document;
+    const prevWin = globalThis.window;
+    globalThis.document = dom.window.document;
+    globalThis.window = dom.window;
+
+    try {
+        const testChar = {
+            name: 'Prep Tester',
+            spells: {
+                level1: ['{@spell Bless|PHB}', { name: 'Cure Wounds', prepared: false }]
+            },
+            spellSlots: { level1: { current: 2, max: 2 } }
+        };
+        let savedCount = 0;
+        const ctx = {
+            getCurrentChar: () => testChar,
+            saveAndEmit: () => {
+                savedCount += 1;
+            },
+            renderSpellRowHtml: (sp, slKey, idx, isAllTab) =>
+                renderSpellRowHtml(sp, slKey, idx, { allowEdit: true, isAllTab, classPrefix: 'pc-spell-' }),
+            renderSheetData: (c) => {
+                const container = dom.window.document.getElementById('ps-spells');
+                container.innerHTML = renderSpellsHtml(c, ctx);
+                wireSpellsEvents(c, ctx);
+            },
+            activeSpellTab: 'all'
+        };
+
+        ctx.renderSheetData(testChar);
+        const searchEl = dom.window.document.getElementById('all-spells-search');
+        const prepChk = dom.window.document.getElementById('all-spells-prep-only');
+        searchEl.value = 'Bless';
+        searchEl.dispatchEvent(new dom.window.Event('input'));
+        prepChk.checked = true;
+        prepChk.dispatchEvent(new dom.window.Event('change'));
+
+        const prepBtn = dom.window.document.querySelector(
+            '#spell-page-all .pc-spell-prep-toggle[data-level="level1"][data-idx="0"]'
+        );
+        assert.ok(prepBtn, 'Prep toggle button rendered for string spell');
+        prepBtn.click();
+
+        assert.strictEqual(
+            typeof testChar.spells.level1[0],
+            'object',
+            'String spell upgraded to object on prep toggle'
+        );
+        assert.strictEqual(testChar.spells.level1[0].name, 'Bless', 'Upgraded spell preserves name');
+        assert.strictEqual(testChar.spells.level1[0].prepared, false, 'Prepared toggled from true to false');
+        assert.strictEqual(savedCount, 1, 'saveAndEmit called once');
+
+        const searchAfter = dom.window.document.getElementById('all-spells-search');
+        const prepAfter = dom.window.document.getElementById('all-spells-prep-only');
+        assert.strictEqual(searchAfter.value, 'Bless', 'All Spells search query preserved after re-render');
+        assert.strictEqual(prepAfter.checked, true, 'Show Prepared Only checkbox preserved after re-render');
+    } finally {
+        globalThis.document = prevDoc;
+        globalThis.window = prevWin;
+    }
+
+    console.log('  ✓ Spell prep regression, filter persistence, bold markdown, and dl/dh fallback verified.');
+}
+
+// ─── TEST 9: Ability Card Stat Scaling, Max Uses & Electron Prompt Guard ──
+console.log('\n[TEST 9] Testing Ability Card Stat Scaling Modifiers & Builder Prompt Guard...');
+{
+    const fighter = {
+        level: 5,
+        classes: [{ name: 'Fighter', level: 5 }],
+        stats: { str: 18, dex: 14, con: 16, int: 8, wis: 12, cha: 10 },
+        statMods: { str: 0, dex: 2, con: 0, int: 0, wis: 0, cha: 0 }
+    };
+
+    // Structured formulaConfig stat scaling
+    assert.strictEqual(
+        evaluateAbilityFormula('1d8 + @str', { baseDice: '1d8', scalingMod: 'STR', extraBonus: 0 }, fighter),
+        '1d8+4',
+        'STR 18 -> +4 scaling modifier'
+    );
+    assert.strictEqual(
+        evaluateAbilityFormula('1d6 + @dex', { baseDice: '1d6', scalingMod: 'DEX', extraBonus: 1 }, fighter),
+        '1d6+3+1',
+        'DEX 14 + 2 statMod = 16 -> +3 scaling modifier'
+    );
+    assert.strictEqual(
+        evaluateAbilityFormula('1d4 + @int', { baseDice: '1d4', scalingMod: 'INT', extraBonus: 0 }, fighter),
+        '1d4-1',
+        'INT 8 -> -1 scaling modifier'
+    );
+
+    // Raw formula token replacement (@str..@cha)
+    assert.strictEqual(evaluateAbilityFormula('1d10 + @con + @pb', null, fighter), '1d10+3+3', '@con and @pb resolve');
+
+    // Dynamic usesMax
+    assert.strictEqual(evaluateAbilityMaxUses('STR', fighter), 4, 'usesMax STR resolves to +4');
+    assert.strictEqual(evaluateAbilityMaxUses('PB', fighter), 3, 'usesMax PB resolves to +3');
+
+    // Electron prompt() guard in builder steps
+    const step1Src = fs.readFileSync(path.resolve('vtt/js/player-sheet/builder/step1-identity.js'), 'utf8');
+    const step4Src = fs.readFileSync(path.resolve('vtt/js/player-sheet/builder/step4-features.js'), 'utf8');
+    assert.strictEqual(/\bprompt\s*\(/.test(step1Src), false, 'step1-identity.js must not call native prompt()');
+    assert.strictEqual(/\bprompt\s*\(/.test(step4Src), false, 'step4-features.js must not call native prompt()');
+
+    console.log('  ✓ Ability card stat scaling, dynamic usesMax, and Electron prompt guard verified.');
 }
 
 console.log('\n======================================================');

@@ -62,6 +62,45 @@ export function isTokenWithinSelection(token, rect, getTokenDrawDimensions) {
     return token.x <= maxX && tokenRight >= minX && token.y <= maxY && tokenBottom >= minY;
 }
 
+let _cachedTokensRef = null;
+let _cachedSortedTokens = [];
+
+function getSortedTokenEntries(tokens) {
+    if (tokens === _cachedTokensRef) {
+        let count = 0;
+        for (const id in tokens) {
+            if (Object.prototype.hasOwnProperty.call(tokens, id)) count++;
+        }
+        if (count === _cachedSortedTokens.length) {
+            let valid = true;
+            for (let i = 0; i < _cachedSortedTokens.length; i++) {
+                const entry = _cachedSortedTokens[i];
+                const cur = tokens[entry.id];
+                if (cur !== entry.token || (cur?.zIndex || 0) !== entry.zIndex) {
+                    valid = false;
+                    break;
+                }
+            }
+            if (valid) return _cachedSortedTokens;
+        }
+    }
+    const entries = Object.entries(tokens).map(([id, t], idx) => ({
+        id,
+        token: t,
+        zIndex: t?.zIndex || 0,
+        originalIndex: idx
+    }));
+    // Sort descending by zIndex, then descending by original insertion index (topmost visual element first)
+    entries.sort((a, b) => {
+        const zDiff = b.zIndex - a.zIndex;
+        if (zDiff !== 0) return zDiff;
+        return b.originalIndex - a.originalIndex;
+    });
+    _cachedTokensRef = tokens;
+    _cachedSortedTokens = entries;
+    return entries;
+}
+
 export function getTokenAtPoint(mouse, requireControl = true, matchLayer = true, touchRadius = 0, context = {}) {
     const tokens = context.tokens;
     if (!tokens || !mouse) return null;
@@ -73,21 +112,25 @@ export function getTokenAtPoint(mouse, requireControl = true, matchLayer = true,
     )
         return null;
 
-    const tokenEntries = Object.entries(tokens).map(([id, t], idx) => ({ id, token: t, originalIndex: idx }));
-    // Sort descending by zIndex, then descending by original insertion index (topmost visual element first)
-    tokenEntries.sort((a, b) => {
-        const zDiff = (b.token.zIndex || 0) - (a.token.zIndex || 0);
-        if (zDiff !== 0) return zDiff;
-        return b.originalIndex - a.originalIndex;
-    });
-
     const r = Math.max(0, touchRadius || 0);
     const activeLayer = context.activeLayer || 'token';
     const isControlFn = context.isTokenControlledByPlayer || ((t) => isTokenControlledByPlayer(t, false, context));
     const getDimsFn = context.getTokenDrawDimensions || (() => ({ drawW: 50, drawH: 50 }));
     const isVisibleFn = context.isPointVisible || (() => true);
 
-    for (const { token } of tokenEntries) {
+    const candidateTokens = context.tokenSpatialIndex
+        ? context.tokenSpatialIndex.queryPoint(
+              mouse.x,
+              mouse.y,
+              r,
+              tokens,
+              getDimsFn,
+              context.mapWidth || 10000,
+              context.mapHeight || 10000
+          )
+        : getSortedTokenEntries(tokens).map((e) => e.token);
+
+    for (const token of candidateTokens) {
         if (!token) continue;
         const tokenLayer = token.layer || 'token';
         if (matchLayer && tokenLayer !== activeLayer) continue;
@@ -153,6 +196,20 @@ export function setupViewportControls(context = {}) {
     const viewport =
         context.viewport || (typeof document !== 'undefined' ? document.getElementById('vtt-canvas-viewport') : null);
 
+    let pendingWheelRaf = null;
+    const scheduleWheelTransform = () => {
+        if (typeof requestAnimationFrame !== 'function') {
+            context.updateContainerTransform?.();
+            return;
+        }
+        if (pendingWheelRaf === null) {
+            pendingWheelRaf = requestAnimationFrame(() => {
+                pendingWheelRaf = null;
+                context.updateContainerTransform?.();
+            });
+        }
+    };
+
     canvasInteraction.addEventListener(
         'wheel',
         (e) => {
@@ -163,11 +220,9 @@ export function setupViewportControls(context = {}) {
             const isZoomGesture = e.ctrlKey || e.deltaMode !== 0 || Math.abs(e.deltaY) >= 50;
 
             if (isZoomGesture) {
-                // Zoom gesture (Pinch-to-zoom, Ctrl+Wheel, or notched mousewheel)
                 const zoomFactor = e.ctrlKey ? Math.exp(-e.deltaY * 0.01) : e.deltaY > 0 ? 0.9 : 1.1;
-
                 if (!viewport) return;
-                const vr = viewport.getBoundingClientRect();
+                const vr = context.getViewportRect ? context.getViewportRect() : viewport.getBoundingClientRect();
                 const mouseX = e.clientX - vr.left;
                 const mouseY = e.clientY - vr.top;
 
@@ -180,14 +235,12 @@ export function setupViewportControls(context = {}) {
                 context.panX = mouseX - targetX * context.zoom;
                 context.panY = mouseY - targetY * context.zoom;
 
-                context.updateContainerTransform?.();
-                (context.renderInteractionOnly || context.renderAll)?.();
+                scheduleWheelTransform();
             } else {
                 // Two-finger trackpad panning (Modern CAD / Figma / Roll20 style)
                 context.panX -= e.deltaX;
                 context.panY -= e.deltaY;
-                context.updateContainerTransform?.();
-                (context.renderInteractionOnly || context.renderAll)?.();
+                scheduleWheelTransform();
             }
         },
         { passive: false }
@@ -404,6 +457,14 @@ export function setupToolControls(context = {}) {
                 e.target.closest(
                     '#vtt-controls, #btn-layers, #vtt-mobile-tools-fab, #vtt-mobile-tools-menu, .mobile-tool-item'
                 )
+            ) {
+                return;
+            }
+
+            if (
+                (context.activeTool === 'measure' || context.activeTool === 'shape') &&
+                e.target.closest &&
+                e.target.closest('#vtt-canvas-viewport')
             ) {
                 return;
             }

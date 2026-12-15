@@ -49,21 +49,32 @@ export function initVttDataBridge(vtt) {
         movementTypes: 'OR'
     };
 
-    // In-memory cache for full creature statblocks
+    // In-memory bounded LRU cache for full creature statblocks
+    const MAX_CREATURE_CACHE = 500;
     const creatureCache = new Map();
+    function setCreatureCacheEntry(k, val) {
+        if (creatureCache.has(k)) creatureCache.delete(k);
+        while (creatureCache.size >= MAX_CREATURE_CACHE) {
+            const oldest = creatureCache.keys().next().value;
+            if (oldest === undefined) break;
+            creatureCache.delete(oldest);
+        }
+        creatureCache.set(k, val);
+    }
 
     async function fetchFullCreature(source, idOrName) {
         if (!source || !idOrName) return null;
-        const key = `${source.toLowerCase()}|${idOrName.toLowerCase()}`;
+        const srcLower = source.toLowerCase();
+        const key = `${srcLower}|${idOrName.toLowerCase()}`;
         if (creatureCache.has(key)) return creatureCache.get(key);
 
         try {
             const res = await fetch(`/api/creature/${encodeURIComponent(source)}/${encodeURIComponent(idOrName)}`);
             if (res.ok) {
                 const data = await res.json();
-                creatureCache.set(key, data);
-                if (data.id) creatureCache.set(`${source.toLowerCase()}|${data.id.toLowerCase()}`, data);
-                if (data.name) creatureCache.set(`${source.toLowerCase()}|${data.name.toLowerCase()}`, data);
+                setCreatureCacheEntry(key, data);
+                if (data.id) setCreatureCacheEntry(`${srcLower}|${data.id.toLowerCase()}`, data);
+                if (data.name) setCreatureCacheEntry(`${srcLower}|${data.name.toLowerCase()}`, data);
                 return data;
             }
         } catch (err) {
@@ -72,21 +83,28 @@ export function initVttDataBridge(vtt) {
 
         // Resilient static partition fallback
         try {
-            let partRes = await fetch(`/data/bestiary-normalized/bestiary-${source.toLowerCase()}.json`);
-            if (!partRes.ok) partRes = await fetch(`data/bestiary-normalized/bestiary-${source.toLowerCase()}.json`);
+            let partRes = await fetch(`/data/bestiary-normalized/bestiary-${srcLower}.json`);
+            if (!partRes.ok) partRes = await fetch(`data/bestiary-normalized/bestiary-${srcLower}.json`);
             if (partRes.ok) {
                 const partition = await partRes.json();
                 const clean = idOrName.toLowerCase();
-                const found = partition.find(
-                    (m) =>
-                        m.id?.toLowerCase() === clean ||
-                        m.name?.toLowerCase() === clean ||
-                        m.id?.toLowerCase() === `creature_${clean.replace(/ /g, '_')}_${source.toLowerCase()}`
-                );
+                let found = null;
+                if (Array.isArray(partition)) {
+                    for (const m of partition) {
+                        if (m.id) setCreatureCacheEntry(`${srcLower}|${m.id.toLowerCase()}`, m);
+                        if (m.name) setCreatureCacheEntry(`${srcLower}|${m.name.toLowerCase()}`, m);
+                        if (
+                            !found &&
+                            (m.id?.toLowerCase() === clean ||
+                                m.name?.toLowerCase() === clean ||
+                                m.id?.toLowerCase() === `creature_${clean.replace(/ /g, '_')}_${srcLower}`)
+                        ) {
+                            found = m;
+                        }
+                    }
+                }
                 if (found) {
-                    creatureCache.set(key, found);
-                    if (found.id) creatureCache.set(`${source.toLowerCase()}|${found.id.toLowerCase()}`, found);
-                    if (found.name) creatureCache.set(`${source.toLowerCase()}|${found.name.toLowerCase()}`, found);
+                    setCreatureCacheEntry(key, found);
                     return found;
                 }
             }
@@ -101,10 +119,9 @@ export function initVttDataBridge(vtt) {
     // Map importer cache
     let mapCatalog = null;
 
-    // Load normalized D&D 5e Bestiary Catalog (deduplicated per campaignId)
+    // Load normalized D&D 5e Bestiary Catalog (deferred to idle or first Bestiary tab open)
     let _bestiaryInFlight = null;
     let _bestiaryLoadedCampId = null;
-    loadBestiaryData();
     initSidebarResizer();
 
     async function loadBestiaryData(explicitCampId = null, force = false) {
@@ -222,7 +239,10 @@ export function initVttDataBridge(vtt) {
         });
     }
 
+    let filterListenersBound = false;
     function setupFilterListeners() {
+        if (filterListenersBound) return;
+        filterListenersBound = true;
         const tableHeader = document.getElementById('bestiary-table-header');
         if (tableHeader) {
             tableHeader.querySelectorAll('.bestiary-th-sort').forEach((th) => {
@@ -790,13 +810,6 @@ export function initVttDataBridge(vtt) {
         });
     }
 
-    // Live search filter
-    if (searchInput) {
-        searchInput.addEventListener('input', () => {
-            applyMonsterFilters();
-        });
-    }
-
     // Translate 5etools sizes (S, M, L, H, G) to grid square sizes
     function translateSizeCategory(sizeLetter) {
         if (!sizeLetter) return 1;
@@ -1005,7 +1018,10 @@ export function initVttDataBridge(vtt) {
                 pixelWidth: pixelWidth,
                 pixelHeight: pixelHeight,
                 isPlayer: false,
-                layer: canvasEngine.getActiveLayer(),
+                layer: (() => {
+                    const l = canvasEngine.getActiveLayer();
+                    return l === 'map' || l === 'gm' ? l : 'token';
+                })(),
                 monsterData: null
             };
             const snap = snapToCoords(token.x, token.y, grid);
@@ -1556,7 +1572,10 @@ export function initVttDataBridge(vtt) {
                         pixelWidth: pixelWidth,
                         pixelHeight: pixelHeight,
                         isPlayer: false,
-                        layer: canvasEngine.getActiveLayer(),
+                        layer: (() => {
+                            const l = canvasEngine.getActiveLayer();
+                            return l === 'map' || l === 'gm' ? l : 'token';
+                        })(),
                         monsterData: null
                     };
 
@@ -3236,6 +3255,18 @@ export function initVttDataBridge(vtt) {
     }
 
     initTokenDropSettingsModal();
+
+    // Lazy-load bestiary catalog when the Library tab or Token Drop modal is opened
+    const lazyLoadBestiaryOnOpen = () => {
+        if (!Array.isArray(monsters) || monsters.length === 0) {
+            loadBestiaryData();
+        }
+    };
+    document.querySelector('[data-tab="tab-library"]')?.addEventListener('click', lazyLoadBestiaryOnOpen);
+    document.getElementById('btn-token-drop')?.addEventListener('click', lazyLoadBestiaryOnOpen);
+    document
+        .querySelector('.token-drop-tab-btn[data-tab="bestiary"]')
+        ?.addEventListener('click', lazyLoadBestiaryOnOpen);
 
     window.VTT = window.VTT || {};
     window.VTT.initTokenDropSettingsModal = initTokenDropSettingsModal;

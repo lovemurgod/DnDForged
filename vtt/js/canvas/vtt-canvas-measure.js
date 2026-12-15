@@ -16,16 +16,17 @@ export function getGridDistanceSettings(g) {
     return { val, unit, diagonalRule };
 }
 
-export function calcPointsDistance(p1, p2, g, carryOverDiagonals = 0) {
+export function calcPointsDistance(p1, p2, g, carryOverDiagonals = 0, options = {}) {
     if (!p1 || !p2) return { distance: 0, diagonals: 0 };
     const pxPerCell = (g?.size || 50) * (g?.scale || 1.0) || 50;
     const { val, diagonalRule } = getGridDistanceSettings(g);
     const isHex = typeof g?.type === 'string' && g.type.startsWith('hex');
+    const freeMeasure = Boolean(options?.freeMeasure);
 
     const dx = Math.abs(p2.x - p1.x);
     const dy = Math.abs(p2.y - p1.y);
 
-    if (isHex) {
+    if (isHex || freeMeasure) {
         const distPx = Math.hypot(dx, dy);
         const cells = distPx / pxPerCell;
         return { distance: cells * val, diagonals: 0 };
@@ -65,23 +66,27 @@ export function calcPointsDistance(p1, p2, g, carryOverDiagonals = 0) {
     };
 }
 
-export function calcPolylineGridDistance(points, g) {
+export function calcPolylineGridDistance(points, g, options = {}) {
     if (!Array.isArray(points) || points.length < 2) return 0;
     let totalDist = 0;
     let carryDiagonals = 0;
     for (let i = 1; i < points.length; i++) {
-        const seg = calcPointsDistance(points[i - 1], points[i], g, carryDiagonals);
+        const seg = calcPointsDistance(points[i - 1], points[i], g, carryDiagonals, options);
         totalDist += seg.distance;
         carryDiagonals += seg.diagonals;
     }
     return totalDist;
 }
 
-export function formatDistanceResult(totalDist, g) {
+export function formatDistanceResult(totalDist, g, options = {}) {
     const { val, unit } = getGridDistanceSettings(g);
+    const freeMeasure = Boolean(options?.freeMeasure);
     let roundedDist;
-    if (unit.toLowerCase() === 'ft' && val === 5) {
-        roundedDist = Math.round(totalDist / 5) * 5;
+    if (freeMeasure) {
+        roundedDist = Math.round(totalDist * 10) / 10;
+        if (Number.isInteger(roundedDist)) roundedDist = Math.round(roundedDist);
+    } else if (unit.toLowerCase() === 'ft' && val === 5) {
+        roundedDist = Math.round(totalDist / 2.5) * 2.5;
     } else if (val >= 1) {
         roundedDist = Math.round(totalDist * 10) / 10;
         if (Number.isInteger(roundedDist)) roundedDist = Math.round(roundedDist);
@@ -96,24 +101,24 @@ export function formatDistanceResult(totalDist, g) {
     };
 }
 
-export function calcDistanceFormatted(pixelsOrDistance, g, pointsOrCoords = null) {
+export function calcDistanceFormatted(pixelsOrDistance, g, pointsOrCoords = null, options = {}) {
     if (Array.isArray(pointsOrCoords) && pointsOrCoords.length >= 2) {
-        const totalDist = calcPolylineGridDistance(pointsOrCoords, g);
-        return formatDistanceResult(totalDist, g);
+        const totalDist = calcPolylineGridDistance(pointsOrCoords, g, options);
+        return formatDistanceResult(totalDist, g, options);
     } else if (pointsOrCoords && pointsOrCoords.start && pointsOrCoords.end) {
-        const totalDist = calcPointsDistance(pointsOrCoords.start, pointsOrCoords.end, g).distance;
-        return formatDistanceResult(totalDist, g);
+        const totalDist = calcPointsDistance(pointsOrCoords.start, pointsOrCoords.end, g, 0, options).distance;
+        return formatDistanceResult(totalDist, g, options);
     } else if (typeof pixelsOrDistance === 'number') {
         const pxPerCell = (g?.size || 50) * (g?.scale || 1.0) || 50;
         const { val } = getGridDistanceSettings(g);
         const cells = pixelsOrDistance / pxPerCell;
-        return formatDistanceResult(cells * val, g);
+        return formatDistanceResult(cells * val, g, options);
     }
-    return formatDistanceResult(0, g);
+    return formatDistanceResult(0, g, options);
 }
 
-export function calcDistanceFt(pixelsOrDistance, g, pointsOrCoords = null) {
-    return calcDistanceFormatted(pixelsOrDistance, g, pointsOrCoords).distance;
+export function calcDistanceFt(pixelsOrDistance, g, pointsOrCoords = null, options = {}) {
+    return calcDistanceFormatted(pixelsOrDistance, g, pointsOrCoords, options).distance;
 }
 
 export function drawMeasurementTemplate(
@@ -132,7 +137,8 @@ export function drawMeasurementTemplate(
     resolveRulerPortalBendingFn = null,
     zoomLevel = 1.0,
     panCoords = null,
-    coneAngle = null
+    coneAngle = null,
+    freeMeasure = false
 ) {
     if (!startPoint || !endPoint) return;
     const fillColor = color || '#00ffff';
@@ -184,7 +190,7 @@ export function drawMeasurementTemplate(
         ctx.setLineDash([]);
 
         distancePx = radius;
-        shapeDistInfo = calcDistanceFormatted(null, activeGrid, { start: startPoint, end: endPoint });
+        shapeDistInfo = calcDistanceFormatted(null, activeGrid, { start: startPoint, end: endPoint }, { freeMeasure });
     } else if (shapeType === 'square') {
         const halfSide = radius;
         let rx = startPoint.x,
@@ -209,7 +215,7 @@ export function drawMeasurementTemplate(
         ctx.stroke();
 
         distancePx = side;
-        shapeDistInfo = calcDistanceFormatted(side, activeGrid);
+        shapeDistInfo = calcDistanceFormatted(side, activeGrid, null, { freeMeasure });
     } else if (shapeType === 'cone') {
         const angle = Math.atan2(dy, dx);
         const resolvedAngleDeg =
@@ -250,7 +256,7 @@ export function drawMeasurementTemplate(
         }
 
         distancePx = radius;
-        shapeDistInfo = calcDistanceFormatted(null, activeGrid, { start: startPoint, end: endPoint });
+        shapeDistInfo = calcDistanceFormatted(null, activeGrid, { start: startPoint, end: endPoint }, { freeMeasure });
     } else if (shapeType === 'beam') {
         const angle = Math.atan2(dy, dx);
         const length = radius;
@@ -276,7 +282,7 @@ export function drawMeasurementTemplate(
         ctx.stroke();
 
         distancePx = length;
-        shapeDistInfo = calcDistanceFormatted(null, activeGrid, { start: startPoint, end: endPoint });
+        shapeDistInfo = calcDistanceFormatted(null, activeGrid, { start: startPoint, end: endPoint }, { freeMeasure });
     } else {
         // Default: line (polyline if points array given, else simple line)
         const polyPoints = Array.isArray(points) && points.length >= 2 ? points : [startPoint, endPoint];
@@ -373,13 +379,15 @@ export function drawMeasurementTemplate(
         bentSegments.forEach((seg) => {
             if (Array.isArray(seg.points) && seg.points.length >= 2) {
                 for (let i = 1; i < seg.points.length; i++) {
-                    const res = calcPointsDistance(seg.points[i - 1], seg.points[i], activeGrid, carryDiagonals);
+                    const res = calcPointsDistance(seg.points[i - 1], seg.points[i], activeGrid, carryDiagonals, {
+                        freeMeasure
+                    });
                     totalDist += res.distance;
                     carryDiagonals += res.diagonals;
                 }
             }
         });
-        shapeDistInfo = formatDistanceResult(totalDist, activeGrid);
+        shapeDistInfo = formatDistanceResult(totalDist, activeGrid, { freeMeasure });
 
         distancePx = totalLen;
         labelAtX = lastPt.x;
@@ -388,7 +396,7 @@ export function drawMeasurementTemplate(
 
     // Distance label — shown only during live drawing
     if (showDistance && (distancePx > 0 || (shapeDistInfo && shapeDistInfo.distance > 0))) {
-        const distInfo = shapeDistInfo || calcDistanceFormatted(distancePx, activeGrid);
+        const distInfo = shapeDistInfo || calcDistanceFormatted(distancePx, activeGrid, null, { freeMeasure });
         const label = distInfo.label;
         const livePill = typeof document !== 'undefined' ? document.getElementById('vtt-live-measure-pill') : null;
         if (livePill) livePill.style.display = 'none';

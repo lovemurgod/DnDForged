@@ -4,6 +4,7 @@
  */
 
 import { escapeHtml } from '../../vtt-utils.js';
+import { getTotalStat, getMod } from '../calc/stats.js';
 
 export async function runItemAutomationWizard(queue, options = {}) {
     const {
@@ -64,8 +65,8 @@ export async function runItemAutomationWizard(queue, options = {}) {
                       (step.item.type || '').toLowerCase().includes('ranged') ||
                       props.some((p) => p.includes('ammunition'));
 
-            const strVal = parseInt(currentChar.stats?.str) || 10;
-            const dexVal = parseInt(currentChar.stats?.dex) || 10;
+            const strVal = getTotalStat(currentChar, 'str');
+            const dexVal = getTotalStat(currentChar, 'dex');
             let chosenStat = 'str';
             if (isRanged) chosenStat = 'dex';
             else if (isFinesse) chosenStat = dexVal >= strVal ? 'dex' : 'str';
@@ -207,7 +208,7 @@ export async function runItemAutomationWizard(queue, options = {}) {
             titleEl.textContent = 'Update AC?';
 
             const currentAC = parseInt(currentChar.ac) || 10;
-            const dexMod = Math.floor(((parseInt(currentChar.stats?.dex) || 10) - 10) / 2);
+            const dexMod = getMod(getTotalStat(currentChar, 'dex'));
 
             const nameLower = (step.item.name || '').toLowerCase();
             let itemType = (step.item.rawType || step.item.type || '').toUpperCase();

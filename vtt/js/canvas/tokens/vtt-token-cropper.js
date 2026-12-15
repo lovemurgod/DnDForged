@@ -226,8 +226,11 @@ export function openTokenCropper(options = {}) {
         if (!state.isDragging) return;
         const curX = e.clientX || e.touches?.[0]?.clientX || 0;
         const curY = e.clientY || e.touches?.[0]?.clientY || 0;
-        state.offsetX = state.baseOffsetX + (curX - state.dragStartX);
-        state.offsetY = state.baseOffsetY + (curY - state.dragStartY);
+        const rect = canvas.getBoundingClientRect();
+        const ratioX = rect.width ? canvas.width / rect.width : 1;
+        const ratioY = rect.height ? canvas.height / rect.height : 1;
+        state.offsetX = state.baseOffsetX + (curX - state.dragStartX) * ratioX;
+        state.offsetY = state.baseOffsetY + (curY - state.dragStartY) * ratioY;
         render();
     };
 
@@ -392,7 +395,7 @@ export function openTokenCropper(options = {}) {
                 if (state.rotation) {
                     bCtx.rotate((state.rotation * Math.PI) / 180);
                 }
-                bCtx.scale(state.scale * bakeScaleRatio, state.scale * bakeScaleRatio);
+                bCtx.scale(state.scale, state.scale);
 
                 const naturalW = state.img.naturalWidth || 100;
                 const naturalH = state.img.naturalHeight || 100;
@@ -520,7 +523,7 @@ function ensureCropperModalExists() {
             <div style="display: flex; flex-wrap: wrap; padding: 16px; gap: 16px; overflow-y: auto; max-height: calc(85vh - 120px);">
                 <!-- Left: Canvas Viewport -->
                 <div style="display: flex; flex-direction: column; align-items: center; gap: 8px; flex: 1; min-width: 280px;">
-                    <div style="position: relative; width: 360px; height: 360px; max-width: 100%; aspect-ratio: 1/1; border-radius: 6px; overflow: hidden; border: 1px solid var(--color-border-subtle); box-shadow: 0 4px 16px rgba(0,0,0,0.5);">
+                    <div style="position: relative; width: 100%; max-width: 360px; aspect-ratio: 1 / 1; border-radius: 6px; overflow: hidden; border: 1px solid var(--color-border-subtle); box-shadow: 0 4px 16px rgba(0,0,0,0.5);">
                         <canvas id="token-cropper-canvas" style="width: 100%; height: 100%; cursor: grab; display: block; touch-action: none;"></canvas>
                         <div style="position: absolute; bottom: 8px; left: 8px; background: rgba(0,0,0,0.75); color: #ccc; font-size: 0.7rem; padding: 2px 6px; border-radius: 4px; pointer-events: none;">
                             <i class="fa-solid fa-arrows-up-down-left-right"></i> Drag to pan · Scroll to zoom

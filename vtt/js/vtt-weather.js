@@ -53,8 +53,11 @@ export function initVttWeather(vtt) {
     let animFrameId = null;
     let width = 0;
     let height = 0;
+    let bufferScale = 1.0;
     let lastTime = 0;
+    let lastRenderTime = 0;
     let simTime = 0;
+    const WEATHER_FRAME_INTERVAL = 1000 / 30;
 
     // 2D Simplex Noise flow-field sampler (bypassed on 'low' quality)
     const noise2D = createNoise2D();
@@ -120,6 +123,7 @@ export function initVttWeather(vtt) {
 
     // Pre-allocated particle pool partitioned across up to 3 active layers
     const MAX_POOL = 900;
+    let activeParticleCount = 0;
     const particles = [];
     for (let i = 0; i < MAX_POOL; i++) {
         particles.push({
@@ -204,7 +208,10 @@ export function initVttWeather(vtt) {
             arcane: [],
             void: [],
             swarm: [],
-            clouds: []
+            clouds: [],
+            tdCloud: null,
+            tdCanopyShadow: null,
+            tdCanopySun: null
         };
     }
 
@@ -302,6 +309,61 @@ export function initVttWeather(vtt) {
         spr.clouds.length = 0;
 
         const effectiveStrength = Math.max(0, Math.min(1, tintStrength || 0));
+
+        // Pre-baked Top-Down Cloud Shadow sprite (avoids per-frame createRadialGradient)
+        {
+            const cw = 256;
+            const ch = 166;
+            const c = createOffscreen(cw, ch);
+            const cx = c.getContext('2d');
+            const shadowColor = effectiveStrength > 0.05 ? tintColor : '#0c1322';
+            const rx = cw / 2;
+            const ry = ch / 2;
+            cx.save();
+            cx.translate(rx, ry);
+            cx.scale(1, ry / rx);
+            const grad = cx.createRadialGradient(0, 0, rx * 0.15, 0, 0, rx);
+            grad.addColorStop(0, hexToRgba(shadowColor, 1));
+            grad.addColorStop(0.55, hexToRgba(shadowColor, 0.55));
+            grad.addColorStop(1, hexToRgba(shadowColor, 0));
+            cx.fillStyle = grad;
+            cx.beginPath();
+            cx.arc(0, 0, rx, 0, Math.PI * 2);
+            cx.fill();
+            cx.restore();
+            spr.tdCloud = c;
+        }
+
+        // Pre-baked Top-Down Canopy Shadow Ring & Sunbeam Core sprites
+        {
+            const sSz = 192;
+            const sHalf = sSz / 2;
+            const sc = createOffscreen(sSz, sSz);
+            const scx = sc.getContext('2d');
+            const sGrad = scx.createRadialGradient(sHalf, sHalf, sHalf * 0.39, sHalf, sHalf, sHalf);
+            sGrad.addColorStop(0, 'rgba(10, 25, 14, 0)');
+            sGrad.addColorStop(0.65, 'rgba(12, 34, 20, 0.7)');
+            sGrad.addColorStop(1, 'rgba(10, 25, 14, 0)');
+            scx.fillStyle = sGrad;
+            scx.beginPath();
+            scx.arc(sHalf, sHalf, sHalf, 0, Math.PI * 2);
+            scx.fill();
+            spr.tdCanopyShadow = sc;
+
+            const lSz = 128;
+            const lHalf = lSz / 2;
+            const lc = createOffscreen(lSz, lSz);
+            const lcx = lc.getContext('2d');
+            const sunColor = effectiveStrength > 0.05 ? tintColor : '#ffe599';
+            const lGrad = lcx.createRadialGradient(lHalf, lHalf, 0, lHalf, lHalf, lHalf);
+            lGrad.addColorStop(0, hexToRgba(sunColor, 0.85));
+            lGrad.addColorStop(1, hexToRgba(sunColor, 0));
+            lcx.fillStyle = lGrad;
+            lcx.beginPath();
+            lcx.arc(lHalf, lHalf, lHalf, 0, Math.PI * 2);
+            lcx.fill();
+            spr.tdCanopySun = lc;
+        }
 
         // 1. Fog / Volumetric Mist Clouds (from local vtt/img/weather/)
         cc0LoadedImages.fog.forEach((img) => {
@@ -611,37 +673,72 @@ export function initVttWeather(vtt) {
     }
 
     // =========================================================================
-    // Canvas Sizing (Matches 100% of Map Dimensions)
+    // Canvas Sizing (Viewport-Sized Overlay inside #canvas-container)
     // =========================================================================
+    let hasSyncedViewport = false;
+    function syncViewport(rectInfo) {
+        if (!rectInfo) return;
+        hasSyncedViewport = true;
+        const { visLeft, visTop, visW, viewW, viewH } = rectInfo;
+        const newW = Math.max(100, Math.floor(viewW || window.innerWidth));
+        const newH = Math.max(100, Math.floor(viewH || window.innerHeight));
+        const nextScale = Math.max(0.35, Math.min(1.0, 1920 / Math.max(newW, newH)));
+        const targetBufW = Math.max(100, Math.round(newW * nextScale));
+        const targetBufH = Math.max(100, Math.round(newH * nextScale));
+
+        const sizeChanged =
+            width !== newW || height !== newH || canvas.width !== targetBufW || canvas.height !== targetBufH;
+        if (sizeChanged) {
+            canvas.width = targetBufW;
+            canvas.height = targetBufH;
+            bufferScale = nextScale;
+            width = newW;
+            height = newH;
+            canvas.style.left = '0px';
+            canvas.style.top = '0px';
+            canvas.style.transformOrigin = '0 0';
+            canvas.style.width = `${newW}px`;
+            canvas.style.height = `${newH}px`;
+            reseedPool();
+        }
+        const safeScale = newW > 0 && visW > 0 ? visW / newW : 1;
+        canvas.style.transform = `translate3d(${visLeft}px, ${visTop}px, 0) scale(${safeScale})`;
+        if (!animFrameId && currentQuality !== 'off' && activeConfig.effects.length > 0 && width > 0 && height > 0) {
+            lastTime = 0;
+            lastRenderTime = 0;
+            animFrameId = requestAnimationFrame(step);
+        }
+    }
+
     function resize(customW, customH, cellWidth) {
         let cellChanged = false;
         if (typeof cellWidth === 'number' && cellWidth > 0 && Math.abs(gridCellWidth - cellWidth) >= 0.5) {
             gridCellWidth = cellWidth;
             cellChanged = true;
         }
-        let newW = customW;
-        let newH = customH;
-
-        if (!newW || !newH) {
-            const parent = canvas.parentElement;
-            if (parent) {
-                newW = parseInt(parent.style.width, 10) || parent.clientWidth || window.innerWidth;
-                newH = parseInt(parent.style.height, 10) || parent.clientHeight || window.innerHeight;
-            } else {
-                newW = window.innerWidth;
-                newH = window.innerHeight;
-            }
+        if (hasSyncedViewport) {
+            if (cellChanged) reseedPool();
+            return;
         }
+        const viewportEl = typeof document !== 'undefined' ? document.getElementById('canvas-viewport') : null;
+        let newW = viewportEl ? viewportEl.clientWidth || window.innerWidth : customW || window.innerWidth;
+        let newH = viewportEl ? viewportEl.clientHeight || window.innerHeight : customH || window.innerHeight;
 
         newW = Math.max(100, Math.floor(newW));
         newH = Math.max(100, Math.floor(newH));
 
-        const sizeChanged = canvas.width !== newW || canvas.height !== newH;
+        const nextScale = Math.max(0.35, Math.min(1.0, 1920 / Math.max(newW, newH)));
+        const targetBufW = Math.max(100, Math.round(newW * nextScale));
+        const targetBufH = Math.max(100, Math.round(newH * nextScale));
+
+        const sizeChanged =
+            width !== newW || height !== newH || canvas.width !== targetBufW || canvas.height !== targetBufH;
         if (sizeChanged) {
-            canvas.width = newW;
-            canvas.height = newH;
+            canvas.width = targetBufW;
+            canvas.height = targetBufH;
             canvas.style.width = `${newW}px`;
             canvas.style.height = `${newH}px`;
+            bufferScale = nextScale;
             width = newW;
             height = newH;
         }
@@ -651,6 +748,7 @@ export function initVttWeather(vtt) {
 
         if (!animFrameId && currentQuality !== 'off' && activeConfig.effects.length > 0 && width > 0 && height > 0) {
             lastTime = 0;
+            lastRenderTime = 0;
             animFrameId = requestAnimationFrame(step);
         }
     }
@@ -1094,6 +1192,7 @@ export function initVttWeather(vtt) {
         if (numLayers === 0 || currentQuality === 'off') {
             for (let i = 0; i < MAX_POOL; i++) particles[i].active = false;
             for (let i = 0; i < MAX_SPLASHES; i++) splashes[i].active = false;
+            activeParticleCount = 0;
             return;
         }
 
@@ -1118,6 +1217,8 @@ export function initVttWeather(vtt) {
             }
         }
 
+        activeParticleCount = currentIdx;
+
         // Deactivate unused particles in pool
         for (let i = currentIdx; i < MAX_POOL; i++) {
             particles[i].active = false;
@@ -1137,10 +1238,17 @@ export function initVttWeather(vtt) {
             animFrameId = null;
             return;
         }
+        if (lastRenderTime && timestamp - lastRenderTime < WEATHER_FRAME_INTERVAL - 2) {
+            animFrameId = requestAnimationFrame(step);
+            return;
+        }
+        lastRenderTime = timestamp;
         if (!lastTime) lastTime = timestamp;
         const dt = Math.min((timestamp - lastTime) / 1000, 0.1);
         lastTime = timestamp;
         simTime += dt;
+
+        ctx.setTransform(bufferScale, 0, 0, bufferScale, 0, 0);
 
         if (currentQuality === 'off' || activeConfig.effects.length === 0 || width <= 0 || height <= 0) {
             ctx.clearRect(0, 0, width, height);
@@ -1149,14 +1257,6 @@ export function initVttWeather(vtt) {
         }
 
         ctx.clearRect(0, 0, width, height);
-
-        // Hardware-accelerated Saturation Filter
-        const sat = Math.max(0, Math.min(200, Math.round(activeConfig.saturation ?? 100)));
-        if (sat !== 100) {
-            ctx.filter = `saturate(${sat}%)`;
-        } else {
-            ctx.filter = 'none';
-        }
 
         // 1. Ambient Atmospheric Washes & Tints
         for (let k = 0; k < activeConfig.effects.length; k++) {
@@ -1295,7 +1395,6 @@ export function initVttWeather(vtt) {
             }
         }
 
-        ctx.filter = 'none';
         animFrameId = requestAnimationFrame(step);
     }
 
@@ -1394,7 +1493,7 @@ export function initVttWeather(vtt) {
 
         const zoomScale = Math.max(0.25, Math.min(6.0, (layer.zoom || 1.0) * getGridScale()));
 
-        for (let i = 0; i < MAX_POOL; i++) {
+        for (let i = 0; i < activeParticleCount; i++) {
             const p = particles[i];
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
@@ -1453,7 +1552,7 @@ export function initVttWeather(vtt) {
     // --- Snow Renderer ---
     function renderSnow(dt, layerIdx, layer) {
         const sprColl = spritesByLayer[layerIdx] || spritesByLayer[0];
-        for (let i = 0; i < MAX_POOL; i++) {
+        for (let i = 0; i < activeParticleCount; i++) {
             const p = particles[i];
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
@@ -1481,7 +1580,7 @@ export function initVttWeather(vtt) {
     // --- Volumetric Fog Renderer ---
     function renderFog(dt, layerIdx, layer) {
         const sprColl = spritesByLayer[layerIdx] || spritesByLayer[0];
-        for (let i = 0; i < MAX_POOL; i++) {
+        for (let i = 0; i < activeParticleCount; i++) {
             const p = particles[i];
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
@@ -1524,7 +1623,7 @@ export function initVttWeather(vtt) {
     // --- Embers Renderer ---
     function renderEmbers(dt, layerIdx, layer) {
         const sprColl = spritesByLayer[layerIdx] || spritesByLayer[0];
-        for (let i = 0; i < MAX_POOL; i++) {
+        for (let i = 0; i < activeParticleCount; i++) {
             const p = particles[i];
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
@@ -1555,7 +1654,7 @@ export function initVttWeather(vtt) {
     // --- Autumn Leaves Renderer ---
     function renderLeaves(dt, layerIdx, layer) {
         const sprColl = spritesByLayer[layerIdx] || spritesByLayer[0];
-        for (let i = 0; i < MAX_POOL; i++) {
+        for (let i = 0; i < activeParticleCount; i++) {
             const p = particles[i];
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
@@ -1594,7 +1693,7 @@ export function initVttWeather(vtt) {
         ctx.restore();
 
         const sprColl = spritesByLayer[layerIdx] || spritesByLayer[0];
-        for (let i = 0; i < MAX_POOL; i++) {
+        for (let i = 0; i < activeParticleCount; i++) {
             const p = particles[i];
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
@@ -1617,7 +1716,7 @@ export function initVttWeather(vtt) {
     // --- Underwater Renderer ---
     function renderUnderwater(dt, layerIdx, layer) {
         const sprColl = spritesByLayer[layerIdx] || spritesByLayer[0];
-        for (let i = 0; i < MAX_POOL; i++) {
+        for (let i = 0; i < activeParticleCount; i++) {
             const p = particles[i];
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
@@ -1645,7 +1744,7 @@ export function initVttWeather(vtt) {
         const zoomScale = Math.max(0.25, Math.min(6.0, (layer.zoom || 1.0) * getGridScale()));
         const baseColor = layer.colorStrength > 0.05 ? layer.color : '#e2f4ff';
 
-        for (let i = 0; i < MAX_POOL; i++) {
+        for (let i = 0; i < activeParticleCount; i++) {
             const p = particles[i];
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
@@ -1713,7 +1812,7 @@ export function initVttWeather(vtt) {
         ctx.restore();
 
         // 2. Draw drifting illuminated golden dust motes
-        for (let i = 0; i < MAX_POOL; i++) {
+        for (let i = 0; i < activeParticleCount; i++) {
             const p = particles[i];
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
@@ -1739,7 +1838,7 @@ export function initVttWeather(vtt) {
     // --- Night Fireflies Renderer ---
     function renderFireflies(dt, layerIdx, layer) {
         const sprColl = spritesByLayer[layerIdx] || spritesByLayer[0];
-        for (let i = 0; i < MAX_POOL; i++) {
+        for (let i = 0; i < activeParticleCount; i++) {
             const p = particles[i];
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
@@ -1778,7 +1877,7 @@ export function initVttWeather(vtt) {
     // --- Underdark Fungal Spores Renderer ---
     function renderSpores(dt, layerIdx, layer) {
         const sprColl = spritesByLayer[layerIdx] || spritesByLayer[0];
-        for (let i = 0; i < MAX_POOL; i++) {
+        for (let i = 0; i < activeParticleCount; i++) {
             const p = particles[i];
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
@@ -1816,7 +1915,7 @@ export function initVttWeather(vtt) {
     // --- Volcanic Ashfall Renderer ---
     function renderAsh(dt, layerIdx, layer) {
         const sprColl = spritesByLayer[layerIdx] || spritesByLayer[0];
-        for (let i = 0; i < MAX_POOL; i++) {
+        for (let i = 0; i < activeParticleCount; i++) {
             const p = particles[i];
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
@@ -1846,7 +1945,7 @@ export function initVttWeather(vtt) {
     // --- Arcane Wisps Renderer ---
     function renderArcane(dt, layerIdx, layer) {
         const sprColl = spritesByLayer[layerIdx] || spritesByLayer[0];
-        for (let i = 0; i < MAX_POOL; i++) {
+        for (let i = 0; i < activeParticleCount; i++) {
             const p = particles[i];
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
@@ -1920,13 +2019,18 @@ export function initVttWeather(vtt) {
             ctx.lineTo(-50, -50);
             ctx.closePath();
 
-            const grad = ctx.createLinearGradient(0, rib.yBase - rib.amp * 1.5, 0, rib.yBase + rib.amp * 2);
-            grad.addColorStop(0, hexToRgba(rib.col, 0));
-            grad.addColorStop(0.4, hexToRgba(rib.col, rib.alpha));
-            grad.addColorStop(0.85, hexToRgba(rib.col, rib.alpha * 0.4));
-            grad.addColorStop(1, hexToRgba(rib.col, 0));
+            const gradKey = `${rib.yBase}|${rib.amp}|${rib.col}|${rib.alpha}`;
+            if (!rib._grad || rib._gradKey !== gradKey) {
+                const grad = ctx.createLinearGradient(0, rib.yBase - rib.amp * 1.5, 0, rib.yBase + rib.amp * 2);
+                grad.addColorStop(0, hexToRgba(rib.col, 0));
+                grad.addColorStop(0.4, hexToRgba(rib.col, rib.alpha));
+                grad.addColorStop(0.85, hexToRgba(rib.col, rib.alpha * 0.4));
+                grad.addColorStop(1, hexToRgba(rib.col, 0));
+                rib._grad = grad;
+                rib._gradKey = gradKey;
+            }
 
-            ctx.fillStyle = grad;
+            ctx.fillStyle = rib._grad;
             ctx.fill();
         });
 
@@ -2025,7 +2129,7 @@ export function initVttWeather(vtt) {
         ctx.restore();
 
         // 2. Drifting Shadow Wisps & Gloom Smoke Particles
-        for (let i = 0; i < MAX_POOL; i++) {
+        for (let i = 0; i < activeParticleCount; i++) {
             const p = particles[i];
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
@@ -2077,7 +2181,7 @@ export function initVttWeather(vtt) {
         const baseColor = layer.colorStrength > 0.05 ? layer.color : isStorm ? '#d7ebff' : '#b8dcff';
         const zoomScale = Math.max(0.4, Math.min(4.0, layer.zoom || 1.0));
 
-        for (let i = 0; i < MAX_POOL; i++) {
+        for (let i = 0; i < activeParticleCount; i++) {
             const p = particles[i];
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
@@ -2127,7 +2231,7 @@ export function initVttWeather(vtt) {
         const zoomScale = Math.max(0.4, Math.min(4.0, layer.zoom || 1.0));
 
         ctx.save();
-        for (let i = 0; i < MAX_POOL; i++) {
+        for (let i = 0; i < activeParticleCount; i++) {
             const p = particles[i];
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
@@ -2175,7 +2279,7 @@ export function initVttWeather(vtt) {
         const hasRot = sprKey === 'leaves';
 
         ctx.save();
-        for (let i = 0; i < MAX_POOL; i++) {
+        for (let i = 0; i < activeParticleCount; i++) {
             const p = particles[i];
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
@@ -2216,12 +2320,14 @@ export function initVttWeather(vtt) {
         ctx.restore();
     }
 
-    function renderTopDownClouds(dt, layerIdx, layer) {
+    function renderTopDownClouds(dt, layerIdx, _layer) {
+        const sprColl = spritesByLayer[layerIdx] || spritesByLayer[0];
+        const cloudSpr = sprColl.tdCloud;
+        if (!cloudSpr) return;
         ctx.save();
         ctx.globalCompositeOperation = 'multiply';
-        const shadowColor = layer.colorStrength > 0.05 ? layer.color : '#0c1322';
 
-        for (let i = 0; i < MAX_POOL; i++) {
+        for (let i = 0; i < activeParticleCount; i++) {
             const p = particles[i];
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
@@ -2230,23 +2336,15 @@ export function initVttWeather(vtt) {
             p.x += (p.vx + flow.fx) * dt;
             p.y += (p.vy + flow.fy) * dt;
 
-            const rx = p.size * 0.65;
-            const ry = p.size * 0.42;
+            const drawW = p.size * 1.3;
+            const drawH = p.size * 0.84;
             const fadeIn = Math.min(1, p.life / 0.8);
-            const alpha = p.maxAlpha * fadeIn;
 
             ctx.save();
             ctx.translate(p.x, p.y);
             ctx.rotate(p.rot);
-            const grad = ctx.createRadialGradient(0, 0, rx * 0.15, 0, 0, rx);
-            grad.addColorStop(0, hexToRgba(shadowColor, alpha));
-            grad.addColorStop(0.55, hexToRgba(shadowColor, alpha * 0.55));
-            grad.addColorStop(1, hexToRgba(shadowColor, 0));
-            ctx.fillStyle = grad;
-            ctx.scale(1, ry / rx);
-            ctx.beginPath();
-            ctx.arc(0, 0, rx, 0, Math.PI * 2);
-            ctx.fill();
+            ctx.globalAlpha = p.maxAlpha * fadeIn;
+            ctx.drawImage(cloudSpr, -drawW / 2, -drawH / 2, drawW, drawH);
             ctx.restore();
 
             const margin = p.size * 0.9;
@@ -2257,10 +2355,16 @@ export function initVttWeather(vtt) {
         ctx.restore();
     }
 
-    function renderTopDownCanopy(dt, layerIdx, layer) {
-        const sunColor = layer.colorStrength > 0.05 ? layer.color : '#ffe599';
+    function renderTopDownCanopy(dt, layerIdx, _layer) {
+        const sprColl = spritesByLayer[layerIdx] || spritesByLayer[0];
+        const shadowSpr = sprColl.tdCanopyShadow;
+        const sunSpr = sprColl.tdCanopySun;
+        if (!shadowSpr || !sunSpr) return;
+
         ctx.save();
-        for (let i = 0; i < MAX_POOL; i++) {
+        // Pass 1: Advance physics and draw all dappled foliage shadow rings under 'multiply'
+        ctx.globalCompositeOperation = 'multiply';
+        for (let i = 0; i < activeParticleCount; i++) {
             const p = particles[i];
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
@@ -2273,27 +2377,24 @@ export function initVttWeather(vtt) {
             const t = Math.min(1, p.life / p.maxLife);
             const pulse = t < 0.25 ? t / 0.25 : t > 0.7 ? Math.max(0, (1 - t) / 0.3) : 1;
             const alpha = p.maxAlpha * pulse;
-            const r = p.size * 0.5;
+            const shadowDiam = p.size * 1.15;
 
-            // Dappled overhead foliage shadow outer ring + warm sunbeam center patch
-            ctx.globalCompositeOperation = 'multiply';
-            const shadowGrad = ctx.createRadialGradient(p.x, p.y, r * 0.45, p.x, p.y, r * 1.15);
-            shadowGrad.addColorStop(0, 'rgba(10, 25, 14, 0)');
-            shadowGrad.addColorStop(0.65, hexToRgba('#0c2214', alpha * 0.7));
-            shadowGrad.addColorStop(1, 'rgba(10, 25, 14, 0)');
-            ctx.fillStyle = shadowGrad;
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, r * 1.15, 0, Math.PI * 2);
-            ctx.fill();
+            ctx.globalAlpha = alpha;
+            ctx.drawImage(shadowSpr, p.x - shadowDiam / 2, p.y - shadowDiam / 2, shadowDiam, shadowDiam);
+        }
 
-            ctx.globalCompositeOperation = 'screen';
-            const sunGrad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 0.65);
-            sunGrad.addColorStop(0, hexToRgba(sunColor, alpha * 0.85));
-            sunGrad.addColorStop(1, hexToRgba(sunColor, 0));
-            ctx.fillStyle = sunGrad;
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, r * 0.65, 0, Math.PI * 2);
-            ctx.fill();
+        // Pass 2: Draw all warm sunbeam center patches under 'screen'
+        ctx.globalCompositeOperation = 'screen';
+        for (let i = 0; i < activeParticleCount; i++) {
+            const p = particles[i];
+            if (!p.active || p.layerIdx !== layerIdx) continue;
+
+            const t = Math.min(1, p.life / p.maxLife);
+            const pulse = t < 0.25 ? t / 0.25 : t > 0.7 ? Math.max(0, (1 - t) / 0.3) : 1;
+            const sunDiam = p.size * 0.65;
+
+            ctx.globalAlpha = p.maxAlpha * pulse;
+            ctx.drawImage(sunSpr, p.x - sunDiam / 2, p.y - sunDiam / 2, sunDiam, sunDiam);
 
             if (p.life >= p.maxLife) {
                 initParticle(p, false);
@@ -2306,7 +2407,7 @@ export function initVttWeather(vtt) {
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
         const baseColor = layer.colorStrength > 0.05 ? layer.color : '#8ae6ff';
-        for (let i = 0; i < MAX_POOL; i++) {
+        for (let i = 0; i < activeParticleCount; i++) {
             const p = particles[i];
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
@@ -2348,7 +2449,7 @@ export function initVttWeather(vtt) {
         const sprColl = spritesByLayer[layerIdx] || spritesByLayer[0];
         if (!sprColl.swarm || sprColl.swarm.length === 0) return;
         ctx.save();
-        for (let i = 0; i < MAX_POOL; i++) {
+        for (let i = 0; i < activeParticleCount; i++) {
             const p = particles[i];
             if (!p.active || p.layerIdx !== layerIdx) continue;
 
@@ -2447,6 +2548,10 @@ export function initVttWeather(vtt) {
             saturation: globalSat
         };
 
+        // Apply saturation via CSS filter on canvas element (hardware-composited, avoids per-draw ctx.filter)
+        const sat = Math.max(0, Math.min(200, Math.round(globalSat)));
+        canvas.style.filter = sat !== 100 ? `saturate(${sat}%)` : '';
+
         // Re-generate tinted procedural sprites for each active layer
         for (let k = 0; k < 3; k++) {
             if (k < sanitized.length) {
@@ -2459,6 +2564,7 @@ export function initVttWeather(vtt) {
         if (currentQuality !== 'off' && activeConfig.effects.length > 0) {
             if (!animFrameId) {
                 lastTime = 0;
+                lastRenderTime = 0;
                 animFrameId = requestAnimationFrame(step);
             }
         } else {
@@ -2466,6 +2572,7 @@ export function initVttWeather(vtt) {
                 cancelAnimationFrame(animFrameId);
                 animFrameId = null;
             }
+            ctx.setTransform(bufferScale, 0, 0, bufferScale, 0, 0);
             ctx.clearRect(0, 0, width, height);
         }
     }
@@ -2526,6 +2633,7 @@ export function initVttWeather(vtt) {
         setQuality,
         getQuality,
         resize,
+        syncViewport,
         setCellWidth,
         pause,
         resume,

@@ -20,13 +20,15 @@
     <meta name="apple-mobile-web-app-title" content="ForgeD VTT">
     <link rel="manifest" href="site.webmanifest">
 
-    <!-- Fonts & Icons (Core fonts loaded at boot; theme-specific fonts lazy-loaded on demand) -->
+    <!-- Fonts & Icons (loaded non-blockingly by vtt-boot.js; noscript fallback below) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link
-        href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700;800&family=Open+Sans:ital,wght@0,300..800;1,300..800&family=Outfit:wght@600;700;900&display=swap"
-        rel="stylesheet">
-    <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
+    <noscript>
+        <link
+            href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700;800&family=Open+Sans:ital,wght@0,300..800;1,300..800&family=Outfit:wght@600;700;900&display=swap"
+            rel="stylesheet">
+        <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
+    </noscript>
 
     <!-- ForgeD VTT Custom Premium Stylesheet -->
     <link rel="stylesheet" href="css/vtt.css?v=13">
@@ -38,12 +40,9 @@
     <!-- YouTube IFrame API (non-blocking) -->
     <script async src="https://www.youtube.com/iframe_api"></script>
 
-    <!-- Socket.io & P2P WebRTC Adapter (deferred to avoid blocking first paint) -->
+    <!-- Socket.io & Static Shim (P2P PeerJS libraries are lazy-loaded only when P2P mode is used) -->
     <script defer src="/socket.io/socket.io.js"></script>
     <script defer src="js/network/vtt-static-shim.js"></script>
-    <script defer src="lib/peerjs.min.js"></script>
-    <script defer src="js/network/vtt-p2p-host-engine.js"></script>
-    <script defer src="js/network/vtt-p2p-adapter.js"></script>
 
     <!-- DOMPurify Standalone Sanitizer (XSS Protection) -->
     <script defer src="lib/purify.min.js"></script>
@@ -1147,7 +1146,25 @@
                             <button class="roll-mode-btn active" data-mode="normal" title="Normal">Norm</button>
                             <button class="roll-mode-btn dis" data-mode="dis"
                                 title="Disadvantage (Ctrl+Click rolls)">Dis</button>
-                            <button id="btn-gm-whisper" class="roll-mode-btn" title="Whisper to GM (Toggle)">GM</button>
+                        </div>
+                        <div class="chat-versatility-bar" id="chat-versatility-bar">
+                            <label class="chat-select-wrap" title="Speak / Roll As">
+                                <span class="chat-select-label">By</span>
+                                <select id="chat-by-select" class="chat-versatility-select" aria-label="Speak as"></select>
+                            </label>
+                            <label class="chat-select-wrap" title="Send Message To">
+                                <span class="chat-select-label">To</span>
+                                <select id="chat-to-select" class="chat-versatility-select" aria-label="Send to">
+                                    <option value="everyone">Everyone</option>
+                                    <option value="gm">GM</option>
+                                </select>
+                            </label>
+                            <label class="chat-select-wrap" title="Speak in Language">
+                                <span class="chat-select-label">In</span>
+                                <select id="chat-in-select" class="chat-versatility-select" aria-label="Language">
+                                    <option value="common">Common</option>
+                                </select>
+                            </label>
                         </div>
                         <div class="flex-row">
                             <input type="text" id="chat-input"

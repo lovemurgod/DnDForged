@@ -125,6 +125,11 @@ export function renderStep1(ctx) {
                             <i class="fa-solid fa-link"></i> Add from URL
                         </button>
                     </div>
+                    <div id="pc-wiz-url-token-row" style="display:none; gap:6px; align-items:center; margin-top:4px;">
+                        <input type="text" id="pc-wiz-url-token-input" placeholder="Enter token image/media URL (https://... or /assets/...)" style="flex:1; padding:5px 8px; font-size:0.8rem; background:rgba(0,0,0,0.4); border:1px solid var(--color-border-subtle); color:var(--color-text-primary); border-radius:4px;">
+                        <button type="button" id="pc-wiz-url-token-confirm" class="btn btn-primary btn-xs">Add</button>
+                        <button type="button" id="pc-wiz-url-token-cancel" class="btn btn-secondary btn-xs">Cancel</button>
+                    </div>
 
                     <!-- Token Gallery / Thumbnails -->
                     ${
@@ -412,15 +417,25 @@ export function renderStep1(ctx) {
         }
     });
 
-    // Token Art from URL
+    // Token Art from URL (inline panel for Electron compatibility)
     const addUrlBtn = document.getElementById('pc-wiz-add-url-token-btn');
+    const urlRow = document.getElementById('pc-wiz-url-token-row');
+    const urlInput = document.getElementById('pc-wiz-url-token-input');
     addUrlBtn?.addEventListener('click', () => {
-        const url = prompt('Enter token image/media URL (e.g., https://... or /assets/...):');
-        if (url && url.trim()) {
-            const cleanUrl = url.trim();
-            workingChar.tokenImages.push({ url: cleanUrl, name: `Token ${workingChar.tokenImages.length + 1}` });
+        if (!urlRow) return;
+        urlRow.style.display = urlRow.style.display === 'none' ? 'flex' : 'none';
+        if (urlRow.style.display === 'flex') urlInput?.focus();
+    });
+    document.getElementById('pc-wiz-url-token-cancel')?.addEventListener('click', () => {
+        if (urlRow) urlRow.style.display = 'none';
+        if (urlInput) urlInput.value = '';
+    });
+    document.getElementById('pc-wiz-url-token-confirm')?.addEventListener('click', () => {
+        const url = (urlInput?.value || '').trim();
+        if (url) {
+            workingChar.tokenImages.push({ url, name: `Token ${workingChar.tokenImages.length + 1}` });
             workingChar.activeTokenIndex = workingChar.tokenImages.length - 1;
-            workingChar.avatar = cleanUrl;
+            workingChar.avatar = url;
             renderStep1(ctx);
         }
     });

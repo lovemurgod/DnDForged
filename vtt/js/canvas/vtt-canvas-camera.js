@@ -265,20 +265,33 @@ export function setupZoomHudControls(context = {}) {
     }
 }
 
+let _cachedZoomEl = null;
+let _cachedZoomBadge = null;
+let _cachedZoomSlider = null;
+let _cachedZoomInput = null;
+let _lastZoomPercent = null;
+
+function getConnectedEl(cached, id) {
+    if (cached && cached.isConnected) return cached;
+    return document.getElementById(id);
+}
+
 export function updateContainerTransform(container, panX, panY, zoom) {
     if (container) {
-        container.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
+        container.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${zoom})`;
     }
     if (typeof document === 'undefined') return;
     const zoomPercent = Math.round(zoom * 100);
-    const zoomEl = document.getElementById('val-zoom');
-    if (zoomEl) zoomEl.textContent = `${zoomPercent}%`;
-    const zoomBadge = document.getElementById('vtt-zoom-badge');
-    if (zoomBadge) zoomBadge.textContent = `${zoomPercent}%`;
-    const zoomSlider = document.getElementById('vtt-zoom-slider');
-    if (zoomSlider && document.activeElement !== zoomSlider) zoomSlider.value = zoomPercent;
-    const zoomInput = document.getElementById('vtt-zoom-input');
-    if (zoomInput && document.activeElement !== zoomInput) zoomInput.value = zoomPercent;
+    if (_lastZoomPercent === zoomPercent && _cachedZoomEl?.isConnected) return;
+    _lastZoomPercent = zoomPercent;
+    _cachedZoomEl = getConnectedEl(_cachedZoomEl, 'val-zoom');
+    if (_cachedZoomEl) _cachedZoomEl.textContent = `${zoomPercent}%`;
+    _cachedZoomBadge = getConnectedEl(_cachedZoomBadge, 'vtt-zoom-badge');
+    if (_cachedZoomBadge) _cachedZoomBadge.textContent = `${zoomPercent}%`;
+    _cachedZoomSlider = getConnectedEl(_cachedZoomSlider, 'vtt-zoom-slider');
+    if (_cachedZoomSlider && document.activeElement !== _cachedZoomSlider) _cachedZoomSlider.value = zoomPercent;
+    _cachedZoomInput = getConnectedEl(_cachedZoomInput, 'vtt-zoom-input');
+    if (_cachedZoomInput && document.activeElement !== _cachedZoomInput) _cachedZoomInput.value = zoomPercent;
 }
 
 export function updateCoordinateDisplay(mouse, grid) {

@@ -35,10 +35,12 @@ export function renderGmWallSegmentsPass(ctxInteraction, options = {}) {
     const localIsShaping = Boolean(options.localIsShaping);
     const localShapeStart = options.localShapeStart || null;
     const localShapeEnd = options.localShapeEnd || null;
+    const localShapeFree = Boolean(options.localShapeFree);
     const measureAnchorPoints = options.measureAnchorPoints || [];
     const localIsMeasuring = Boolean(options.localIsMeasuring);
     const localMeasureStart = options.localMeasureStart || null;
     const localMeasureEnd = options.localMeasureEnd || null;
+    const localMeasureFree = Boolean(options.localMeasureFree);
     const isTokenMeasuring = Boolean(options.isTokenMeasuring);
     const resolveRulerPortalBending = options.resolveRulerPortalBending || null;
     const zoom = options.zoom || 1.0;
@@ -55,6 +57,7 @@ export function renderGmWallSegmentsPass(ctxInteraction, options = {}) {
         if (!isLightingActive) {
             ctxInteraction.globalAlpha = 0.2; // Fade walls to 20% opacity unless in Lighting Layer
         }
+        const plainWallsToBatch = [];
         walls.forEach((wall, idx) => {
             const isSelected = selectedWallIdx === idx || selectedWallIdxs.has(idx);
             const isHovered = hoveredWallIdx === idx;
@@ -235,6 +238,11 @@ export function renderGmWallSegmentsPass(ctxInteraction, options = {}) {
                     }
                 }
             } else {
+                // Fast-path: batch plain unselected/unhovered walls into a single stroke
+                if (!isLightingActive && !isSelected && !isHovered && (!wall.oneWay || wall.oneWay === 'none')) {
+                    plainWallsToBatch.push(wall);
+                    return;
+                }
                 // Draw normal wall for GM
                 ctxInteraction.strokeStyle = isSelected ? '#ffc107' : isHovered ? '#fd7e14' : '#dc3545';
                 ctxInteraction.lineWidth = isLightingActive ? (isSelected ? 6 : 4) : 2;
@@ -317,6 +325,17 @@ export function renderGmWallSegmentsPass(ctxInteraction, options = {}) {
                 }
             }
         });
+        if (plainWallsToBatch.length > 0) {
+            ctxInteraction.strokeStyle = '#dc3545';
+            ctxInteraction.lineWidth = 2;
+            ctxInteraction.beginPath();
+            for (let i = 0; i < plainWallsToBatch.length; i++) {
+                const w = plainWallsToBatch[i];
+                ctxInteraction.moveTo(w.x1, w.y1);
+                ctxInteraction.lineTo(w.x2, w.y2);
+            }
+            ctxInteraction.stroke();
+        }
 
         if (isLightingActive && selectedWallIdxs && selectedWallIdxs.size > 0) {
             let minX = Infinity,
@@ -416,6 +435,12 @@ export function renderGmWallSegmentsPass(ctxInteraction, options = {}) {
                 x2: wall.x2,
                 y2: wall.y2
             };
+            const minX = Math.min(activeCoords.x1, activeCoords.x2);
+            const minY = Math.min(activeCoords.y1, activeCoords.y2);
+            const maxX = Math.max(activeCoords.x1, activeCoords.x2);
+            const maxY = Math.max(activeCoords.y1, activeCoords.y2);
+            if (!isRectInViewport(minX, minY, maxX - minX, maxY - minY, 100)) return;
+
             const midX = (activeCoords.x1 + activeCoords.x2) / 2;
             const midY = (activeCoords.y1 + activeCoords.y2) / 2;
 
@@ -499,7 +524,8 @@ export function renderGmWallSegmentsPass(ctxInteraction, options = {}) {
             resolveRulerPortalBending,
             zoom,
             { panX, panY },
-            coneA
+            coneA,
+            localShapeFree
         );
     }
     if (localIsMeasuring && localMeasureStart && localMeasureEnd) {
@@ -526,7 +552,8 @@ export function renderGmWallSegmentsPass(ctxInteraction, options = {}) {
             resolveRulerPortalBending,
             zoom,
             { panX, panY },
-            coneA
+            coneA,
+            localMeasureFree
         );
     }
     const liveMeasurePill = typeof document !== 'undefined' ? document.getElementById('vtt-live-measure-pill') : null;
@@ -552,7 +579,8 @@ export function renderGmWallSegmentsPass(ctxInteraction, options = {}) {
                     resolveRulerPortalBending,
                     zoom,
                     { panX, panY },
-                    m.coneAngle || 53.13
+                    m.coneAngle || 53.13,
+                    Boolean(m.freeMeasure)
                 );
             }
         });

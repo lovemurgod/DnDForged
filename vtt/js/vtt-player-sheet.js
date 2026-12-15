@@ -228,16 +228,22 @@ export function initVttPlayerSheet(vtt) {
             e.stopPropagation();
         });
 
+        let resizeRafId = null;
+        let pendingResizeWidth = startWidth;
         resizeHandle.addEventListener('pointermove', (e) => {
             if (!isResizing) return;
             const deltaX = e.clientX - startX;
             let newWidth = startWidth + deltaX;
             const maxWidth = Math.min(window.innerWidth * 0.85, 1200);
-            newWidth = Math.max(360, Math.min(newWidth, maxWidth));
-            panel.style.setProperty('--ps-panel-width', `${Math.round(newWidth)}px`);
-            if (window.VTT?.sheetDock?.updatePosition) {
-                window.VTT.sheetDock.updatePosition();
-            }
+            pendingResizeWidth = Math.max(360, Math.min(newWidth, maxWidth));
+            if (resizeRafId !== null) return;
+            resizeRafId = requestAnimationFrame(() => {
+                resizeRafId = null;
+                panel.style.setProperty('--ps-panel-width', `${Math.round(pendingResizeWidth)}px`);
+                if (window.VTT?.sheetDock?.updatePosition) {
+                    window.VTT.sheetDock.updatePosition();
+                }
+            });
         });
 
         const stopResizing = (e) => {
@@ -478,7 +484,15 @@ export function initVttPlayerSheet(vtt) {
             Array.isArray(window.VTT?.sharedItemCatalog) &&
             window.VTT.sharedItemCatalog.length > 0
                 ? Promise.resolve(window.VTT.sharedItemCatalog)
-                : fetchCatalogJson('/data/items-catalog.json', 'data/items-catalog.json', '/api/items/catalog', []);
+                : fetchCatalogJson('/data/items-index.json', 'data/items-index.json', null, null).then((idxData) => {
+                      if (Array.isArray(idxData) && idxData.length > 0) return idxData;
+                      return fetchCatalogJson(
+                          '/data/items-catalog.json',
+                          'data/items-catalog.json',
+                          '/api/items/catalog',
+                          []
+                      );
+                  });
 
         const existingSpellsArr = typeof window !== 'undefined' && window.VTTSpellManager?.getSpellCache?.();
         const existingSpells =
@@ -897,7 +911,7 @@ export function initVttPlayerSheet(vtt) {
                                     <i class="fa-solid fa-comment-dots text-gradient-gold"></i>
                                 </div>
                                 <div class="pc-spell-ping-macro" data-level="${slKey}" data-idx="${idx}" style="cursor:pointer; font-weight:600; color:var(--color-text-primary);" title="Roll Spell">
-                                    <span class="pc-spell-name">${spName}</span>${badges}
+                                    <span class="pc-spell-name">${escapeHtml(spName)}</span>${badges}
                                 </div>
                             </div>
                         </div>
@@ -2076,7 +2090,7 @@ export function initVttPlayerSheet(vtt) {
                         </div>
                         <div class="form-group" style="flex:1;">
                             <label>Max Uses</label>
-                            <input type="number" id="modal-ability-uses-max" value="0" min="0" style="width:100%; padding:4px; font-size:0.8rem; text-align:center;">
+                            <input type="text" id="modal-ability-uses-max" value="0" placeholder="e.g. 3, PB, CHA" style="width:100%; padding:4px; font-size:0.8rem; text-align:center;">
                         </div>
                         <div class="form-group" style="flex:1.2;">
                             <label>Reset On</label>
@@ -2248,8 +2262,14 @@ export function initVttPlayerSheet(vtt) {
 
             const hasCounter = document.getElementById('modal-ability-has-counter').checked;
             const usesCurrent = parseInt(document.getElementById('modal-ability-uses-current').value) || 0;
-            const usesMax = parseInt(document.getElementById('modal-ability-uses-max').value) || 0;
+            const rawUsesMax = String(document.getElementById('modal-ability-uses-max').value || '').trim();
+            const usesMax = /^\d+$/.test(rawUsesMax)
+                ? parseInt(rawUsesMax, 10)
+                : /^(PB|STR|DEX|CON|INT|WIS|CHA)$/i.test(rawUsesMax)
+                  ? rawUsesMax.toUpperCase()
+                  : parseInt(rawUsesMax, 10) || 0;
             const resetType = document.getElementById('modal-ability-reset-type')?.value || 'long';
+            const linkedTable = document.getElementById('modal-ability-linked-table')?.value || null;
 
             const customFields = [];
             document.querySelectorAll('.modal-ability-field-row').forEach((row) => {
@@ -2273,7 +2293,8 @@ export function initVttPlayerSheet(vtt) {
                 hasCounter,
                 usesCurrent,
                 usesMax,
-                resetType
+                resetType,
+                linkedTable
             };
 
             if (idx >= 0 && char.abilityCards && char.abilityCards[idx]) {
@@ -2326,7 +2347,15 @@ export function initVttPlayerSheet(vtt) {
         document.getElementById('tab-btn-import')?.addEventListener('click', () => switchModalTab('import'));
 
         // Import filters
-        document.getElementById('import-search')?.addEventListener('input', renderImportFeatureList);
+        let importSearchTimer = null;
+        const debouncedRenderImportFeatureList = () => {
+            if (importSearchTimer) clearTimeout(importSearchTimer);
+            importSearchTimer = setTimeout(() => {
+                importSearchTimer = null;
+                renderImportFeatureList();
+            }, 150);
+        };
+        document.getElementById('import-search')?.addEventListener('input', debouncedRenderImportFeatureList);
         document.getElementById('import-subclass-sel')?.addEventListener('change', renderImportFeatureList);
         document.getElementById('import-optfeat-type-sel')?.addEventListener('change', renderImportFeatureList);
 
@@ -2444,8 +2473,13 @@ export function initVttPlayerSheet(vtt) {
             });
         });
 
+        let importSearchTimer2 = null;
         document.getElementById('import-search')?.addEventListener('input', () => {
-            renderImportFeatureList();
+            if (importSearchTimer2) clearTimeout(importSearchTimer2);
+            importSearchTimer2 = setTimeout(() => {
+                importSearchTimer2 = null;
+                renderImportFeatureList();
+            }, 150);
         });
 
         // Batch selection
@@ -3202,7 +3236,9 @@ export function initVttPlayerSheet(vtt) {
             if (catSel) {
                 catSel.innerHTML =
                     '<option value="">Uncategorized</option>' +
-                    (char.macroCategories || []).map((c) => `<option value="${c.id}">📁 ${c.name}</option>`).join('');
+                    (char.macroCategories || [])
+                        .map((c) => `<option value="${escapeHtml(c.id)}">📁 ${escapeHtml(c.name)}</option>`)
+                        .join('');
                 catSel.value = m.categoryId || '';
             }
             document.getElementById('modal-macro-desc').value = m.description || '';
@@ -3257,7 +3293,9 @@ export function initVttPlayerSheet(vtt) {
             if (catSel) {
                 catSel.innerHTML =
                     '<option value="">Uncategorized</option>' +
-                    (char.macroCategories || []).map((c) => `<option value="${c.id}">📁 ${c.name}</option>`).join('');
+                    (char.macroCategories || [])
+                        .map((c) => `<option value="${escapeHtml(c.id)}">📁 ${escapeHtml(c.name)}</option>`)
+                        .join('');
                 catSel.value = '';
             }
             document.getElementById('modal-macro-desc').value = '';
@@ -3661,6 +3699,27 @@ export function initVttPlayerSheet(vtt) {
 
             const targetEl = document.getElementById(target);
             if (targetEl) targetEl.classList.remove('vtt-hidden');
+            if (_dirtySheetTabs[target] && currentChar) {
+                if (target === 'ps-build') {
+                    ensureBuilderCache().then(() => {
+                        populateBuildDropdowns();
+                    });
+                    _dirtySheetTabs['ps-build'] = false;
+                } else if (target === 'ps-equipment') {
+                    const eqEl = document.getElementById('ps-equipment');
+                    if (eqEl) eqEl.innerHTML = renderEquipmentHtml(currentChar, sheetCtx);
+                    wireInventoryEvents(currentChar, sheetCtx);
+                    _dirtySheetTabs['ps-equipment'] = false;
+                } else if (target === 'ps-spells') {
+                    const spEl = document.getElementById('ps-spells');
+                    if (spEl) spEl.innerHTML = renderSpellsHtml(currentChar, sheetCtx);
+                    wireSpellsEvents(currentChar, sheetCtx);
+                    _dirtySheetTabs['ps-spells'] = false;
+                } else if (target === 'ps-info') {
+                    _dirtySheetTabs['ps-info'] = false;
+                    renderSheetData(currentChar);
+                }
+            }
         });
     });
 
@@ -4488,8 +4547,6 @@ export function initVttPlayerSheet(vtt) {
         placeholderEl.classList.add('vtt-hidden');
         activeSheetEl.classList.remove('vtt-hidden');
 
-        ensureBuilderCache();
-
         try {
             renderSheetData(char);
         } catch (err) {
@@ -4776,6 +4833,9 @@ export function initVttPlayerSheet(vtt) {
         }
     };
 
+    let _sheetModalsEnsured = false;
+    const _dirtySheetTabs = { 'ps-build': false, 'ps-equipment': false, 'ps-spells': false, 'ps-info': false };
+
     function renderSheetData(char) {
         if (!char) return;
         resolveCharacterSheetSettings(char);
@@ -4801,13 +4861,16 @@ export function initVttPlayerSheet(vtt) {
                 window.VTTSpellManager.ensureSpellModalsExist();
             }
         }
-        ensureAbilityModalsExist();
-        ensureItemModalsExist();
-        ensureMacroModalExists();
-        ensureSaveSettingsModalExists();
-        ensureSkillSettingsModalExists();
-        ensureToolSettingsModalExists();
-        ensurePlayerTokenEditModalExists();
+        if (!_sheetModalsEnsured) {
+            _sheetModalsEnsured = true;
+            ensureAbilityModalsExist();
+            ensureItemModalsExist();
+            ensureMacroModalExists();
+            ensureSaveSettingsModalExists();
+            ensureSkillSettingsModalExists();
+            ensureToolSettingsModalExists();
+            ensurePlayerTokenEditModalExists();
+        }
         char.attackSettings = char.attackSettings || { atkMod: 0, toggles: [] };
         char.attackSettings.toggles = char.attackSettings.toggles || [];
         char.saveSettings = char.saveSettings || { saveMod: 0, toggles: [] };
@@ -4919,6 +4982,25 @@ export function initVttPlayerSheet(vtt) {
                       level9: [],
                       legacy: [{ id: 'sp_legacy', name: 'Legacy Spells', description: char.spells || '' }]
                   };
+        Object.keys(char.spells).forEach((k) => {
+            if (!Array.isArray(char.spells[k])) return;
+            const lvlNum = k === 'cantrip' || k === '0' ? 0 : parseInt(String(k).replace('level', ''), 10) || 0;
+            char.spells[k] = char.spells[k].map((sp) => {
+                if (typeof sp !== 'string') return sp;
+                const tagMatch = sp.match(/\{@spell\s+([^|}]+)(?:\|([^}]+))?\}/i);
+                const name = tagMatch ? tagMatch[1].trim() : sp.replace(/\[.*?\]$/, '').trim() || 'Unknown';
+                const source =
+                    tagMatch && tagMatch[2] ? tagMatch[2].trim() : sp.match(/\[([a-zA-Z0-9_-]+)\]$/)?.[1] || '';
+                return {
+                    id: 'sp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+                    name,
+                    source,
+                    level: lvlNum,
+                    prepared: true,
+                    description: ''
+                };
+            });
+        });
         for (let i = 1; i <= 9; i++) {
             if (Array.isArray(char.spells[String(i)]) && char.spells[String(i)].length > 0) {
                 const targetKey = 'level' + i;
@@ -5021,7 +5103,7 @@ export function initVttPlayerSheet(vtt) {
         const hdMax = {};
         if (char.classes && char.classes.length > 0) {
             char.classes.forEach((c) => {
-                const hd = c.hitDie || getClassHitDie(c.name, c);
+                const hd = c.hitDie || getClassHitDie(c.name, null, c);
                 hdMax[hd] = (hdMax[hd] || 0) + (parseInt(c.level) || 1);
             });
         } else {
@@ -5566,77 +5648,16 @@ export function initVttPlayerSheet(vtt) {
 
         // Short Rest Execution
         document.getElementById('pc-short-rest-btn')?.addEventListener('click', () => {
-            let restoredAbilities = [];
-            if (char.abilityCards && Array.isArray(char.abilityCards)) {
-                char.abilityCards.forEach((ab) => {
-                    if (ab.hasCounter && ab.resetType === 'short') {
-                        if (ab.usesCurrent !== ab.usesMax) {
-                            ab.usesCurrent = ab.usesMax || 0;
-                            restoredAbilities.push(ab.name);
-                        }
-                    }
-                });
-            }
-
-            // Warlock Pact Magic Slot Recovery on Short Rest
-            const classesList =
-                char.classes && char.classes.length > 0
-                    ? char.classes
-                    : [{ name: char.class || '', level: char.level || 1 }];
-
-            const validClasses = classesList.filter((c) => (c.name || '').trim() !== '');
-            const warlockClass = validClasses.find((c) => (c.name || '').trim().toLowerCase() === 'warlock');
-
-            if (warlockClass && char.spellSlots) {
-                let slotsRestored = false;
-                const wLvl = parseInt(warlockClass.level) || 1;
-                let slotLevelNum = 1;
-                let slotCount = 1;
-                if (wLvl >= 17) {
-                    slotLevelNum = 5;
-                    slotCount = 4;
-                } else if (wLvl >= 11) {
-                    slotLevelNum = 5;
-                    slotCount = 3;
-                } else if (wLvl >= 9) {
-                    slotLevelNum = 5;
-                    slotCount = 2;
-                } else if (wLvl >= 7) {
-                    slotLevelNum = 4;
-                    slotCount = 2;
-                } else if (wLvl >= 5) {
-                    slotLevelNum = 3;
-                    slotCount = 2;
-                } else if (wLvl >= 3) {
-                    slotLevelNum = 2;
-                    slotCount = 2;
-                } else if (wLvl >= 2) {
-                    slotLevelNum = 1;
-                    slotCount = 2;
-                } else {
-                    slotLevelNum = 1;
-                    slotCount = 1;
-                }
-
-                const targetLevelKey = `level${slotLevelNum}`;
-                if (char.spellSlots[targetLevelKey]) {
-                    const cur = char.spellSlots[targetLevelKey].current || 0;
-                    const max = char.spellSlots[targetLevelKey].max || 0;
-                    const newCur = Math.min(max, cur + slotCount);
-                    if (newCur > cur) {
-                        char.spellSlots[targetLevelKey].current = newCur;
-                        slotsRestored = true;
-                    }
-                }
-
-                if (slotsRestored) {
-                    restoredAbilities.push('Pact Spell Slots');
-                }
+            const { updatedChar, restoredAbilities, restoredPactSlots } = applyShortRestCalc(char);
+            Object.assign(char, updatedChar);
+            const resources = [...restoredAbilities];
+            if (restoredPactSlots) {
+                resources.push('Pact Spell Slots');
             }
 
             let msgText = `☕ **${char.name || 'Player'}** completed a **Short Rest**.`;
-            if (restoredAbilities.length > 0) {
-                msgText += ` Restored resources: ${restoredAbilities.join(', ')}.`;
+            if (resources.length > 0) {
+                msgText += ` Restored resources: ${resources.join(', ')}.`;
             } else {
                 msgText += ` No Short Rest resources required resetting.`;
             }
@@ -5648,85 +5669,14 @@ export function initVttPlayerSheet(vtt) {
 
         // Long Rest Execution
         document.getElementById('pc-long-rest-btn')?.addEventListener('click', () => {
-            let restoredAbilities = [];
-
-            // 1. Restore abilities (short + long rest)
-            if (char.abilityCards && Array.isArray(char.abilityCards)) {
-                char.abilityCards.forEach((ab) => {
-                    if (ab.hasCounter && ab.resetType !== 'none') {
-                        if (ab.usesCurrent !== ab.usesMax) {
-                            ab.usesCurrent = ab.usesMax || 0;
-                            restoredAbilities.push(ab.name);
-                        }
-                    }
-                });
-            }
-
-            // 2. Full HP restoration
-            char.hpCurrent = char.hpMax || 0;
-
-            // 3. Spell slots restoration
-            let spellSlotsRestored = false;
-            if (char.spellSlots) {
-                Object.keys(char.spellSlots).forEach((lvl) => {
-                    if (char.spellSlots[lvl] && char.spellSlots[lvl].max > 0) {
-                        if (char.spellSlots[lvl].current < char.spellSlots[lvl].max) {
-                            spellSlotsRestored = true;
-                        }
-                        char.spellSlots[lvl].current = char.spellSlots[lvl].max;
-                    }
-                });
-            }
-
-            // 4. Hit Dice recovery (half total HD rounded down, min 1 if spent > 0)
-            const hdMax = {};
-            let totalHitDice = 0;
-            if (char.classes && char.classes.length > 0) {
-                char.classes.forEach((c) => {
-                    const hd = getClassHitDie(c.name);
-                    const count = parseInt(c.level) || 1;
-                    hdMax[hd] = (hdMax[hd] || 0) + count;
-                    totalHitDice += count;
-                });
-            } else {
-                const count = char.level || 1;
-                hdMax['d8'] = count;
-                totalHitDice = count;
-            }
-
-            char.hitDiceSpent = char.hitDiceSpent || {};
-            let totalSpent = 0;
-            Object.keys(char.hitDiceSpent).forEach((hd) => {
-                totalSpent += char.hitDiceSpent[hd] || 0;
-            });
-
-            let regainedHdCount = 0;
-            if (totalSpent > 0) {
-                let hdToRecover = Math.max(1, Math.floor(totalHitDice / 2));
-                hdToRecover = Math.min(hdToRecover, totalSpent);
-                regainedHdCount = hdToRecover;
-
-                // Priority to largest die types first (d12 > d10 > d8 > d6)
-                const dieRank = { d12: 12, d10: 10, d8: 8, d6: 6 };
-                const sortedHdTypes = Object.keys(char.hitDiceSpent).sort((a, b) => {
-                    const valA = dieRank[a] || 8;
-                    const valB = dieRank[b] || 8;
-                    return valB - valA;
-                });
-
-                for (const hd of sortedHdTypes) {
-                    while (hdToRecover > 0 && char.hitDiceSpent[hd] > 0) {
-                        char.hitDiceSpent[hd]--;
-                        hdToRecover--;
-                    }
-                }
-            }
+            const { updatedChar, restoredAbilities, restoredHitDice, restoredSpellSlots } = applyLongRestCalc(char);
+            Object.assign(char, updatedChar);
 
             let msgText = `🌙 **${char.name || 'Player'}** completed a **Long Rest**. Fully restored HP (${char.hpCurrent}/${char.hpMax})`;
-            if (regainedHdCount > 0) {
-                msgText += `, regained ${regainedHdCount} Hit ${regainedHdCount === 1 ? 'Die' : 'Dice'}`;
+            if (restoredHitDice > 0) {
+                msgText += `, regained ${restoredHitDice} Hit ${restoredHitDice === 1 ? 'Die' : 'Dice'}`;
             }
-            if (spellSlotsRestored) {
+            if (restoredSpellSlots) {
                 msgText += `, restored Spell Slots`;
             }
             if (restoredAbilities.length > 0) {
@@ -6168,12 +6118,33 @@ export function initVttPlayerSheet(vtt) {
             });
         };
 
-        ensureBuilderCache().then(() => {
-            populateBuildDropdowns();
-        });
+        const isBuildVisible = psBuildEl && !psBuildEl.classList.contains('vtt-hidden');
+        if (isBuildVisible) {
+            _dirtySheetTabs['ps-build'] = false;
+            ensureBuilderCache().then(() => {
+                populateBuildDropdowns();
+            });
+        } else {
+            _dirtySheetTabs['ps-build'] = true;
+        }
 
-        document.getElementById('ps-equipment').innerHTML = renderEquipmentHtml(char, sheetCtx);
-        document.getElementById('ps-spells').innerHTML = renderSpellsHtml(char, sheetCtx);
+        const psEquipmentEl = document.getElementById('ps-equipment');
+        const isEquipmentVisible = psEquipmentEl && !psEquipmentEl.classList.contains('vtt-hidden');
+        if (isEquipmentVisible) {
+            _dirtySheetTabs['ps-equipment'] = false;
+            psEquipmentEl.innerHTML = renderEquipmentHtml(char, sheetCtx);
+        } else {
+            _dirtySheetTabs['ps-equipment'] = true;
+        }
+
+        const psSpellsEl = document.getElementById('ps-spells');
+        const isSpellsVisible = psSpellsEl && !psSpellsEl.classList.contains('vtt-hidden');
+        if (isSpellsVisible) {
+            _dirtySheetTabs['ps-spells'] = false;
+            psSpellsEl.innerHTML = renderSpellsHtml(char, sheetCtx);
+        } else {
+            _dirtySheetTabs['ps-spells'] = true;
+        }
 
         const renderMacroRowHtml = (m, i) => `
             <div class="macro-row glass-flat" data-idx="${i}" data-category-id="${m.categoryId || ''}" draggable="true" style="padding:8px; display:flex; flex-direction:column; gap:6px; transition: border-color 0.15s, box-shadow 0.15s, opacity 0.15s;">
@@ -6377,7 +6348,11 @@ export function initVttPlayerSheet(vtt) {
             `;
         };
 
-        let infoHtml = `
+        const psInfoEl = document.getElementById('ps-info');
+        const isInfoVisible = psInfoEl && !psInfoEl.classList.contains('vtt-hidden');
+        if (isInfoVisible) {
+            _dirtySheetTabs['ps-info'] = false;
+            let infoHtml = `
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
                     <h4 style="margin:0; color:var(--color-gold-base); font-family:var(--font-heading);"><i class="fa-solid fa-burst"></i> Attacks & Macros</h4>
                     <div style="display:flex; align-items:center; gap:8px;">
@@ -6458,16 +6433,27 @@ export function initVttPlayerSheet(vtt) {
 
             ${renderAbilityCardsHtml(char, sheetCtx)}
         `;
-        document.getElementById('ps-info').innerHTML = infoHtml;
+            psInfoEl.innerHTML = infoHtml;
+        } else {
+            _dirtySheetTabs['ps-info'] = true;
+        }
 
         wireSheetEvents(char);
     }
 
     function wireSheetEvents(char) {
-        wireBioEvents(char, sheetCtx);
-        wireInventoryEvents(char, sheetCtx);
-        wireSpellsEvents(char, sheetCtx);
-        wireAbilityCardsEvents(char, sheetCtx);
+        if (!_dirtySheetTabs['ps-info']) {
+            wireBioEvents(char, sheetCtx);
+        }
+        if (!_dirtySheetTabs['ps-equipment']) {
+            wireInventoryEvents(char, sheetCtx);
+        }
+        if (!_dirtySheetTabs['ps-spells']) {
+            wireSpellsEvents(char, sheetCtx);
+        }
+        if (!_dirtySheetTabs['ps-info']) {
+            wireAbilityCardsEvents(char, sheetCtx);
+        }
 
         const nameInput = document.getElementById('pc-name');
         if (nameInput) {
@@ -6954,6 +6940,9 @@ export function initVttPlayerSheet(vtt) {
         });
         document.getElementById('pc-spellAbility')?.addEventListener('change', (e) => {
             char.spellAbility = e.target.value;
+            if (char.spellSettings) {
+                char.spellSettings.ability = e.target.value;
+            }
             saveAndEmit(char);
             renderSheetData(char);
         });
@@ -7411,10 +7400,14 @@ export function initVttPlayerSheet(vtt) {
             });
         });
 
-        window.addEventListener('mouseup', () => {
+        if (window.__vttMacroDragMouseUpHandler) {
+            window.removeEventListener('mouseup', window.__vttMacroDragMouseUpHandler);
+        }
+        window.__vttMacroDragMouseUpHandler = () => {
             macroDragHandlePressed = false;
             macroCatDragHandlePressed = false;
-        });
+        };
+        window.addEventListener('mouseup', window.__vttMacroDragMouseUpHandler);
 
         // 5. Macro Row & Macro Category Drag-and-Drop
         document.querySelectorAll('#pc-macros-list .macro-row').forEach((row) => {
@@ -7985,7 +7978,7 @@ export function initVttPlayerSheet(vtt) {
                 showVttPrompt('Heal amount:', '1', (val) => {
                     if (val === null) return;
                     const heal = parseInt(val || '1');
-                    if (!isNaN(heal)) {
+                    if (!isNaN(heal) && heal > 0) {
                         currentChar.hpCurrent = Math.min(currentChar.hpMax, currentChar.hpCurrent + heal);
                         saveAndEmit(currentChar);
                         debouncedRenderSheetData(currentChar);

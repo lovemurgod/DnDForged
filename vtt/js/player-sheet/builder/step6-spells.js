@@ -463,25 +463,7 @@ export function renderStep6(ctx) {
                 }
             }
 
-            const cantripsChecked = sec.spells.filter((s) => s.isCantrip && s.checked).length;
-            const leveledChecked = sec.spells.filter((s) => !s.isCantrip && s.checked).length;
-            const cantripPill = document.getElementById(`pc-wiz-sec-cantrips-${secIdx}`);
-            if (cantripPill) {
-                const over = cantripsChecked > sec.maxCantrips;
-                cantripPill.style.color = over ? '#ffb74d' : '#ba68c8';
-                cantripPill.style.border = over ? '1px solid #ffb74d' : '';
-                cantripPill.style.background = over ? 'rgba(255,183,77,0.15)' : '';
-                cantripPill.textContent = `Cantrips: ${cantripsChecked} / ${sec.maxCantrips}${over ? ' (Over Limit)' : ''}`;
-            }
-            const spellPill = document.getElementById(`pc-wiz-sec-spells-${secIdx}`);
-            if (spellPill) {
-                const over = leveledChecked > sec.maxSpells;
-                spellPill.style.color = over ? '#ffb74d' : '#4fc3f7';
-                spellPill.style.border = over ? '1px solid #ffb74d' : '';
-                spellPill.style.background = over ? 'rgba(255,183,77,0.15)' : '';
-                spellPill.textContent = `Spells: ${leveledChecked} / ${sec.maxSpells}${over ? ' (Over Limit)' : ''}`;
-            }
-            updateCountsDisplay();
+            updateSecCounters(secIdx);
         });
     });
 

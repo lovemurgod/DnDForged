@@ -40,7 +40,48 @@ import {
 let cachedGlobalTokenHudLayer = null;
 let cachedHtmlOverlayLayer = null;
 let cachedUnderGridOverlayLayer = null;
-const tokenDomCache = new Map(); // tokenId -> { assetNode, uiNode, frameNode }
+const tokenDomCache = new Map(); // tokenId -> { assetNode, uiNode, frameNode, uiParts }
+const elementStyleCache = new WeakMap();
+
+function setStyleIfChanged(el, prop, value) {
+    if (!el || !el.style) return;
+    let cache = elementStyleCache.get(el);
+    if (!cache) {
+        cache = Object.create(null);
+        elementStyleCache.set(el, cache);
+    }
+    if (cache[prop] !== value) {
+        cache[prop] = value;
+        el.style[prop] = value;
+    }
+}
+
+function getCachedUiParts(tokenId, uiNode) {
+    let entry = tokenDomCache.get(tokenId);
+    if (!entry) {
+        entry = { assetNode: null, uiNode, frameNode: null, uiParts: null };
+        tokenDomCache.set(tokenId, entry);
+    }
+    if (entry.uiParts && entry.uiParts.uiNode === uiNode) {
+        return entry.uiParts;
+    }
+    const flightContainer = uiNode.querySelector('.token-flight-container');
+    const parts = {
+        uiNode,
+        nameNode: uiNode.querySelector('.token-name-tag'),
+        hpContainer: uiNode.querySelector('.token-hp-bar-bg'),
+        hpText: uiNode.querySelector('.token-hp-number'),
+        hpFill: uiNode.querySelector('.token-hp-bar-fill'),
+        tempHpWrapper: uiNode.querySelector('.token-temp-hp-fill-wrapper'),
+        tempHpFill: uiNode.querySelector('.token-temp-hp-fill'),
+        condContainer: uiNode.querySelector('.token-condition-container'),
+        flightContainer,
+        flightIcon: flightContainer ? flightContainer.querySelector('i') : null,
+        altSpan: flightContainer ? flightContainer.querySelector('.flight-altitude') : null
+    };
+    entry.uiParts = parts;
+    return parts;
+}
 
 export function invalidateTokenDomCache(tokenId = null) {
     if (tokenId) {
@@ -87,6 +128,7 @@ function setCachedTokenNode(tokenId, field, node) {
 // Module-level context for animation loops and renderer utilities
 const tokenRendererContext = {
     renderAll: () => {},
+    renderInteractionOnly: () => {},
     tokens: {},
     vtt: {},
     getTokenDrawDimensions: () => ({ drawW: 50, drawH: 50, tokenRadius: 25 })
@@ -97,6 +139,14 @@ function getRenderAll() {
         tokenRendererContext.renderAll ||
         (typeof window !== 'undefined' && window.VTT?.canvasEngine?.renderAll) ||
         (() => {})
+    );
+}
+
+function getRenderInteractionOnly() {
+    return (
+        tokenRendererContext.renderInteractionOnly ||
+        (typeof window !== 'undefined' && window.VTT?.canvasEngine?.renderInteractionOnly) ||
+        getRenderAll()
     );
 }
 
@@ -613,13 +663,14 @@ export function renderTokenAurasPass(ctxFloor, tokens, grid, vtt, activeLayer, o
                     ctxFloor.fill();
                 }
 
-                // Draw Border with glowing effect
+                // Draw Border (fast layered stroke instead of expensive shadowBlur)
                 if (auraStyle === 'both' || auraStyle === 'border') {
                     ctxFloor.strokeStyle = auraColor;
+                    ctxFloor.globalAlpha = baseAlpha * Math.min(0.35, auraOpacity * 0.45);
+                    ctxFloor.lineWidth = 7;
+                    ctxFloor.stroke();
                     ctxFloor.globalAlpha = baseAlpha * Math.min(1.0, auraOpacity + 0.35);
                     ctxFloor.lineWidth = 2.5;
-                    ctxFloor.shadowColor = auraColor;
-                    ctxFloor.shadowBlur = 6;
                     ctxFloor.stroke();
                 }
 
@@ -736,12 +787,13 @@ export function renderTokensLayer(context = {}) {
             const { drawW, drawH, tokenRadius } = getTokenDrawDimensions(token);
             const tx = renderPos.x + drawW / 2;
             const ty = renderPos.y + drawH / 2;
+            const tokenLayer = token.layer || 'token';
             const isDraggingControlled =
                 isTokenControlledByPlayer(token) && (id === dragTargetId || id === activeDragTokenId);
             const isLitVisible =
-                isDraggingControlled || isTokenBoundsVisible(renderPos.x, renderPos.y, drawW, drawH, isPointVisible);
-
-            const tokenLayer = token.layer || 'token';
+                tokenLayer === 'map' ||
+                isDraggingControlled ||
+                isTokenBoundsVisible(renderPos.x, renderPos.y, drawW, drawH, isPointVisible);
             const cleanImgUrl = token.img ? token.img.split('?')[0].toLowerCase() : '';
             const isGif = token.isGif || cleanImgUrl.endsWith('.gif') || (token.img && token.img.includes('.gif'));
             const isYoutube = token.img && (token.img.includes('youtube.com') || token.img.includes('youtu.be'));
@@ -1003,16 +1055,17 @@ export function renderTokensLayer(context = {}) {
                     }
 
                     // Suppress CSS border on the media element; the synchronized SVG frame overlay renders the exact boundary
-                    node.style.border = 'none';
-                    node.style.boxShadow = 'none';
+                    setStyleIfChanged(node, 'border', 'none');
+                    setStyleIfChanged(node, 'boxShadow', 'none');
                 } else {
-                    node.style.borderRadius = '0';
-                    node.style.clipPath = 'none';
-                    node.style.objectFit = 'fill';
-                    node.style.border = 'none';
-                    node.style.boxShadow = 'none';
+                    setStyleIfChanged(node, 'borderRadius', '0');
+                    setStyleIfChanged(node, 'clipPath', 'none');
+                    setStyleIfChanged(node, 'objectFit', 'fill');
+                    setStyleIfChanged(node, 'border', 'none');
+                    setStyleIfChanged(node, 'boxShadow', 'none');
                     const frameNode = getCachedTokenNode(id, 'frameNode', 'token_frame_' + id);
-                    if (frameNode && frameNode.style.display !== 'none') frameNode.style.display = 'none';
+                    if (frameNode && frameNode.style.display !== 'none')
+                        setStyleIfChanged(frameNode, 'display', 'none');
                 }
 
                 // Apply flip and rotation transform
@@ -1089,10 +1142,11 @@ export function renderTokensLayer(context = {}) {
                         ctxInteraction.rotate((token.rotation * Math.PI) / 180);
                         ctxInteraction.translate(-cx, -cy);
                     }
+                    ctxInteraction.strokeStyle = 'rgba(212, 175, 55, 0.35)';
+                    ctxInteraction.lineWidth = 8;
+                    ctxInteraction.strokeRect(token.x, token.y, drawW, drawH);
                     ctxInteraction.strokeStyle = 'var(--color-gold-base)';
                     ctxInteraction.lineWidth = 3;
-                    ctxInteraction.shadowColor = 'var(--color-gold-light)';
-                    ctxInteraction.shadowBlur = 8;
                     ctxInteraction.strokeRect(token.x - 2, token.y - 2, drawW + 4, drawH + 4);
                     ctxInteraction.restore();
                 }
@@ -1200,14 +1254,16 @@ export function renderTokensLayer(context = {}) {
                 ctxInteraction.globalAlpha = tokenLayer === 'gm' ? 0.25 : 0.6;
             }
 
-            // Draw selection glow outline if hovered, dragged, or multi-selected
+            // Draw selection outline if hovered, dragged, or multi-selected
             const isTokenSelected = selectedTokenIds.has(id);
             if (id === activeDragTokenId || id === hoverTokenId || isTokenSelected) {
                 ctxInteraction.save();
-                ctxInteraction.strokeStyle = isTokenSelected ? 'var(--color-gold-base)' : 'rgba(212, 175, 55, 0.6)';
-                ctxInteraction.lineWidth = isTokenSelected ? 4.5 : 3;
-                ctxInteraction.shadowColor = 'var(--color-gold-light)';
-                ctxInteraction.shadowBlur = isTokenSelected ? 12 : 8;
+                const isAssetToken = Boolean(token.isAsset || token.layer === 'map' || token.isBackground);
+                const selectionColor = isAssetToken ? '#d4af37' : getCategoryColor(getTokenCategory(token));
+                ctxInteraction.strokeStyle = selectionColor;
+                ctxInteraction.globalAlpha *= isTokenSelected ? 1.0 : 0.6;
+                ctxInteraction.lineWidth = isTokenSelected ? 3.5 : 2.5;
+                ctxInteraction.setLineDash([]);
 
                 const rad = ((token.rotation || 0) * Math.PI) / 180;
                 if (token.rotation) {
@@ -1217,28 +1273,11 @@ export function renderTokensLayer(context = {}) {
                 }
 
                 if (token.isAsset) {
-                    ctxInteraction.strokeRect(renderPos.x - 2, renderPos.y - 2, drawW + 4, drawH + 4);
+                    ctxInteraction.strokeRect(renderPos.x, renderPos.y, drawW, drawH);
                 } else {
                     const bShape = token.border?.shape || token.borderShape || 'circle';
-                    traceTokenCanvasPath(ctxInteraction, tx, ty, tokenRadius + (isTokenSelected ? 3.5 : 2), bShape);
+                    traceTokenCanvasPath(ctxInteraction, tx, ty, tokenRadius, bShape);
                     ctxInteraction.stroke();
-                }
-
-                if (isTokenSelected) {
-                    // Draw inner white-gold dashed ring for a highly polished UI feel
-                    ctxInteraction.save();
-                    ctxInteraction.strokeStyle = '#ffffff';
-                    ctxInteraction.lineWidth = 1;
-                    ctxInteraction.setLineDash([4, 4]);
-
-                    if (token.isAsset) {
-                        ctxInteraction.strokeRect(renderPos.x, renderPos.y, drawW, drawH);
-                    } else {
-                        const bShape = token.border?.shape || token.borderShape || 'circle';
-                        traceTokenCanvasPath(ctxInteraction, tx, ty, tokenRadius + 1, bShape);
-                        ctxInteraction.stroke();
-                    }
-                    ctxInteraction.restore();
                 }
 
                 ctxInteraction.restore();
@@ -1304,43 +1343,66 @@ export function renderTokensLayer(context = {}) {
                 ctxInteraction.restore();
             }
 
-            // Render Vignette Frame FX
+            // Render Vignette Frame FX (cached offscreen radial stamp)
             if (token.fxVignetteEnabled) {
-                ctxInteraction.save();
                 const vColor = token.fxVignetteColor || '#000000';
                 const vOpacity = token.fxVignetteOpacity !== undefined ? token.fxVignetteOpacity : 0.6;
-
-                const grad = ctxInteraction.createRadialGradient(tx, ty, tokenRadius * 0.4, tx, ty, tokenRadius);
-
-                let vigColorRgba = 'rgba(0,0,0,0.6)';
-                if (vColor.startsWith('#')) {
-                    const r = parseInt(vColor.slice(1, 3), 16) || 0;
-                    const g = parseInt(vColor.slice(3, 5), 16) || 0;
-                    const b = parseInt(vColor.slice(5, 7), 16) || 0;
-                    vigColorRgba = `rgba(${r}, ${g}, ${b}, ${vOpacity})`;
+                const vigKey = `${vColor}_${vOpacity}_${token.isAsset ? 1 : 0}`;
+                if (!renderTokensLayer._vignetteCache) renderTokensLayer._vignetteCache = new Map();
+                let vigCanvas = renderTokensLayer._vignetteCache.get(vigKey);
+                if (!vigCanvas && typeof document !== 'undefined') {
+                    vigCanvas = document.createElement('canvas');
+                    vigCanvas.width = 128;
+                    vigCanvas.height = 128;
+                    const vCtx = vigCanvas.getContext('2d');
+                    if (vCtx) {
+                        let vigColorRgba = `rgba(0,0,0,${vOpacity})`;
+                        if (vColor.startsWith('#')) {
+                            const r = parseInt(vColor.slice(1, 3), 16) || 0;
+                            const g = parseInt(vColor.slice(3, 5), 16) || 0;
+                            const b = parseInt(vColor.slice(5, 7), 16) || 0;
+                            vigColorRgba = `rgba(${r}, ${g}, ${b}, ${vOpacity})`;
+                        }
+                        const grad = vCtx.createRadialGradient(64, 64, 25.6, 64, 64, 64);
+                        grad.addColorStop(0, 'rgba(0,0,0,0)');
+                        grad.addColorStop(1, vigColorRgba);
+                        vCtx.fillStyle = grad;
+                        if (token.isAsset) {
+                            vCtx.fillRect(0, 0, 128, 128);
+                        } else {
+                            vCtx.beginPath();
+                            vCtx.arc(64, 64, 64, 0, Math.PI * 2);
+                            vCtx.fill();
+                        }
+                    }
+                    if (renderTokensLayer._vignetteCache.size > 32) renderTokensLayer._vignetteCache.clear();
+                    renderTokensLayer._vignetteCache.set(vigKey, vigCanvas);
                 }
-
-                grad.addColorStop(0, 'rgba(0,0,0,0)');
-                grad.addColorStop(1, vigColorRgba);
-
-                ctxInteraction.fillStyle = grad;
-                if (token.isAsset) {
-                    ctxInteraction.fillRect(renderPos.x, renderPos.y, drawW, drawH);
-                } else {
-                    ctxInteraction.beginPath();
-                    ctxInteraction.arc(tx, ty, tokenRadius, 0, Math.PI * 2);
-                    ctxInteraction.fill();
+                if (vigCanvas) {
+                    if (token.isAsset) {
+                        ctxInteraction.drawImage(vigCanvas, renderPos.x, renderPos.y, drawW, drawH);
+                    } else {
+                        ctxInteraction.drawImage(
+                            vigCanvas,
+                            tx - tokenRadius,
+                            ty - tokenRadius,
+                            tokenRadius * 2,
+                            tokenRadius * 2
+                        );
+                    }
                 }
-                ctxInteraction.restore();
             }
 
             ctxInteraction.restore(); // Restores context globalAlpha and clipping path
 
-            // ── Dying glow: red pulsing ring when linked player HP = 0 ──
+            // ── Dying glow: red ring when linked player HP = 0 ──
             if (token.isPlayer && token.maxHp > 0 && token.hp <= 0) {
                 ctxInteraction.save();
-                ctxInteraction.shadowBlur = 18;
-                ctxInteraction.shadowColor = 'rgba(220, 53, 69, 1)';
+                ctxInteraction.strokeStyle = 'rgba(220, 53, 69, 0.35)';
+                ctxInteraction.lineWidth = 9;
+                ctxInteraction.beginPath();
+                ctxInteraction.arc(tx, ty, tokenRadius + 3, 0, Math.PI * 2);
+                ctxInteraction.stroke();
                 ctxInteraction.strokeStyle = 'rgba(220, 53, 69, 0.9)';
                 ctxInteraction.lineWidth = 3;
                 ctxInteraction.beginPath();
@@ -1519,8 +1581,10 @@ export function renderTokensLayer(context = {}) {
                     const nameplateFitWidth = activePrefs.nameplateFitWidth !== false;
                     const condOrientation = activePrefs.conditionOrientation || 'horizontal';
 
+                    const uiParts = getCachedUiParts(id, uiNode);
+
                     // 2. Name Tag
-                    const nameNode = uiNode.querySelector('.token-name-tag');
+                    const nameNode = uiParts.nameNode;
                     if (nameNode.textContent !== token.name) {
                         nameNode.textContent = token.name;
                     }
@@ -1530,19 +1594,23 @@ export function renderTokensLayer(context = {}) {
                     const effectiveNameMaxWidth = isScreenProjected
                         ? Math.max(Math.round(screenW * 1.5), Math.round(180 * screenResScale))
                         : Math.max(Math.round(drawW * 1.5), Math.round(180 * screenResScale));
-                    nameNode.style.fontSize = `${effectiveNameFontSize}px`;
-                    nameNode.style.left = '50%';
-                    nameNode.style.right = 'auto';
-                    nameNode.style.width = 'max-content';
-                    nameNode.style.maxWidth = `${effectiveNameMaxWidth}px`;
-                    nameNode.style.transform = 'translateX(-50%)';
-                    nameNode.style.overflow = 'hidden';
-                    nameNode.style.textOverflow = 'ellipsis';
-                    nameNode.style.whiteSpace = 'nowrap';
+                    setStyleIfChanged(nameNode, 'fontSize', `${effectiveNameFontSize}px`);
+                    setStyleIfChanged(nameNode, 'left', '50%');
+                    setStyleIfChanged(nameNode, 'right', 'auto');
+                    setStyleIfChanged(nameNode, 'width', 'max-content');
+                    setStyleIfChanged(nameNode, 'maxWidth', `${effectiveNameMaxWidth}px`);
+                    setStyleIfChanged(nameNode, 'transform', 'translateX(-50%)');
+                    setStyleIfChanged(nameNode, 'overflow', 'hidden');
+                    setStyleIfChanged(nameNode, 'textOverflow', 'ellipsis');
+                    setStyleIfChanged(nameNode, 'whiteSpace', 'nowrap');
                     const namePadY = Math.max(1, Math.min(3, Math.round(2 * screenResScale)));
                     const namePadX = Math.max(3, Math.min(8, Math.round(6 * screenResScale)));
-                    nameNode.style.padding = `${namePadY}px ${namePadX}px`;
-                    nameNode.style.borderRadius = `${Math.max(2, Math.min(4, Math.round(4 * screenResScale)))}px`;
+                    setStyleIfChanged(nameNode, 'padding', `${namePadY}px ${namePadX}px`);
+                    setStyleIfChanged(
+                        nameNode,
+                        'borderRadius',
+                        `${Math.max(2, Math.min(4, Math.round(4 * screenResScale)))}px`
+                    );
 
                     const effectiveBarHeight = isScreenProjected
                         ? Math.max(5, Math.min(10, Math.round((barHeight || 8) * screenResScale)))
@@ -1550,45 +1618,53 @@ export function renderTokensLayer(context = {}) {
                     const nameGap = Math.max(2, Math.min(5, Math.round(4 * screenResScale)));
 
                     if (namePos === 'above' && barPos === 'above') {
-                        nameNode.style.top = `-${effectiveBarHeight + Math.round(24 * screenResScale)}px`;
-                        nameNode.style.bottom = 'auto';
+                        setStyleIfChanged(
+                            nameNode,
+                            'top',
+                            `-${effectiveBarHeight + Math.round(24 * screenResScale)}px`
+                        );
+                        setStyleIfChanged(nameNode, 'bottom', 'auto');
                     } else if (namePos === 'below' && barPos === 'below') {
-                        nameNode.style.top = `calc(100% + ${effectiveBarHeight + Math.round(7 * screenResScale)}px)`;
-                        nameNode.style.bottom = 'auto';
+                        setStyleIfChanged(
+                            nameNode,
+                            'top',
+                            `calc(100% + ${effectiveBarHeight + Math.round(7 * screenResScale)}px)`
+                        );
+                        setStyleIfChanged(nameNode, 'bottom', 'auto');
                     } else if (namePos === 'top' && barPos === 'top') {
-                        nameNode.style.top = `${Math.round(22 * screenResScale)}px`;
-                        nameNode.style.bottom = 'auto';
+                        setStyleIfChanged(nameNode, 'top', `${Math.round(22 * screenResScale)}px`);
+                        setStyleIfChanged(nameNode, 'bottom', 'auto');
                     } else if (namePos === 'bottom' && barPos === 'bottom') {
-                        nameNode.style.top = 'auto';
-                        nameNode.style.bottom = `${effectiveBarHeight + Math.round(7 * screenResScale)}px`;
+                        setStyleIfChanged(nameNode, 'top', 'auto');
+                        setStyleIfChanged(
+                            nameNode,
+                            'bottom',
+                            `${effectiveBarHeight + Math.round(7 * screenResScale)}px`
+                        );
                     } else {
                         if (namePos === 'above') {
-                            nameNode.style.top = `-${Math.round(20 * screenResScale)}px`;
-                            nameNode.style.bottom = 'auto';
+                            setStyleIfChanged(nameNode, 'top', `-${Math.round(20 * screenResScale)}px`);
+                            setStyleIfChanged(nameNode, 'bottom', 'auto');
                         } else if (namePos === 'top') {
-                            nameNode.style.top = `${nameGap}px`;
-                            nameNode.style.bottom = 'auto';
+                            setStyleIfChanged(nameNode, 'top', `${nameGap}px`);
+                            setStyleIfChanged(nameNode, 'bottom', 'auto');
                         } else if (namePos === 'bottom') {
-                            nameNode.style.top = 'auto';
-                            nameNode.style.bottom = `${nameGap}px`;
+                            setStyleIfChanged(nameNode, 'top', 'auto');
+                            setStyleIfChanged(nameNode, 'bottom', `${nameGap}px`);
                         } else if (namePos === 'below') {
-                            nameNode.style.top = `calc(100% + ${nameGap}px)`;
-                            nameNode.style.bottom = 'auto';
+                            setStyleIfChanged(nameNode, 'top', `calc(100% + ${nameGap}px)`);
+                            setStyleIfChanged(nameNode, 'bottom', 'auto');
                         }
                     }
 
-                    if (showName) {
-                        nameNode.style.display = 'block';
-                    } else {
-                        nameNode.style.display = 'none';
-                    }
+                    setStyleIfChanged(nameNode, 'display', showName ? 'block' : 'none');
 
                     // 3. Health Bar & Text
-                    const hpContainer = uiNode.querySelector('.token-hp-bar-bg');
-                    const hpText = uiNode.querySelector('.token-hp-number');
-                    const hpFill = uiNode.querySelector('.token-hp-bar-fill');
-                    const tempHpWrapper = uiNode.querySelector('.token-temp-hp-fill-wrapper');
-                    const tempHpFill = uiNode.querySelector('.token-temp-hp-fill');
+                    const hpContainer = uiParts.hpContainer;
+                    const hpText = uiParts.hpText;
+                    const hpFill = uiParts.hpFill;
+                    const tempHpWrapper = uiParts.tempHpWrapper;
+                    const tempHpFill = uiParts.tempHpFill;
 
                     if (token.maxHp > 0) {
                         const tempHp = token.tempHp || 0;
@@ -1754,7 +1830,7 @@ export function renderTokensLayer(context = {}) {
                     }
 
                     // 4. Conditions
-                    const condContainer = uiNode.querySelector('.token-condition-container');
+                    const condContainer = uiParts.condContainer;
                     const hasConditions = token.conditions && token.conditions.length > 0;
                     if (hasConditions) {
                         const condBadgeSize = isScreenProjected
@@ -1826,7 +1902,7 @@ export function renderTokensLayer(context = {}) {
                     }
 
                     // 5. Flight
-                    const flightContainer = uiNode.querySelector('.token-flight-container');
+                    const flightContainer = uiParts.flightContainer;
                     const altitude = token.flightHeight || token.altitude || 0;
                     if (altitude !== 0) {
                         const flightBadgeSize = isScreenProjected
@@ -1837,10 +1913,10 @@ export function renderTokensLayer(context = {}) {
                         flightContainer.style.width = `${flightBadgeSize}px`;
                         flightContainer.style.height = `${flightBadgeSize}px`;
 
-                        const flightIcon = flightContainer.querySelector('i');
+                        const flightIcon = uiParts.flightIcon;
                         if (flightIcon) flightIcon.style.fontSize = `${flightIconSize}px`;
 
-                        const altSpan = flightContainer.querySelector('.flight-altitude');
+                        const altSpan = uiParts.altSpan;
                         if (altSpan) {
                             altSpan.style.fontSize = `${flightFontSize}px`;
                             const altStr = altitude > 0 ? `+${altitude}` : `${altitude}`;
@@ -2068,7 +2144,14 @@ export function renderActivePingsPass(ctxInteraction, pings = null, options = {}
             ctxInteraction.textAlign = 'center';
             ctxInteraction.textBaseline = 'middle';
 
-            const tw = ctxInteraction.measureText(p.username).width;
+            const twKey = `${p.username}_${fontSize}`;
+            let tw;
+            if (p._twCache && p._twCache.key === twKey) {
+                tw = p._twCache.width;
+            } else {
+                tw = ctxInteraction.measureText(p.username).width;
+                p._twCache = { key: twKey, width: tw };
+            }
             const padX = isScreenSpace ? Math.round(8 * screenResScale) : 6;
             const pillW = tw + padX * 2;
             const pillH = isScreenSpace ? Math.round(22 * screenResScale) : 18;
@@ -2193,7 +2276,7 @@ function animatePings() {
     const now = Date.now();
     activePings = activePings.filter((p) => now - p.startTime < p.duration);
 
-    getRenderAll()();
+    getRenderInteractionOnly()();
 
     if (activePings.length > 0) {
         pingAnimFrame = requestAnimFrame(animatePings);
@@ -2320,7 +2403,7 @@ function animateDamageFX() {
         }
     }
 
-    getRenderAll()();
+    getRenderInteractionOnly()();
 
     if (activeDamageFX.length > 0 || hasActiveShudders) {
         damageFXAnimFrame = requestAnimFrame(animateDamageFX);
@@ -2849,7 +2932,7 @@ function animateTokens() {
     }
 
     if (hasActive) {
-        getRenderAll()();
+        getRenderInteractionOnly()();
         tokenAnimFrame = requestAnimFrame(animateTokens);
     } else {
         tokenAnimFrame = null;

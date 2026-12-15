@@ -1444,3 +1444,122 @@
 .chat-message i {
     text-shadow: 0 1px 2px rgba(0,0,0,0.5) !important;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Chat Versatility Bar (By / To / In) & Fantasy Language Scripts (SIL OFL 1.1)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.chat-versatility-bar {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.chat-select-wrap {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 6px;
+    padding: 3px 6px;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.chat-select-wrap:focus-within {
+    border-color: var(--color-gold-base, #d4af37);
+    box-shadow: 0 0 0 1px rgba(212, 175, 55, 0.25);
+}
+
+.chat-select-label {
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--color-gold-base, #d4af37);
+    flex-shrink: 0;
+    user-select: none;
+}
+
+.chat-versatility-select {
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    background: transparent;
+    border: none;
+    color: var(--color-text-primary, #e2e8f0);
+    font-size: 0.75rem;
+    font-weight: 500;
+    outline: none;
+    cursor: pointer;
+    text-overflow: ellipsis;
+}
+
+.chat-versatility-select option,
+.chat-versatility-select optgroup {
+    background: #0f172a;
+    color: #e2e8f0;
+}
+
+.chat-input-area.is-whispering #chat-input {
+    border-color: rgba(192, 132, 252, 0.75);
+    box-shadow: 0 0 0 1px rgba(168, 85, 247, 0.3), inset 0 0 10px rgba(168, 85, 247, 0.08);
+}
+
+.chat-input-area.is-whispering .chat-select-wrap:has(#chat-to-select) {
+    border-color: rgba(192, 132, 252, 0.7);
+    background: rgba(88, 28, 135, 0.25);
+}
+
+.chat-speaker-user {
+    font-size: 0.72rem;
+    opacity: 0.65;
+    font-weight: 400;
+    margin-left: 4px;
+}
+
+.chat-language-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 0.68rem;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(212, 175, 55, 0.14);
+    border: 1px solid rgba(212, 175, 55, 0.35);
+    color: var(--color-gold-light, #f3e5ab);
+    margin-left: 6px;
+    vertical-align: middle;
+}
+
+.chat-obfuscated-text {
+    display: inline-block;
+    letter-spacing: 0.04em;
+    opacity: 0.92;
+    color: #cbd5e1;
+}
+
+.chat-obfuscated-text.font-dethek,
+.chat-obfuscated-text.font-runic {
+    font-family: 'VTT-Runic', monospace;
+    font-size: 1.05em;
+}
+
+.chat-obfuscated-text.font-espruar {
+    font-family: 'VTT-Elvish', serif;
+    font-size: 1.08em;
+}
+
+.chat-obfuscated-text.font-iokharic {
+    font-family: 'VTT-Draconic', serif;
+    font-size: 1.06em;
+}
+
+.chat-obfuscated-text.font-infernal,
+.chat-obfuscated-text.font-celestial {
+    font-family: 'VTT-Uncial', serif;
+    font-size: 1.02em;
+}

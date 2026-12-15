@@ -6,6 +6,16 @@
 
 import { resolveMonsterTokenUrl } from '../vtt-utils.js';
 
+const fastClone = (val) => {
+    if (val === null || typeof val !== 'object') return val;
+    if (typeof structuredClone === 'function') {
+        try {
+            return structuredClone(val);
+        } catch {}
+    }
+    return JSON.parse(JSON.stringify(val));
+};
+
 export function setupSocketSync(ctx = {}) {
     const vtt = ctx.vtt || (typeof window !== 'undefined' ? window.VTT : {});
     const socket = vtt?.socket;
@@ -88,7 +98,7 @@ export function setupSocketSync(ctx = {}) {
                         Object.assign(currentTokens[id], sTok);
                         if (lock && Date.now() < lock) currentTokens[id]._portalTransitLock = lock;
                     } else {
-                        currentTokens[id] = JSON.parse(JSON.stringify(sTok));
+                        currentTokens[id] = fastClone(sTok);
                     }
                 }
 
@@ -103,8 +113,9 @@ export function setupSocketSync(ctx = {}) {
                     }
                 }
 
+                mapData.tokens = currentTokens;
                 ctx.tokens = currentTokens;
-                ctx.lastBroadcastedTokens = JSON.parse(JSON.stringify(ctx.tokens));
+                ctx.lastBroadcastedTokens = fastClone(ctx.tokens);
                 ctx.renderAll();
             }
         }
@@ -139,6 +150,29 @@ export function setupSocketSync(ctx = {}) {
             if (patch.mapId === ctx.currentMapId) {
                 if (patch.updates.grid && ctx.grid && typeof ctx.grid === 'object') {
                     Object.assign(ctx.grid, patch.updates.grid);
+                }
+                if (patch.updates.weather && vtt.weatherEngine) {
+                    vtt.weatherEngine.setWeather(patch.updates.weather);
+                }
+                if (patch.updates.tokens && typeof patch.updates.tokens === 'object') {
+                    const nextTokens = {};
+                    for (const id in patch.updates.tokens) {
+                        const tok = patch.updates.tokens[id];
+                        if (!tok) continue;
+                        if (vtt.role !== 'GM' && (tok.layer === 'gm' || tok.isVisible === false || tok.hidden)) {
+                            continue;
+                        }
+                        nextTokens[id] = fastClone(tok);
+                    }
+                    ctx.tokens = nextTokens;
+                    camp.maps[patch.mapId].tokens = ctx.tokens;
+                    ctx.lastBroadcastedTokens = fastClone(ctx.tokens);
+                    if (typeof ctx.processTokenAnimReqs === 'function') {
+                        ctx.processTokenAnimReqs(ctx.tokens);
+                    }
+                }
+                if (patch.updates.mapImage !== undefined && typeof ctx.setMapBackground === 'function') {
+                    ctx.setMapBackground(patch.updates.mapImage);
                 }
                 if (typeof ctx.renderAll === 'function') {
                     ctx.renderAll();
@@ -272,7 +306,10 @@ export function setupSocketSync(ctx = {}) {
                     if (ctx.selectedTokenId === id) ctx.selectedTokenId = null;
                 }
             }
-            ctx.lastBroadcastedTokens = JSON.parse(JSON.stringify(ctx.tokens));
+            if (vtt.campaignState?.maps?.[data.mapId]) {
+                vtt.campaignState.maps[data.mapId].tokens = ctx.tokens;
+            }
+            ctx.lastBroadcastedTokens = fastClone(ctx.tokens);
             ctx.processTokenAnimReqs(ctx.tokens);
             ctx.renderAll();
             if (window.VTT?.chatEngine?.refreshInitiative) window.VTT.chatEngine.refreshInitiative();
@@ -298,7 +335,7 @@ export function setupSocketSync(ctx = {}) {
         if (data.mapId === ctx.currentMapId) {
             ctx.tokens[tokenId] = data.token;
             if (ctx.lastBroadcastedTokens) {
-                ctx.lastBroadcastedTokens[tokenId] = JSON.parse(JSON.stringify(data.token));
+                ctx.lastBroadcastedTokens[tokenId] = fastClone(data.token);
             }
             delete data.token._polyCache;
             delete data.token._losPolyCache;
@@ -366,7 +403,7 @@ export function setupSocketSync(ctx = {}) {
             if (ctx.tokens[tokenId]) {
                 Object.assign(ctx.tokens[tokenId], data.changes);
                 if (ctx.lastBroadcastedTokens) {
-                    ctx.lastBroadcastedTokens[tokenId] = JSON.parse(JSON.stringify(ctx.tokens[tokenId]));
+                    ctx.lastBroadcastedTokens[tokenId] = fastClone(ctx.tokens[tokenId]);
                 }
                 if (
                     data.changes.x !== undefined ||
@@ -396,7 +433,7 @@ export function setupSocketSync(ctx = {}) {
                     Object.assign(candidate, data.changes);
                     ctx.tokens[tokenId] = candidate;
                     if (ctx.lastBroadcastedTokens) {
-                        ctx.lastBroadcastedTokens[tokenId] = JSON.parse(JSON.stringify(candidate));
+                        ctx.lastBroadcastedTokens[tokenId] = fastClone(candidate);
                     }
                     if (typeof ctx.processTokenAnimReqs === 'function') {
                         ctx.processTokenAnimReqs(ctx.tokens);
@@ -414,7 +451,7 @@ export function setupSocketSync(ctx = {}) {
                 ) {
                     ctx.tokens[tokenId] = { id: tokenId, ...data.changes };
                     if (ctx.lastBroadcastedTokens) {
-                        ctx.lastBroadcastedTokens[tokenId] = JSON.parse(JSON.stringify(ctx.tokens[tokenId]));
+                        ctx.lastBroadcastedTokens[tokenId] = fastClone(ctx.tokens[tokenId]);
                     }
                     if (typeof ctx.processTokenAnimReqs === 'function') {
                         ctx.processTokenAnimReqs(ctx.tokens);
@@ -479,6 +516,34 @@ export function setupSocketSync(ctx = {}) {
         }
     });
 
+    socket.on('door:toggled', (data) => {
+        if (!data) return;
+        const mapWalls = vtt.campaignState?.maps?.[data.mapId]?.walls;
+        const updateDoorInList = (list) => {
+            if (!Array.isArray(list)) return false;
+            let wall = null;
+            if (data.wallId) wall = list.find((w) => w && w.id === data.wallId);
+            if (!wall && typeof data.wallIdx === 'number' && list[data.wallIdx]) wall = list[data.wallIdx];
+            if (!wall) return false;
+            wall.isOpen = Boolean(data.isOpen);
+            return true;
+        };
+        updateDoorInList(mapWalls);
+        if (data.mapId === ctx.currentMapId) {
+            updateDoorInList(ctx.walls);
+            if (ctx.wallsVersion !== undefined) ctx.wallsVersion++;
+            if (ctx.tokens) {
+                for (const id in ctx.tokens) {
+                    if (ctx.tokens[id]) {
+                        delete ctx.tokens[id]._polyCache;
+                        delete ctx.tokens[id]._losPolyCache;
+                    }
+                }
+            }
+            ctx.renderAll();
+        }
+    });
+
     socket.on('walls:updated', (data) => {
         if (vtt.campaignState && vtt.campaignState.maps && vtt.campaignState.maps[data.mapId]) {
             vtt.campaignState.maps[data.mapId].walls = data.walls;
@@ -487,13 +552,13 @@ export function setupSocketSync(ctx = {}) {
             ctx.walls = data.walls;
             if (typeof ctx.syncWallSpatialIndex === 'function') {
                 ctx.syncWallSpatialIndex();
-            }
-            if (ctx.wallsVersion !== undefined) {
+            } else if (ctx.wallsVersion !== undefined) {
                 ctx.wallsVersion++;
             }
             if (ctx.tokens) {
                 for (const id in ctx.tokens) {
                     if (ctx.tokens[id]) {
+                        delete ctx.tokens[id]._polyCache;
                         delete ctx.tokens[id]._losPolyCache;
                     }
                 }
@@ -631,6 +696,26 @@ export function setupSocketSync(ctx = {}) {
         if (data.mapId === ctx.currentMapId) {
             ctx.drawings = data.drawings || {};
             ctx.renderAll();
+        }
+    });
+
+    socket.on('map:layer_delta', (data) => {
+        if (!data || (data.layer !== 'shapes' && data.layer !== 'drawings') || !data.id) return;
+        const mapObj = vtt.campaignState?.maps?.[data.mapId];
+        if (mapObj) {
+            if (!mapObj[data.layer] || typeof mapObj[data.layer] !== 'object') mapObj[data.layer] = {};
+            if (data.op === 'delete') delete mapObj[data.layer][data.id];
+            else if (data.item) mapObj[data.layer][data.id] = data.item;
+        }
+        if (data.mapId === ctx.currentMapId) {
+            if (!ctx[data.layer] || typeof ctx[data.layer] !== 'object') ctx[data.layer] = {};
+            if (data.op === 'delete') delete ctx[data.layer][data.id];
+            else if (data.item) ctx[data.layer][data.id] = data.item;
+            if (typeof ctx.renderInteractionOnly === 'function') {
+                ctx.renderInteractionOnly();
+            } else {
+                ctx.renderAll();
+            }
         }
     });
 

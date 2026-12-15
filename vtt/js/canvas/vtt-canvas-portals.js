@@ -12,6 +12,7 @@ import {
 
 import { drawMeasurementTemplate } from './vtt-canvas-measure.js';
 import { isHexGrid, getNearestHexFeatures } from './vtt-canvas-grid-renderer.js';
+import { getWallCoordinatesForRaycasting as getWallCoordsDefault } from './vtt-canvas-visibility.js';
 import { escapeHtml, resolveMonsterTokenUrl } from '../vtt-utils.js';
 
 export function calcPortalCenter(portal) {
@@ -641,7 +642,10 @@ export function drawTargetRoomContent(
                     false,
                     tGrid,
                     null,
-                    zoom
+                    zoom,
+                    null,
+                    s.coneAngle || 53.13,
+                    Boolean(s.freeMeasure)
                 );
             } catch (shapeErr) {
                 // Ignore transient shape render issues in target room projection
@@ -840,11 +844,14 @@ export function computePortalSightFrustum(portal, sourceCenter, remainingSight, 
     const steps = Math.max(6, Math.round(Math.abs(span) * 12));
     const arcPts = [];
 
-    const activeWalls = (Array.isArray(walls) ? walls : []).filter((w) => {
-        if (w.isOpen) return false;
-        if (isWallCoincidentWithPortal(w, portal)) return false;
-        return true;
-    });
+    const activeWalls = [];
+    for (const w of Array.isArray(walls) ? walls : []) {
+        if (!w || isWallCoincidentWithPortal(w, portal)) continue;
+        const coords = getWallCoordsDefault(w, sourceCenter.x, sourceCenter.y);
+        if (coords) {
+            activeWalls.push(coords);
+        }
+    }
 
     function clipRayToWalls(ax, ay, maxDist, minThreshold = 0) {
         let bestT = 1.0;
@@ -920,6 +927,7 @@ export function isWallCoincidentWithPortal(w, p) {
     return false;
 }
 
+const MAX_PORTAL_PROJECTION_CACHE = 100;
 const portalProjectionCache = new Map();
 export function clearPortalProjectionCache() {
     portalProjectionCache.clear();
@@ -942,7 +950,10 @@ export function computeProjectedPortalData(
     if (!portal || !targetPortal) return null;
     const cacheKey = `${portal.id}_${targetPortal.id}_${Math.round(sourceCenter.x)}_${Math.round(sourceCenter.y)}_${Math.round(remainingSight)}_${portal.facingAngle || 0}_${targetPortal.facingAngle || 0}`;
     if (portalProjectionCache.has(cacheKey)) {
-        return portalProjectionCache.get(cacheKey);
+        const cached = portalProjectionCache.get(cacheKey);
+        portalProjectionCache.delete(cacheKey);
+        portalProjectionCache.set(cacheKey, cached);
+        return cached;
     }
 
     const { getWallCoordinatesForRaycasting = null, getLineIntersection = getLineIntersectionInternal } = options;
@@ -1193,7 +1204,12 @@ export function computeProjectedPortalData(
         normB
     };
 
-    if (portalProjectionCache.size > 200) portalProjectionCache.clear();
+    if (portalProjectionCache.has(cacheKey)) {
+        portalProjectionCache.delete(cacheKey);
+    } else if (portalProjectionCache.size >= MAX_PORTAL_PROJECTION_CACHE) {
+        const oldestKey = portalProjectionCache.keys().next().value;
+        if (oldestKey !== undefined) portalProjectionCache.delete(oldestKey);
+    }
     portalProjectionCache.set(cacheKey, result);
     return result;
 }

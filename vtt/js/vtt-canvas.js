@@ -1,6 +1,6 @@
 import { getSafeVttUrl, getPlayerMapOverride, escapeHtml } from './vtt-utils.js';
 import { vttEventBus } from './vtt-event-bus.js';
-import { WallSpatialIndex } from './canvas/vtt-spatial-quadtree.js';
+import { WallSpatialIndex, TokenSpatialIndex } from './canvas/vtt-spatial-quadtree.js';
 import { vttImageCache } from './canvas/vtt-canvas-cache.js';
 import { initCanvasLifecycle, teardownMapTransientState } from './canvas/vtt-canvas-lifecycle.js';
 import { updateVisualFx as updateVisualFxExt } from './canvas/tokens/vtt-canvas-visual-fx.js';
@@ -217,7 +217,11 @@ import {
     setupLightingPanelControls as setupLightingPanelControlsExt,
     syncLightPanelWithLight as syncLightPanelWithLightExt
 } from './canvas/vtt-canvas-lighting.js';
-import { renderFogOfWarLayer as renderFogOfWarLayerExt } from './canvas/vtt-canvas-fog.js';
+import {
+    renderFogOfWarLayer as renderFogOfWarLayerExt,
+    renderLightFloorWashPass as renderLightFloorWashPassExt,
+    invalidateStaticFogCache
+} from './canvas/vtt-canvas-fog.js';
 import {
     CONDITION_ICONS,
     getPcRollFormula as getPcRollFormulaExt,
@@ -399,10 +403,34 @@ export function initVttCanvas(vtt) {
     // Render coalescing schedulers (initialized early to avoid TDZ ReferenceError on early calls)
     let renderScheduler = null;
     let interactionScheduler = null;
+    let floorPanNeedsSync = false;
+    let lastFloorPanSyncTs = 0;
+    let floorPanSettleTimer = null;
     try {
         renderScheduler = createRenderScheduler(() => performRenderAll());
         interactionScheduler = createRenderScheduler(() => {
             if (renderScheduler?.isScheduled?.()) return;
+            if (floorPanNeedsSync) {
+                const now = performance.now();
+                if (now - lastFloorPanSyncTs >= 33) {
+                    floorPanNeedsSync = false;
+                    lastFloorPanSyncTs = now;
+                    if (floorPanSettleTimer) {
+                        clearTimeout(floorPanSettleTimer);
+                        floorPanSettleTimer = null;
+                    }
+                    syncFloorEffectsForViewport();
+                } else if (!floorPanSettleTimer) {
+                    floorPanSettleTimer = setTimeout(() => {
+                        floorPanSettleTimer = null;
+                        if (floorPanNeedsSync) {
+                            floorPanNeedsSync = false;
+                            lastFloorPanSyncTs = performance.now();
+                            syncFloorEffectsForViewport();
+                        }
+                    }, 60);
+                }
+            }
             renderInteractionLayer();
             requestVisualFxUpdate();
         });
@@ -623,8 +651,12 @@ export function initVttCanvas(vtt) {
     function getWallVertexAtCoord(x, y) {
         let minDistance = Math.max(12, 16 / Math.max(0.1, zoom || 1)); // Zoom-aware threshold to grab endpoint vertex
         let found = null;
+        const candidates = wallSpatialIndex ? wallSpatialIndex.queryNearPoint(x, y, minDistance + 5) : walls;
 
-        walls.forEach((wall, idx) => {
+        for (let c = 0; c < candidates.length; c++) {
+            const wall = candidates[c];
+            const idx = wallSpatialIndex ? wallSpatialIndex.getWallIndex(wall) : c;
+            if (idx === -1) continue;
             const dist1 = Math.hypot(x - wall.x1, y - wall.y1);
             if (dist1 < minDistance) {
                 minDistance = dist1;
@@ -636,7 +668,7 @@ export function initVttCanvas(vtt) {
                 minDistance = dist2;
                 found = { wallIdx: idx, endpoint: 2 };
             }
-        });
+        }
 
         return found;
     }
@@ -649,15 +681,16 @@ export function initVttCanvas(vtt) {
         let minDistance = 10; // 10px threshold for segment selection hover
         let foundIdx = -1;
         const candidates = wallSpatialIndex ? wallSpatialIndex.queryNearPoint(x, y, 15) : walls;
-        candidates.forEach((wall) => {
-            const idx = walls.indexOf(wall);
-            if (idx === -1) return;
+        for (let c = 0; c < candidates.length; c++) {
+            const wall = candidates[c];
+            const idx = wallSpatialIndex ? wallSpatialIndex.getWallIndex(wall) : c;
+            if (idx === -1) continue;
             const dist = getDistanceToSegment(x, y, wall.x1, wall.y1, wall.x2, wall.y2);
             if (dist < minDistance) {
                 minDistance = dist;
                 foundIdx = idx;
             }
-        });
+        }
         return foundIdx;
     }
 
@@ -730,10 +763,31 @@ export function initVttCanvas(vtt) {
     // Line-of-sight vision polygons for players
     let visionPolygons = [];
 
-    // Ray-casting point-in-polygon containment check
+    // Ray-casting point-in-polygon containment check with lazy AABB pre-check
     function isPointInPolygon(point, vs) {
+        if (!vs || vs.length < 3) return false;
         const x = point.x,
             y = point.y;
+        let aabb = vs._aabb;
+        if (!aabb) {
+            let minX = Infinity,
+                minY = Infinity,
+                maxX = -Infinity,
+                maxY = -Infinity;
+            for (let i = 0; i < vs.length; i++) {
+                const vx = vs[i].x;
+                const vy = vs[i].y;
+                if (vx < minX) minX = vx;
+                if (vx > maxX) maxX = vx;
+                if (vy < minY) minY = vy;
+                if (vy > maxY) maxY = vy;
+            }
+            aabb = { minX, minY, maxX, maxY };
+            vs._aabb = aabb;
+        }
+        if (x < aabb.minX || x > aabb.maxX || y < aabb.minY || y > aabb.maxY) {
+            return false;
+        }
         let inside = false;
         for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
             const xi = vs[i].x,
@@ -898,9 +952,11 @@ export function initVttCanvas(vtt) {
     let measureStartPoint = null;
     let localMeasureStart = null;
     let localMeasureEnd = null;
+    let localMeasureFree = false;
     let localIsMeasuring = false;
     let localShapeStart = null;
     let localShapeEnd = null;
+    let localShapeFree = false;
     let localIsShaping = false;
     let isTokenMeasuring = false;
     let measureEndPoint = null;
@@ -950,10 +1006,24 @@ export function initVttCanvas(vtt) {
     let drawingResizeOriginalBBox = null;
     let erasedAnyDrawingInDrag = false;
 
-    const drawingImageCache = new Map();
+    const drawingImageCache = new (class BoundedDrawingImageCache extends Map {
+        set(key, value) {
+            if (this.has(key)) this.delete(key);
+            while (this.size >= 150) {
+                const oldest = this.keys().next().value;
+                if (oldest === undefined) break;
+                this.delete(oldest);
+            }
+            return super.set(key, value);
+        }
+    })();
 
     function canvasToScreen(cx, cy) {
-        const vr = viewport.getBoundingClientRect();
+        if (_viewportRectDirty || !_cachedViewportRect) {
+            _cachedViewportRect = viewport.getBoundingClientRect();
+            _viewportRectDirty = false;
+        }
+        const vr = _cachedViewportRect;
         return {
             x: vr.left + panX + cx * zoom,
             y: vr.top + panY + cy * zoom
@@ -964,9 +1034,26 @@ export function initVttCanvas(vtt) {
         return isDrawingControlledByPlayerExt(drawing, vtt.role, vtt.username);
     }
 
-    function emitDrawingsUpdate() {
+    function emitMapLayerDelta(layer, op, id, item = null) {
+        if (!id || (layer !== 'shapes' && layer !== 'drawings')) return;
+        const mapObj = vtt.campaignState?.maps?.[currentMapId];
+        if (mapObj) {
+            if (!mapObj[layer] || typeof mapObj[layer] !== 'object') mapObj[layer] = {};
+            if (op === 'delete') delete mapObj[layer][id];
+            else if (item) mapObj[layer][id] = item;
+        }
+        if (vtt.socket) {
+            vtt.socket.emit('map:layer_delta', { mapId: currentMapId, layer, op, id, item });
+        }
+    }
+
+    function emitDrawingsUpdate(singleId = null, op = 'upsert') {
         if (vtt.campaignState && vtt.campaignState.maps && vtt.campaignState.maps[currentMapId]) {
             vtt.campaignState.maps[currentMapId].drawings = drawings;
+        }
+        if (singleId && vtt.socket) {
+            emitMapLayerDelta('drawings', op, singleId, op === 'delete' ? null : drawings[singleId] || null);
+            return;
         }
         vtt.socket.emit('drawings:update', { mapId: currentMapId, drawings });
     }
@@ -1041,18 +1128,31 @@ export function initVttCanvas(vtt) {
             renderAll,
             zoom,
             activeTool,
-            getActiveFogMaskCanvas()
+            getActiveFogMaskCanvas(),
+            lastLayoutWidth > 0 ? lastLayoutWidth : canvasGrid?.width || 2000,
+            lastLayoutHeight > 0 ? lastLayoutHeight : canvasGrid?.height || 1500
         );
+    }
+    function clearCanvasPixelBuffer(ctx2d) {
+        if (!ctx2d || !ctx2d.canvas) return;
+        ctx2d.save();
+        if (typeof ctx2d.setTransform === 'function') {
+            ctx2d.setTransform(1, 0, 0, 1, 0, 0);
+        }
+        ctx2d.clearRect(0, 0, ctx2d.canvas.width, ctx2d.canvas.height);
+        ctx2d.restore();
     }
     function prepareFogOffscreenCtx(fogMask) {
         if (!fogMask || !offDrawingCanvas || !offDrawingCtx || !ctxInteraction?.canvas) return null;
-        const mapW = ctxInteraction.canvas.width;
-        const mapH = ctxInteraction.canvas.height;
-        if (offDrawingCanvas.width !== mapW || offDrawingCanvas.height !== mapH) {
-            offDrawingCanvas.width = mapW;
-            offDrawingCanvas.height = mapH;
-        } else {
-            offDrawingCtx.clearRect(0, 0, mapW, mapH);
+        const bufW = ctxInteraction.canvas.width;
+        const bufH = ctxInteraction.canvas.height;
+        if (offDrawingCanvas.width !== bufW || offDrawingCanvas.height !== bufH) {
+            offDrawingCanvas.width = bufW;
+            offDrawingCanvas.height = bufH;
+        }
+        clearCanvasPixelBuffer(offDrawingCtx);
+        if (typeof ctxInteraction.getTransform === 'function' && typeof offDrawingCtx.setTransform === 'function') {
+            offDrawingCtx.setTransform(ctxInteraction.getTransform());
         }
         return offDrawingCtx;
     }
@@ -1074,16 +1174,30 @@ export function initVttCanvas(vtt) {
             if (shapeLayer !== activeLayer && !isGmViewing) return;
             if (shapeLayer === 'gm' && vtt.role !== 'GM') return;
 
+            if (s.points && s.points.length > 0) {
+                let minX = Infinity,
+                    minY = Infinity,
+                    maxX = -Infinity,
+                    maxY = -Infinity;
+                for (let i = 0; i < s.points.length; i++) {
+                    const pt = s.points[i];
+                    if (pt.x < minX) minX = pt.x;
+                    if (pt.y < minY) minY = pt.y;
+                    if (pt.x > maxX) maxX = pt.x;
+                    if (pt.y > maxY) maxY = pt.y;
+                }
+                if (!isRectInViewport(minX, minY, maxX - minX, maxY - minY, 200)) return;
+            } else if (s.startPoint && s.endPoint) {
+                const r = Math.hypot(s.endPoint.x - s.startPoint.x, s.endPoint.y - s.startPoint.y) + 120;
+                if (!isRectInViewport(s.startPoint.x - r, s.startPoint.y - r, r * 2, r * 2, 100)) return;
+            }
+
             const isControlled = isShapeControlledByPlayer(s);
             const isSelected = isControlled && (selectedShapeId === s.id || selectedShapeIds.has(s.id));
 
             targetCtx.save();
             if (vtt.role === 'GM' && activeLayer !== shapeLayer) {
                 targetCtx.globalAlpha = 0.45;
-            }
-            if (isSelected) {
-                targetCtx.shadowColor = 'var(--color-gold-light)';
-                targetCtx.shadowBlur = 8;
             }
 
             drawMeasurementTemplate(
@@ -1102,7 +1216,8 @@ export function initVttCanvas(vtt) {
                 null,
                 zoom,
                 null,
-                s.coneAngle || 53.13
+                s.coneAngle || 53.13,
+                Boolean(s.freeMeasure)
             );
             if (isControlled) {
                 drawShapeComponentHandles(targetCtx, s, s.id, {
@@ -1136,16 +1251,25 @@ export function initVttCanvas(vtt) {
         });
 
         if (useFogMask) {
+            const fogW = lastLayoutWidth > 0 ? lastLayoutWidth : canvasGrid?.width || ctxInteraction.canvas.width;
+            const fogH = lastLayoutHeight > 0 ? lastLayoutHeight : canvasGrid?.height || ctxInteraction.canvas.height;
             offDrawingCtx.save();
             offDrawingCtx.globalCompositeOperation = 'destination-out';
-            offDrawingCtx.drawImage(fogMask, 0, 0, ctxInteraction.canvas.width, ctxInteraction.canvas.height);
+            offDrawingCtx.drawImage(fogMask, 0, 0, fogW, fogH);
             offDrawingCtx.restore();
+            ctxInteraction.save();
+            if (typeof ctxInteraction.setTransform === 'function') {
+                ctxInteraction.setTransform(1, 0, 0, 1, 0, 0);
+            }
             ctxInteraction.drawImage(offDrawingCanvas, 0, 0);
+            ctxInteraction.restore();
         }
     }
     function performCanvasFloodFill(startX, startY) {
         performCanvasFloodFillExt(startX, startY, {
             canvasInteraction,
+            mapWidth: lastLayoutWidth > 0 ? lastLayoutWidth : canvasGrid?.width || canvasInteraction.width,
+            mapHeight: lastLayoutHeight > 0 ? lastLayoutHeight : canvasGrid?.height || canvasInteraction.height,
             drawings,
             activeLayer,
             username: vtt.username,
@@ -1156,7 +1280,7 @@ export function initVttCanvas(vtt) {
                 drawings[nd.id] = nd;
                 paintUndoStack.push({ action: 'add', drawing: { ...nd } });
                 paintRedoStack = [];
-                emitDrawingsUpdate();
+                emitDrawingsUpdate(nd.id, 'upsert');
                 renderAll();
             }
         });
@@ -1196,14 +1320,14 @@ export function initVttCanvas(vtt) {
                 activeLayer,
                 username: vtt.username,
                 onUpdateDrawing: (d) => {
-                    emitDrawingsUpdate();
+                    emitDrawingsUpdate(d?.id || null, 'upsert');
                     renderAll();
                 },
                 onNewDrawing: (d) => {
                     drawings[d.id] = d;
                     paintUndoStack.push({ action: 'add', drawing: { ...d } });
                     paintRedoStack = [];
-                    emitDrawingsUpdate();
+                    emitDrawingsUpdate(d.id, 'upsert');
                     renderAll();
                 }
             }
@@ -1701,8 +1825,10 @@ export function initVttCanvas(vtt) {
         });
     const resolveRulerPortalBending = (pts) => resolveRulerPortalBendingExt(pts, portals, currentMapId);
     const getGridDistanceSettings = (g = grid) => getGridDistanceSettingsExt(g);
-    const calcDistanceFormatted = (pixels, g = grid, coords = null) => calcDistanceFormattedExt(pixels, g, coords);
-    const calcDistanceFt = (pixels, g = grid, coords = null) => calcDistanceFtExt(pixels, g, coords);
+    const calcDistanceFormatted = (pixels, g = grid, coords = null, options = {}) =>
+        calcDistanceFormattedExt(pixels, g, coords, options);
+    const calcDistanceFt = (pixels, g = grid, coords = null, options = {}) =>
+        calcDistanceFtExt(pixels, g, coords, options);
     const drawMeasurementTemplate = (...args) => drawMeasurementTemplateExt(...args);
     const drawTargetRoomContent = (ctx, tm, tmid, tw, th, tt, twalls, cA, cB, opts = {}) =>
         drawTargetRoomContentExt(ctx, tm, tmid, tw, th, tt, twalls, cA, cB, {
@@ -1910,9 +2036,7 @@ export function initVttCanvas(vtt) {
                 const s = shapes[shapeId];
                 if (!s) return;
                 s.layer = targetLayer;
-                if (vtt.socket) {
-                    vtt.socket.emit('shapes:update', { mapId: currentMapId, shapes });
-                }
+                emitMapLayerDelta('shapes', 'upsert', shapeId, s);
                 const layerNames = { token: 'Token Layer', gm: 'GM Layer', map: 'Map Layer' };
                 if (vtt.chatEngine?.appendSystemMessage) {
                     vtt.chatEngine.appendSystemMessage(`Moved shape to ${layerNames[targetLayer] || targetLayer}.`);
@@ -1931,9 +2055,7 @@ export function initVttCanvas(vtt) {
                 delete shapes[shapeId];
                 if (selectedShapeId === shapeId) selectedShapeId = null;
                 selectedShapeIds.delete(shapeId);
-                if (vtt.socket) {
-                    vtt.socket.emit('shapes:update', { mapId: currentMapId, shapes });
-                }
+                emitMapLayerDelta('shapes', 'delete', shapeId, null);
                 if (vtt.chatEngine?.appendSystemMessage) {
                     vtt.chatEngine.appendSystemMessage('Deleted persistent shape.');
                 }
@@ -2039,6 +2161,7 @@ export function initVttCanvas(vtt) {
     let walls = [];
     let wallsVersion = 1;
     let wallSpatialIndex = new WallSpatialIndex();
+    const tokenSpatialIndex = new TokenSpatialIndex();
     function syncWallSpatialIndex(w, h) {
         wallsVersion++;
         if (tokens) {
@@ -2220,12 +2343,15 @@ export function initVttCanvas(vtt) {
                     cancelAnimationFrame(tokenAnimFrame);
                     tokenAnimFrame = null;
                 }
+                isLightingAnimationRunning = false;
+                lastAnimatedLightScanTime = 0;
                 interactionScheduler?.cancelPendingRender();
             }
         });
         if (typeof drawingImageCache?.clear === 'function') drawingImageCache.clear();
         if (typeof processedAnimKeys?.clear === 'function') processedAnimKeys.clear();
         if (typeof cleanupAllYouTubePingPong === 'function') cleanupAllYouTubePingPong();
+        invalidateStaticFogCache();
 
         // 1. Ensure Freeform Asset on the map layer exists from mapImage or artwork token
         if (mapData.mapImage && mapData.mapImage.trim() !== '') {
@@ -2545,8 +2671,91 @@ export function initVttCanvas(vtt) {
     function setupZoomHudControls() {
         setupZoomHudControlsExt(cameraContext);
     }
+    function getVisibleWorldRect() {
+        const viewW = Math.max(
+            100,
+            (viewport ? viewport.clientWidth : 0) || (typeof window !== 'undefined' ? window.innerWidth : 1440)
+        );
+        const viewH = Math.max(
+            100,
+            (viewport ? viewport.clientHeight : 0) || (typeof window !== 'undefined' ? window.innerHeight : 900)
+        );
+        const safeZoom = Math.max(0.05, zoom || 1);
+        const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2);
+        return {
+            visLeft: -(panX || 0) / safeZoom,
+            visTop: -(panY || 0) / safeZoom,
+            visW: viewW / safeZoom,
+            visH: viewH / safeZoom,
+            viewW,
+            viewH,
+            dpr
+        };
+    }
+
+    function syncViewportCanvas(canvasEl, ctx2d, rectInfo = getVisibleWorldRect()) {
+        if (!canvasEl || !ctx2d) return rectInfo;
+        const { visLeft, visTop, viewW, viewH, dpr } = rectInfo;
+        const targetW = Math.round(viewW * dpr);
+        const targetH = Math.round(viewH * dpr);
+        const sizeChanged = canvasEl.width !== targetW || canvasEl.height !== targetH;
+        if (sizeChanged) {
+            canvasEl.width = targetW;
+            canvasEl.height = targetH;
+        }
+        if (sizeChanged || canvasEl.__vttViewW !== viewW || canvasEl.__vttViewH !== viewH) {
+            canvasEl.__vttViewW = viewW;
+            canvasEl.__vttViewH = viewH;
+            canvasEl.style.left = '0px';
+            canvasEl.style.top = '0px';
+            canvasEl.style.transformOrigin = '0 0';
+            canvasEl.style.width = `${viewW}px`;
+            canvasEl.style.height = `${viewH}px`;
+        }
+        const safeZoom = Math.max(0.05, zoom || 1);
+        canvasEl.style.transform = `translate3d(${visLeft}px, ${visTop}px, 0) scale(${1 / safeZoom})`;
+        const scale = dpr * (zoom || 1);
+        if (typeof ctx2d.setTransform === 'function') {
+            ctx2d.setTransform(scale, 0, 0, scale, dpr * (panX || 0), dpr * (panY || 0));
+        }
+        return rectInfo;
+    }
+
+    function syncFloorEffectsForViewport(rectInfo = getVisibleWorldRect()) {
+        if (!canvasFloorEffects || !ctxFloorEffects || lastLayoutWidth <= 0 || lastLayoutHeight <= 0) return;
+        syncViewportCanvas(canvasFloorEffects, ctxFloorEffects, rectInfo);
+        clearCanvasPixelBuffer(ctxFloorEffects);
+        const mapW = lastLayoutWidth;
+        const mapH = lastLayoutHeight;
+        renderLightFloorWashPassExt(ctxFloorEffects, mapW, mapH, {
+            vtt,
+            tokens,
+            lights,
+            walls,
+            wallsVersion,
+            grid,
+            isRectInViewport,
+            getTokenCenter,
+            getTokenDrawDimensions,
+            computeVisPolyFn: computeVisibilityPolygon,
+            spatialIndex: wallSpatialIndex,
+            wallSpatialIndex,
+            playerLosPolygons: visionPolygons?.playerLosPolygons || null,
+            checkLightingAnimationLoop: () => checkLightingAnimationLoop()
+        });
+        renderFloorEffectsLayer(mapW, mapH);
+    }
+
     function updateContainerTransform() {
         updateContainerTransformExt(container, panX, panY, zoom);
+        const rectInfo = getVisibleWorldRect();
+        if (vtt.weatherEngine && typeof vtt.weatherEngine.syncViewport === 'function') {
+            vtt.weatherEngine.syncViewport(rectInfo);
+        }
+        if (lastLayoutWidth > 0 && lastLayoutHeight > 0) {
+            floorPanNeedsSync = true;
+            renderInteractionOnly();
+        }
         if (vtt.role === 'GM' && window.VTT?.presentationEngine?.onGmCameraMoved) {
             window.VTT.presentationEngine.onGmCameraMoved({
                 panX,
@@ -2625,15 +2834,9 @@ export function initVttCanvas(vtt) {
             vtt.weatherEngine.setCellWidth((grid.size || 50) * (grid.scale || 1.0));
         }
 
-        // Size canvases to match map dimensions
+        // Size static map-backed canvases to match map dimensions, and viewport-backed canvases to viewport
         if (canvasGrid.width !== width || canvasGrid.height !== height) {
             isGridDirty = true;
-            if (canvasFloorEffects) {
-                canvasFloorEffects.width = width;
-                canvasFloorEffects.height = height;
-                canvasFloorEffects.style.width = `${width}px`;
-                canvasFloorEffects.style.height = `${height}px`;
-            }
             canvasGrid.width = width;
             canvasGrid.height = height;
             canvasGrid.style.width = `${width}px`;
@@ -2644,10 +2847,12 @@ export function initVttCanvas(vtt) {
                 canvasPortals.style.width = `${width}px`;
                 canvasPortals.style.height = `${height}px`;
             }
-            canvasInteraction.width = width;
-            canvasInteraction.height = height;
-            canvasInteraction.style.width = `${width}px`;
-            canvasInteraction.style.height = `${height}px`;
+        }
+        const visRect = getVisibleWorldRect();
+        syncViewportCanvas(canvasFloorEffects, ctxFloorEffects, visRect);
+        syncViewportCanvas(canvasInteraction, ctxInteraction, visRect);
+        if (vtt.weatherEngine && typeof vtt.weatherEngine.syncViewport === 'function') {
+            vtt.weatherEngine.syncViewport(visRect);
         }
 
         // Adaptive Fog LOD resolution: scale buffer to 0.5x if map > 2500px in either dimension
@@ -2712,7 +2917,7 @@ export function initVttCanvas(vtt) {
     }
 
     // Dynamic 2D Raycasting Fog of War
-    function renderFogOfWarLayer(width, height) {
+    function renderFogOfWarLayer(width, height, extraOptions = {}) {
         visionPolygons = renderFogOfWarLayerExt(width, height, {
             ctxFog,
             canvasFog,
@@ -2742,7 +2947,8 @@ export function initVttCanvas(vtt) {
             gmTokenVisionMode,
             onGmVisionModeReset: () => {
                 gmTokenVisionMode = false;
-            }
+            },
+            ...extraOptions
         });
     }
 
@@ -2787,8 +2993,13 @@ export function initVttCanvas(vtt) {
         }
         if (currentTime - lastLightingTickTime >= LIGHTING_FRAME_INTERVAL) {
             lastLightingTickTime = currentTime;
-            renderFogOfWarLayer(canvasInteraction.width, canvasInteraction.height);
-            renderFloorEffectsLayer(canvasInteraction.width, canvasInteraction.height);
+            const mapW = lastLayoutWidth > 0 ? lastLayoutWidth : canvasGrid?.width || 2000;
+            const mapH = lastLayoutHeight > 0 ? lastLayoutHeight : canvasGrid?.height || 1500;
+            renderFogOfWarLayer(mapW, mapH, { animatedTick: true });
+            if (visionPolygons?._floorWashUpdated !== false) {
+                syncViewportCanvas(canvasFloorEffects, ctxFloorEffects);
+                renderFloorEffectsLayer(mapW, mapH);
+            }
         }
         requestAnimationFrame(lightingAnimationTick);
     }
@@ -2825,13 +3036,15 @@ export function initVttCanvas(vtt) {
     }
 
     function renderInteractionLayer() {
+        tokenSpatialIndex.markDirty();
         const isGmViewing = vtt.role === 'GM';
-        ctxInteraction.clearRect(0, 0, canvasInteraction.width, canvasInteraction.height);
+        const visRect = syncViewportCanvas(canvasInteraction, ctxInteraction);
+        clearCanvasPixelBuffer(ctxInteraction);
 
         if (canvasHud && ctxHud) {
-            const vW = viewport ? viewport.clientWidth || window.innerWidth : window.innerWidth;
-            const vH = viewport ? viewport.clientHeight || window.innerHeight : window.innerHeight;
-            const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2);
+            const vW = visRect.viewW;
+            const vH = visRect.viewH;
+            const dpr = visRect.dpr;
             const targetW = Math.round(vW * dpr);
             const targetH = Math.round(vH * dpr);
             if (canvasHud.width !== targetW || canvasHud.height !== targetH) {
@@ -2896,10 +3109,12 @@ export function initVttCanvas(vtt) {
             localIsShaping,
             localShapeStart,
             localShapeEnd,
+            localShapeFree,
             measureAnchorPoints,
             localIsMeasuring,
             localMeasureStart,
             localMeasureEnd,
+            localMeasureFree,
             isTokenMeasuring,
             isRectInViewport,
             getWallCoordinatesForRaycasting,
@@ -2969,6 +3184,7 @@ export function initVttCanvas(vtt) {
             getEffectiveVisibility,
             getEffectiveNumberVisible,
             renderAll,
+            renderInteractionOnly,
             openTokenEditModal,
             openPushPlayersModal,
             startTouchTokenDrag,
@@ -3682,6 +3898,12 @@ export function initVttCanvas(vtt) {
         set localMeasureEnd(v) {
             localMeasureEnd = v;
         },
+        get localMeasureFree() {
+            return localMeasureFree;
+        },
+        set localMeasureFree(v) {
+            localMeasureFree = Boolean(v);
+        },
         get localShapeStart() {
             return localShapeStart;
         },
@@ -3693,6 +3915,12 @@ export function initVttCanvas(vtt) {
         },
         set localShapeEnd(v) {
             localShapeEnd = v;
+        },
+        get localShapeFree() {
+            return localShapeFree;
+        },
+        set localShapeFree(v) {
+            localShapeFree = Boolean(v);
         },
         get measureAnchorPoints() {
             return measureAnchorPoints;
@@ -4497,6 +4725,13 @@ export function initVttCanvas(vtt) {
     }
 
     var interactionToolsContext = {
+        tokenSpatialIndex,
+        get mapWidth() {
+            return lastLayoutWidth > 0 ? lastLayoutWidth : 10000;
+        },
+        get mapHeight() {
+            return lastLayoutHeight > 0 ? lastLayoutHeight : 10000;
+        },
         get vtt() {
             return vtt;
         },
@@ -4630,6 +4865,13 @@ export function initVttCanvas(vtt) {
         clearAllSelections: () => clearAllSelections(),
         getTokenDrawDimensions: (tok) => getTokenDrawDimensions(tok),
         isPointVisible: (x, y) => isPointVisible(x, y),
+        getViewportRect: () => {
+            if (_viewportRectDirty || !_cachedViewportRect) {
+                _cachedViewportRect = viewport.getBoundingClientRect();
+                _viewportRectDirty = false;
+            }
+            return _cachedViewportRect;
+        },
         renderInteractionOnly: () => renderInteractionOnly()
     };
 
@@ -5542,7 +5784,8 @@ export function initVttCanvas(vtt) {
             getTokenResizeHandlePos: (...args) => getTokenResizeHandlePos(...args),
             applyTokenResize: (...args) => applyTokenResizeExt(...args),
             emitTokenUpdates: (...args) => window.emitTokenUpdates(...args),
-            emitDrawingsUpdate: () => emitDrawingsUpdate(),
+            emitDrawingsUpdate: (id = null, op = 'upsert') => emitDrawingsUpdate(id, op),
+            emitMapLayerDelta: (layer, op, id, item) => emitMapLayerDelta(layer, op, id, item),
             cancelActiveMeasurement: () => cancelActiveMeasurement(),
             clearAllSelections: () => clearAllSelections(),
             get localIsMeasuring() {
@@ -5575,6 +5818,12 @@ export function initVttCanvas(vtt) {
             set localMeasureEnd(v) {
                 localMeasureEnd = v;
             },
+            get localMeasureFree() {
+                return localMeasureFree;
+            },
+            set localMeasureFree(v) {
+                localMeasureFree = Boolean(v);
+            },
             get localShapeStart() {
                 return localShapeStart;
             },
@@ -5586,6 +5835,12 @@ export function initVttCanvas(vtt) {
             },
             set localShapeEnd(v) {
                 localShapeEnd = v;
+            },
+            get localShapeFree() {
+                return localShapeFree;
+            },
+            set localShapeFree(v) {
+                localShapeFree = Boolean(v);
             },
             get viewport() {
                 return viewport;
@@ -5688,6 +5943,12 @@ export function initVttCanvas(vtt) {
             set localMeasureEnd(v) {
                 localMeasureEnd = v;
             },
+            get localMeasureFree() {
+                return localMeasureFree;
+            },
+            set localMeasureFree(v) {
+                localMeasureFree = Boolean(v);
+            },
             get localShapeStart() {
                 return localShapeStart;
             },
@@ -5699,6 +5960,12 @@ export function initVttCanvas(vtt) {
             },
             set localShapeEnd(v) {
                 localShapeEnd = v;
+            },
+            get localShapeFree() {
+                return localShapeFree;
+            },
+            set localShapeFree(v) {
+                localShapeFree = Boolean(v);
             },
             get viewport() {
                 return viewport;
@@ -5883,7 +6150,7 @@ export function initVttCanvas(vtt) {
             set paintGridSnap(v) {
                 paintGridSnap = v;
             },
-            emitDrawingsUpdate: () => emitDrawingsUpdate(),
+            emitDrawingsUpdate: (id = null, op = 'upsert') => emitDrawingsUpdate(id, op),
             get vttClipboard() {
                 return vttClipboard;
             },

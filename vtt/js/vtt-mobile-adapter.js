@@ -52,7 +52,8 @@ export function initVttMobileAdapter(vtt) {
 
     // Support user manual preference: 'true' (force mobile), 'false' (force desktop), or null (auto)
     // Phone UI layout (bottom nav, full drawer overlays) applies when forced, on narrow screens (<= 900px), or coarse touch devices (<= 1366px)
-    const isMobileViewport = () => {
+    let _cachedIsMobileViewport = null;
+    const computeIsMobileViewport = () => {
         const forced = localStorage.getItem('vtt_force_mobile_ui');
         if (forced === 'true') return true;
         if (forced === 'false') return false;
@@ -62,6 +63,18 @@ export function initVttMobileAdapter(vtt) {
                 window.innerWidth <= 1366)
         );
     };
+    const isMobileViewport = () => {
+        if (_cachedIsMobileViewport === null) {
+            _cachedIsMobileViewport = computeIsMobileViewport();
+        }
+        return _cachedIsMobileViewport;
+    };
+    addTrackedListener(window, 'resize', () => {
+        _cachedIsMobileViewport = null;
+    });
+    addTrackedListener(window, 'storage', (e) => {
+        if (!e || e.key === 'vtt_force_mobile_ui') _cachedIsMobileViewport = null;
+    });
 
     // Universal touch gestures (pan, pinch-to-zoom, hold-drag) work on any touch-capable screen
     const isTouchSupported = () => isTouchDevice() || isMobileViewport();
@@ -135,7 +148,20 @@ export function initVttMobileAdapter(vtt) {
         if (!canvasInteraction) return;
 
         addTrackedListener(canvasInteraction, 'touchstart', onTouchStart, { passive: false });
-        addTrackedListener(window, 'touchmove', onTouchMove, { passive: false });
+        if (isTouchSupported()) {
+            addTrackedListener(window, 'touchmove', onTouchMove, { passive: false });
+        } else {
+            let touchMoveBound = false;
+            const bindTouchMoveOnFirstTouch = () => {
+                if (touchMoveBound || isDestroyed) return;
+                touchMoveBound = true;
+                addTrackedListener(window, 'touchmove', onTouchMove, { passive: false });
+            };
+            addTrackedListener(canvasInteraction, 'touchstart', bindTouchMoveOnFirstTouch, {
+                passive: true,
+                once: true
+            });
+        }
         addTrackedListener(window, 'touchend', onTouchEnd, { passive: false });
         addTrackedListener(window, 'touchcancel', onTouchCancel, { passive: false });
 
@@ -685,7 +711,7 @@ export function initVttMobileAdapter(vtt) {
 
     // Mobile Token Context Menu Accordion Submenu Handler
     function setupContextMenuAccordion() {
-        document.addEventListener('click', (e) => {
+        addTrackedListener(document, 'click', (e) => {
             if (!isMobileViewport()) return;
             const menuItem = e.target.closest('.vtt-token-menu-item');
             if (menuItem && menuItem.querySelector('.vtt-token-submenu')) {
@@ -1547,7 +1573,7 @@ export function initVttMobileAdapter(vtt) {
         });
 
         // Close FAB menu when clicking outside
-        window.addEventListener('click', (e) => {
+        addTrackedListener(window, 'click', (e) => {
             if (!mobileFab.contains(e.target) && !mobileToolsMenu.contains(e.target)) {
                 mobileToolsMenu.classList.remove('active');
                 mobileFab.classList.remove('active');
@@ -2271,10 +2297,12 @@ export function initVttMobileAdapter(vtt) {
         if (trapBanner) {
             const trapObs = new MutationObserver(handleMapToolSelectionChange);
             trapObs.observe(trapBanner, { attributes: true, attributeFilter: ['class'] });
+            cleanupListeners.push(() => trapObs.disconnect());
         }
         if (portalActions) {
             const portalObs = new MutationObserver(handleMapToolSelectionChange);
             portalObs.observe(portalActions, { attributes: true, attributeFilter: ['class'] });
+            cleanupListeners.push(() => portalObs.disconnect());
         }
     }
 
@@ -2284,8 +2312,8 @@ export function initVttMobileAdapter(vtt) {
                 e.target.classList.add('vtt-hidden');
             }
         };
-        document.addEventListener('click', dismissModal);
-        document.addEventListener('touchend', dismissModal);
+        addTrackedListener(document, 'click', dismissModal);
+        addTrackedListener(document, 'touchend', dismissModal);
     }
 
     // ========================================================================
@@ -3199,11 +3227,15 @@ export function initVttMobileAdapter(vtt) {
 
     // Re-check role and refresh sheet carousel on socket campaign ready
     if (vtt.socket) {
-        vtt.socket.on('campaign:state', () => {
+        const onCampaignState = () => {
             const role = vtt.role || 'Player';
             renderMobileNavTabs(role);
             updateMobileToolsRoleVisibility(role);
             renderMobileSheetCarousel();
+        };
+        vtt.socket.on('campaign:state', onCampaignState);
+        cleanupListeners.push(() => {
+            vtt.socket.off?.('campaign:state', onCampaignState);
         });
     }
 

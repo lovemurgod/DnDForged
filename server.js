@@ -181,8 +181,17 @@ app.get(['/download/installer', '/download/latest', '/download/setup', '/downloa
     return res.redirect('https://github.com/lovemurgod/DnDForged/releases/download/1.5.0/ForgeDVTT-Setup-1.5.0.exe');
 });
 
+async function isExistingFileAsync(targetPath) {
+    try {
+        const st = await fs.promises.stat(targetPath);
+        return st.isFile();
+    } catch {
+        return false;
+    }
+}
+
 // Uploads with per-campaign subdomain isolation, strict path validation & session authorization
-app.use('/vtt-uploads', verifyPlayerOrGmSession, (req, res) => {
+app.use('/vtt-uploads', verifyPlayerOrGmSession, async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self'; media-src 'self'");
     let decodedPath = '';
@@ -225,8 +234,7 @@ app.use('/vtt-uploads', verifyPlayerOrGmSession, (req, res) => {
         if (
             isValidAssetPath(subDir, campaignsRoot) &&
             isValidAssetPath(subFilePath, subDir) &&
-            fs.existsSync(subFilePath) &&
-            fs.statSync(subFilePath).isFile()
+            (await isExistingFileAsync(subFilePath))
         ) {
             return res.sendFile(subFilePath);
         }
@@ -234,11 +242,7 @@ app.use('/vtt-uploads', verifyPlayerOrGmSession, (req, res) => {
 
     // 2. Check root UPLOADS_DIR (and default campaign uploads only when no campaign scope is set)
     const globalFilePath = path.resolve(UPLOADS_DIR, relPath);
-    if (
-        isValidAssetPath(globalFilePath, UPLOADS_DIR) &&
-        fs.existsSync(globalFilePath) &&
-        fs.statSync(globalFilePath).isFile()
-    ) {
+    if (isValidAssetPath(globalFilePath, UPLOADS_DIR) && (await isExistingFileAsync(globalFilePath))) {
         return res.sendFile(globalFilePath);
     }
 
@@ -247,8 +251,7 @@ app.use('/vtt-uploads', verifyPlayerOrGmSession, (req, res) => {
         const defaultFilePath = path.resolve(defaultUploadsDir, relPath);
         if (
             isValidAssetPath(defaultFilePath, defaultUploadsDir) &&
-            fs.existsSync(defaultFilePath) &&
-            fs.statSync(defaultFilePath).isFile()
+            (await isExistingFileAsync(defaultFilePath))
         ) {
             return res.sendFile(defaultFilePath);
         }
@@ -366,7 +369,7 @@ app.use(['/data', '/vtt/data', '/play/data'], express.static(VTT_DATA_DIR, STATI
 
 // SRD CC0 Token fallback: serve .svg token cleanly when legacy .webp path is requested and .webp is absent
 const tokensImgDir = path.join(VTT_DIR, 'img', 'bestiary', 'tokens');
-app.use(['/img/bestiary/tokens', '/vtt/img/bestiary/tokens', '/play/img/bestiary/tokens'], (req, res, next) => {
+app.use(['/img/bestiary/tokens', '/vtt/img/bestiary/tokens', '/play/img/bestiary/tokens'], async (req, res, next) => {
     const reqPath = req.path || '';
     if (/\.webp$/i.test(reqPath)) {
         const rel = reqPath.replace(/^[/\\]+/, '');
@@ -374,13 +377,9 @@ app.use(['/img/bestiary/tokens', '/vtt/img/bestiary/tokens', '/play/img/bestiary
         if (!isValidAssetPath(webpTarget, tokensImgDir)) {
             return res.status(403).send('Forbidden: Invalid token path');
         }
-        if (!fs.existsSync(webpTarget)) {
+        if (!(await isExistingFileAsync(webpTarget))) {
             const svgTarget = webpTarget.replace(/\.webp$/i, '.svg');
-            if (
-                isValidAssetPath(svgTarget, tokensImgDir) &&
-                fs.existsSync(svgTarget) &&
-                fs.statSync(svgTarget).isFile()
-            ) {
+            if (isValidAssetPath(svgTarget, tokensImgDir) && (await isExistingFileAsync(svgTarget))) {
                 res.setHeader('Cache-Control', 'public, max-age=7200');
                 return res.type('image/svg+xml').sendFile(svgTarget);
             }
@@ -422,7 +421,7 @@ app.use(['/img', '/vtt/img'], express.static(path.join(VTT_DIR, 'img'), STATIC_C
 
 // Serve 5etools-src statically as optional companion / compendium if present
 if (fs.existsSync(path.join(rootDir, '5etools-src'))) {
-    app.use(express.static(path.join(rootDir, '5etools-src')));
+    app.use(express.static(path.join(rootDir, '5etools-src'), LIB_CACHE_OPTS));
 }
 
 // Initialize Realtime Socket.IO Server

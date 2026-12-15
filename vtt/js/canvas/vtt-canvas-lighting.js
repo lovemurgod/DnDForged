@@ -350,7 +350,8 @@ export function setupLightingPanelControls(state = {}, callbacks = {}) {
                     if (l) {
                         l.lightBright = parseInt(document.getElementById('light-bright')?.value) || 0;
                         l.lightDim = parseInt(document.getElementById('light-dim')?.value) || 0;
-                        l.lightAngle = parseInt(document.getElementById('light-angle')?.value) || 360;
+                        const parsedAngle = parseInt(document.getElementById('light-angle')?.value, 10);
+                        l.lightAngle = Number.isNaN(parsedAngle) ? 360 : Math.max(0, Math.min(360, parsedAngle));
                         l.lightRotation = parseInt(document.getElementById('light-rotation')?.value) || 0;
                         l.lightColor = document.getElementById('light-color')?.value || '#ffaa00';
                         l.animationSpeed = parseFloat(document.getElementById('light-speed')?.value) || 1.0;

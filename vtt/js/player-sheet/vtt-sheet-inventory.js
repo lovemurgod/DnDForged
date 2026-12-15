@@ -13,6 +13,8 @@ import {
 import { bindBagContainerEvents as bindBagContainerEventsExt } from './modals/index.js';
 import { escapeHtml } from '../vtt-utils.js';
 
+let _equipDragMouseUpHandler = null;
+
 /**
  * Render single equipment item row HTML
  */
@@ -45,7 +47,7 @@ export function renderEquipRowHtml(eq, i, char) {
                 </div>
                 <div class="pc-equip-toggle" data-idx="${i}" style="cursor:pointer; font-weight:600; color:var(--color-text-primary); flex:1; min-width:0; display:flex; align-items:center; gap:6px; padding-right:8px;" title="Click to expand/collapse description">
                     <i class="fa-solid fa-chevron-right text-gradient-gold" style="font-size:0.8rem; flex-shrink:0; transition:transform 0.2s;" id="pc-equip-chevron-${i}"></i>
-                    <span style="word-break:break-word; overflow-wrap:anywhere;">${eq.name}</span>
+                    <span style="word-break:break-word; overflow-wrap:anywhere;">${escapeHtml(eq.name)}</span>
                 </div>
                 <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
                     <span style="font-size:0.8rem; color:var(--color-text-muted);">Wt: ${eq.weight || 0} lb</span>
@@ -66,7 +68,7 @@ export function renderEquipRowHtml(eq, i, char) {
                             ${containers
                                 .map(
                                     (c) => `
-                                <option value="${c.id}" ${eq.containerId === c.id ? 'selected' : ''}>📦 ${c.name}</option>
+                                <option value="${c.id}" ${eq.containerId === c.id ? 'selected' : ''}>📦 ${escapeHtml(c.name)}</option>
                             `
                                 )
                                 .join('')}
@@ -78,7 +80,7 @@ export function renderEquipRowHtml(eq, i, char) {
                     ${(function () {
                         if (!eq.description) return '<i style="opacity:0.5;">No description available.</i>';
                         let html = eq.description.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                        html = html.replace(/\*\*(.*?)\*\*(.*?)\*\*/g, '<b>$1</b>');
+                        html = html.replace(/\*\*(.*?)\*\*/g, '<b>$1</b>');
                         html = html.replace(/\*(.*?)\*/g, '<i>$1</i>');
                         html = html.replace(
                             /---/g,
@@ -440,10 +442,14 @@ export function wireInventoryEvents(char, ctx) {
         });
     });
 
-    window.addEventListener('mouseup', () => {
+    if (_equipDragMouseUpHandler) {
+        window.removeEventListener('mouseup', _equipDragMouseUpHandler);
+    }
+    _equipDragMouseUpHandler = () => {
         equipDragHandlePressed = false;
         bagDragHandlePressed = false;
-    });
+    };
+    window.addEventListener('mouseup', _equipDragMouseUpHandler);
 
     // 1. Item Dragging onto Rows
     document.querySelectorAll('#pc-equip-list .equip-row').forEach((row) => {

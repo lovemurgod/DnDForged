@@ -246,10 +246,20 @@ export function simulateRoll(formula, critRange = 20, optEvent = null, rollConte
                 }
                 let droppedIndices = new Set();
                 if (keepDropType) {
-                    const kNum = parseInt(keepDropNumStr || '1', 10);
+                    const kd = keepDropType.toLowerCase();
+                    const kNum = Math.max(0, parseInt(keepDropNumStr || '1', 10));
                     const indexed = rolled.map((val, idx) => ({ val, idx })).sort((a, b) => b.val - a.val);
-                    if (keepDropType === 'kh') indexed.slice(kNum).forEach((x) => droppedIndices.add(x.idx));
-                    else if (keepDropType === 'kl') indexed.slice(0, -kNum).forEach((x) => droppedIndices.add(x.idx));
+                    if (kd === 'kh') {
+                        indexed.slice(kNum).forEach((x) => droppedIndices.add(x.idx));
+                    } else if (kd === 'kl') {
+                        if (kNum === 0) indexed.forEach((x) => droppedIndices.add(x.idx));
+                        else if (kNum < indexed.length)
+                            indexed.slice(0, -kNum).forEach((x) => droppedIndices.add(x.idx));
+                    } else if (kd === 'dh') {
+                        indexed.slice(0, kNum).forEach((x) => droppedIndices.add(x.idx));
+                    } else if (kd === 'dl' && kNum > 0) {
+                        indexed.slice(-kNum).forEach((x) => droppedIndices.add(x.idx));
+                    }
                 }
                 rolled.forEach((val, idx) => {
                     diceList.push({ faces, val, isDropped: droppedIndices.has(idx) });
@@ -354,6 +364,13 @@ export function simulateRoll(formula, critRange = 20, optEvent = null, rollConte
     };
 }
 
+function getCharAbilityMod(char, statKey) {
+    const k = String(statKey || 'str').toLowerCase();
+    const base = parseInt(char?.stats?.[k]) || 10;
+    const mod = parseInt(char?.statMods?.[k]) || 0;
+    return Math.floor((base + mod - 10) / 2);
+}
+
 export function evaluateAbilityFormula(formula, formulaConfig, char) {
     if (!char) return formula || '';
 
@@ -376,8 +393,7 @@ export function evaluateAbilityFormula(formula, formulaConfig, char) {
             modVal = Math.ceil(lvl / 4) + 1;
             hasMod = true;
         } else if (['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'].includes(sc)) {
-            const statKey = sc.toLowerCase();
-            modVal = char.statMods && char.statMods[statKey] !== undefined ? parseInt(char.statMods[statKey]) : 0;
+            modVal = getCharAbilityMod(char, sc);
             hasMod = true;
         }
 
@@ -408,8 +424,7 @@ export function evaluateAbilityFormula(formula, formulaConfig, char) {
         return String(Math.ceil(lvl / 4) + 1);
     });
     resolved = resolved.replace(/@(str|dex|con|int|wis|cha)/gi, (m, statKey) => {
-        const k = statKey.toLowerCase();
-        return String(char.statMods && char.statMods[k] !== undefined ? parseInt(char.statMods[k]) : 0);
+        return String(getCharAbilityMod(char, statKey));
     });
 
     return resolved.replace(/\s+/g, '').replace(/\+\+/g, '+').replace(/\+-/g, '-');
@@ -424,8 +439,7 @@ export function evaluateAbilityMaxUses(usesMax, char) {
         return Math.ceil(lvl / 4) + 1;
     }
     if (['CHA', 'WIS', 'INT', 'CON', 'DEX', 'STR'].includes(s)) {
-        const modKey = s.toLowerCase();
-        return Math.max(1, char.statMods && char.statMods[modKey] !== undefined ? parseInt(char.statMods[modKey]) : 1);
+        return Math.max(1, getCharAbilityMod(char, s));
     }
     const parsed = parseInt(s);
     return !isNaN(parsed) ? parsed : 1;

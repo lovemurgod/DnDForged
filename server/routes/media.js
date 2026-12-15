@@ -369,8 +369,48 @@ export function sendImageFile(filePath, res) {
     if (mimeType === 'image/svg+xml') {
         res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'");
     }
-    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+    const resolvedPath = path.resolve(filePath);
+    const resolvedAssetsDir = path.resolve(ASSETS_DIR);
+    const isUserAsset = resolvedPath === resolvedAssetsDir || resolvedPath.startsWith(resolvedAssetsDir + path.sep);
+    res.setHeader('Cache-Control', isUserAsset ? 'public, max-age=300, must-revalidate' : 'public, max-age=86400');
     return res.sendFile(filePath);
+}
+
+const resolvedImagePathCache = new Map();
+const MAX_IMAGE_PATH_CACHE = 2000;
+
+function cacheResolvedImagePath(reqKey, filePath) {
+    if (resolvedImagePathCache.has(reqKey)) resolvedImagePathCache.delete(reqKey);
+    while (resolvedImagePathCache.size >= MAX_IMAGE_PATH_CACHE) {
+        const oldest = resolvedImagePathCache.keys().next().value;
+        if (oldest === undefined) break;
+        resolvedImagePathCache.delete(oldest);
+    }
+    resolvedImagePathCache.set(reqKey, filePath);
+}
+
+async function isFileAsync(filePath) {
+    try {
+        const st = await fs.promises.stat(filePath);
+        return st.isFile();
+    } catch {
+        return false;
+    }
+}
+
+async function isRealWebpFileAsync(filePath) {
+    try {
+        const handle = await fs.promises.open(filePath, 'r');
+        try {
+            const buf = Buffer.alloc(12);
+            await handle.read(buf, 0, 12, 0);
+            return buf.subarray(0, 4).toString() === 'RIFF' && buf.subarray(8, 12).toString() === 'WEBP';
+        } finally {
+            await handle.close();
+        }
+    } catch {
+        return false;
+    }
 }
 
 export function isRealWebpFile(filePath) {
@@ -402,21 +442,30 @@ imageRouter.get(['/img/*', '/vtt/img/*'], async (req, res, next) => {
         safePath = path.join('img', safePath);
     }
 
+    const cacheKey = safePath;
+    const cachedTarget = resolvedImagePathCache.get(cacheKey);
+    if (cachedTarget && (await isFileAsync(cachedTarget))) {
+        return sendImageFile(cachedTarget, res);
+    }
+
     const userTarget = path.resolve(ASSETS_DIR, safePath);
     if (!isValidAssetPath(userTarget, ASSETS_DIR)) {
         return res.status(403).send('Forbidden: Invalid asset path');
     }
-    if (fs.existsSync(userTarget) && fs.statSync(userTarget).isFile()) {
+    if (await isFileAsync(userTarget)) {
+        cacheResolvedImagePath(cacheKey, userTarget);
         return sendImageFile(userTarget, res);
     }
     if (safePath.includes(' ')) {
         const userHyphen = path.join(ASSETS_DIR, safePath.replace(/ /g, '-'));
-        if (fs.existsSync(userHyphen) && fs.statSync(userHyphen).isFile()) {
+        if (await isFileAsync(userHyphen)) {
+            cacheResolvedImagePath(cacheKey, userHyphen);
             return sendImageFile(userHyphen, res);
         }
     } else if (safePath.includes('-')) {
         const userSpace = path.join(ASSETS_DIR, safePath.replace(/-/g, ' '));
-        if (fs.existsSync(userSpace) && fs.statSync(userSpace).isFile()) {
+        if (await isFileAsync(userSpace)) {
+            cacheResolvedImagePath(cacheKey, userSpace);
             return sendImageFile(userSpace, res);
         }
     }
@@ -425,26 +474,30 @@ imageRouter.get(['/img/*', '/vtt/img/*'], async (req, res, next) => {
     const localTarget = path.join(rootDir, '5etools-src', safePath);
 
     // If vttTarget exists and is a real WebP, serve it immediately
-    if (fs.existsSync(vttTarget) && fs.statSync(vttTarget).isFile()) {
-        if (isRealWebpFile(vttTarget) || !isRealWebpFile(localTarget)) {
+    if (await isFileAsync(vttTarget)) {
+        if ((await isRealWebpFileAsync(vttTarget)) || !(await isRealWebpFileAsync(localTarget))) {
+            cacheResolvedImagePath(cacheKey, vttTarget);
             return sendImageFile(vttTarget, res);
         }
     }
 
     // If localTarget in 5etools-src is a real WebP, prioritize it over fake SVG tokens
-    if (fs.existsSync(localTarget) && fs.statSync(localTarget).isFile()) {
+    if (await isFileAsync(localTarget)) {
+        cacheResolvedImagePath(cacheKey, localTarget);
         return sendImageFile(localTarget, res);
     }
 
     // Check variants in vtt/
     if (safePath.includes(' ')) {
         const vttHyphen = path.join(VTT_DIR, safePath.replace(/ /g, '-'));
-        if (fs.existsSync(vttHyphen) && fs.statSync(vttHyphen).isFile()) {
+        if (await isFileAsync(vttHyphen)) {
+            cacheResolvedImagePath(cacheKey, vttHyphen);
             return sendImageFile(vttHyphen, res);
         }
     } else if (safePath.includes('-')) {
         const vttSpace = path.join(VTT_DIR, safePath.replace(/-/g, ' '));
-        if (fs.existsSync(vttSpace) && fs.statSync(vttSpace).isFile()) {
+        if (await isFileAsync(vttSpace)) {
+            cacheResolvedImagePath(cacheKey, vttSpace);
             return sendImageFile(vttSpace, res);
         }
     }
@@ -452,12 +505,14 @@ imageRouter.get(['/img/*', '/vtt/img/*'], async (req, res, next) => {
     // Check variants in 5etools-src
     if (safePath.includes(' ')) {
         const hyphenVariant = path.join(rootDir, '5etools-src', safePath.replace(/ /g, '-'));
-        if (fs.existsSync(hyphenVariant) && fs.statSync(hyphenVariant).isFile()) {
+        if (await isFileAsync(hyphenVariant)) {
+            cacheResolvedImagePath(cacheKey, hyphenVariant);
             return sendImageFile(hyphenVariant, res);
         }
     } else if (safePath.includes('-')) {
         const spaceVariant = path.join(rootDir, '5etools-src', safePath.replace(/-/g, ' '));
-        if (fs.existsSync(spaceVariant) && fs.statSync(spaceVariant).isFile()) {
+        if (await isFileAsync(spaceVariant)) {
+            cacheResolvedImagePath(cacheKey, spaceVariant);
             return sendImageFile(spaceVariant, res);
         }
     }
@@ -467,11 +522,8 @@ imageRouter.get(['/img/*', '/vtt/img/*'], async (req, res, next) => {
         .replace(/^(\.\.[\/\\])+/, '')
         .replace(/^[\\/]?(?:vtt[\\/])/i, '');
     const rawTarget = path.resolve(rootDir, '5etools-src', rawRel);
-    if (
-        isValidAssetPath(rawTarget, path.join(rootDir, '5etools-src')) &&
-        fs.existsSync(rawTarget) &&
-        fs.statSync(rawTarget).isFile()
-    ) {
+    if (isValidAssetPath(rawTarget, path.join(rootDir, '5etools-src')) && (await isFileAsync(rawTarget))) {
+        cacheResolvedImagePath(cacheKey, rawTarget);
         return sendImageFile(rawTarget, res);
     }
 

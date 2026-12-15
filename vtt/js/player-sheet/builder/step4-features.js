@@ -26,6 +26,14 @@ export function renderStep4(ctx) {
                 <button type="button" id="pc-wiz-feat-none-btn" class="btn btn-secondary btn-xs">Deselect All</button>
             </div>
         </div>
+        <div id="pc-wiz-custom-feat-form" style="display:none; flex-direction:column; gap:8px; padding:10px; margin-bottom:10px; border-radius:6px; border:1px solid var(--color-border-subtle); background:rgba(0,0,0,0.35);">
+            <input type="text" id="pc-wiz-custom-feat-name" placeholder="Feature name (required)" style="width:100%; padding:6px 8px; font-size:0.82rem; background:rgba(0,0,0,0.4); border:1px solid var(--color-border-subtle); color:var(--color-text-primary); border-radius:4px;">
+            <textarea id="pc-wiz-custom-feat-desc" placeholder="Feature description (optional)" rows="2" style="width:100%; padding:6px 8px; font-size:0.8rem; background:rgba(0,0,0,0.4); border:1px solid var(--color-border-subtle); color:var(--color-text-primary); border-radius:4px; resize:vertical;"></textarea>
+            <div style="display:flex; justify-content:flex-end; gap:6px;">
+                <button type="button" id="pc-wiz-custom-feat-cancel" class="btn btn-secondary btn-xs">Cancel</button>
+                <button type="button" id="pc-wiz-custom-feat-confirm" class="btn btn-primary btn-xs">Add Trait</button>
+            </div>
+        </div>
 
         <!-- Class Features -->
         <div class="builder-section-box">
@@ -280,14 +288,27 @@ export function renderStep4(ctx) {
         updateCountsDisplay();
     });
 
+    const customFeatForm = document.getElementById('pc-wiz-custom-feat-form');
+    const customFeatName = document.getElementById('pc-wiz-custom-feat-name');
+    const customFeatDesc = document.getElementById('pc-wiz-custom-feat-desc');
     document.getElementById('pc-wiz-add-custom-feat-btn')?.addEventListener('click', () => {
-        const name = prompt('Enter feature name:');
+        if (!customFeatForm) return;
+        customFeatForm.style.display = customFeatForm.style.display === 'none' ? 'flex' : 'none';
+        if (customFeatForm.style.display === 'flex') customFeatName?.focus();
+    });
+    document.getElementById('pc-wiz-custom-feat-cancel')?.addEventListener('click', () => {
+        if (customFeatForm) customFeatForm.style.display = 'none';
+        if (customFeatName) customFeatName.value = '';
+        if (customFeatDesc) customFeatDesc.value = '';
+    });
+    document.getElementById('pc-wiz-custom-feat-confirm')?.addEventListener('click', () => {
+        const name = (customFeatName?.value || '').trim();
         if (!name) return;
-        const desc = prompt('Enter feature description (optional):') || '';
+        const desc = (customFeatDesc?.value || '').trim();
         const newFeat = {
             id: 'custom_f_' + Date.now(),
-            name: name.trim(),
-            description: desc.trim(),
+            name,
+            description: desc,
             actionType: 'passive',
             category: 'Custom Features',
             checked: true

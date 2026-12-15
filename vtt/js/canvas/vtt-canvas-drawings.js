@@ -59,20 +59,31 @@ export function getDrawingBoundingBox(d, ctxInteraction = null) {
         };
     } else if (d.type === 'text') {
         const fs = d.fontSize || 16;
-        const lines = (d.text || '').split('\n');
-        let maxLineW = 30;
-        if (ctxInteraction) {
-            ctxInteraction.save();
-            ctxInteraction.font = `${fs}px ${d.fontFamily || 'Open Sans, sans-serif'}`;
-            lines.forEach((l) => {
-                const w = ctxInteraction.measureText(l).width;
-                if (w > maxLineW) maxLineW = w;
-            });
-            ctxInteraction.restore();
+        const fontFamily = d.fontFamily || 'Open Sans, sans-serif';
+        const textVal = d.text || '';
+        const textCacheKey = `${textVal}\0${fs}\0${fontFamily}\0${ctxInteraction ? 1 : 0}`;
+        let maxLineW;
+        let totalH;
+        if (d._cachedTextMetrics && d._cachedTextMetrics.key === textCacheKey) {
+            maxLineW = d._cachedTextMetrics.maxLineW;
+            totalH = d._cachedTextMetrics.totalH;
         } else {
-            maxLineW = Math.max(...lines.map((l) => l.length * fs * 0.6), 30);
+            const lines = textVal.split('\n');
+            maxLineW = 30;
+            if (ctxInteraction) {
+                ctxInteraction.save();
+                ctxInteraction.font = `${fs}px ${fontFamily}`;
+                lines.forEach((l) => {
+                    const w = ctxInteraction.measureText(l).width;
+                    if (w > maxLineW) maxLineW = w;
+                });
+                ctxInteraction.restore();
+            } else {
+                maxLineW = Math.max(...lines.map((l) => l.length * fs * 0.6), 30);
+            }
+            totalH = lines.length * (fs * 1.25);
+            d._cachedTextMetrics = { key: textCacheKey, maxLineW, totalH };
         }
-        const totalH = lines.length * (fs * 1.25);
         return { minX: d.x, minY: d.y - fs, maxX: d.x + maxLineW, maxY: d.y - fs + totalH, w: maxLineW, h: totalH };
     }
     return null;
@@ -160,9 +171,19 @@ export function applyDrawingResize(d, origBbox, handle, mouse, origState) {
     }
 }
 
+let _cachedDrawingsRef = null;
+let _cachedDrawingsCount = -1;
+let _cachedSortedDrawings = [];
+
 export function getDrawingAtPoint(pt, drawings, activeLayer, userRole, matchLayer = true, ctxInteraction = null) {
-    const sorted = Object.values(drawings).sort((a, b) => (b.zIndex || 0) - (a.zIndex || 0));
-    for (const d of sorted) {
+    if (!drawings || typeof drawings !== 'object') return null;
+    const keys = Object.keys(drawings);
+    if (_cachedDrawingsRef !== drawings || _cachedDrawingsCount !== keys.length) {
+        _cachedDrawingsRef = drawings;
+        _cachedDrawingsCount = keys.length;
+        _cachedSortedDrawings = Object.values(drawings).sort((a, b) => (b.zIndex || 0) - (a.zIndex || 0));
+    }
+    for (const d of _cachedSortedDrawings) {
         const drawingLayer = d.layer || 'token';
         if (matchLayer && drawingLayer !== activeLayer && userRole !== 'GM') continue;
         if (matchLayer && userRole === 'GM' && drawingLayer !== activeLayer) continue;
@@ -232,6 +253,7 @@ export function drawDrawingObject(
             ctx.arc(pts[0].x, pts[0].y, (d.strokeWidth || 24) / 2, 0, Math.PI * 2);
             ctx.fill();
         }
+        ctx.restore();
         ctx.restore();
         return;
     }
@@ -390,18 +412,26 @@ export function renderDrawingsPass(
     renderAllFn,
     zoom = 1.0,
     activeTool = 'select',
-    fogCanvas = null
+    fogCanvas = null,
+    mapWidthArg = null,
+    mapHeightArg = null
 ) {
     const isGmViewing = userRole === 'GM';
     const layerDrawings = Object.values(drawings)
         .filter((d) => (d.layer || 'token') === targetLayer)
         .sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
 
-    const hasEraser =
-        layerDrawings.some((d) => d.type === 'eraser') ||
-        (currentPaintStroke &&
-            currentPaintStroke.type === 'eraser' &&
-            (currentPaintStroke.layer || 'token') === targetLayer);
+    const hasActiveEraserStroke = Boolean(
+        currentPaintStroke &&
+        currentPaintStroke.type === 'eraser' &&
+        (currentPaintStroke.layer || 'token') === targetLayer
+    );
+
+    if (layerDrawings.length === 0 && !hasActiveEraserStroke) {
+        return;
+    }
+
+    const hasEraser = hasActiveEraserStroke || layerDrawings.some((d) => d.type === 'eraser');
 
     const shouldMaskByFog = Boolean(
         fogCanvas &&
@@ -448,15 +478,29 @@ export function renderDrawingsPass(
         return;
     }
 
-    const mapW = ctxInteraction?.canvas?.width || offDrawingCanvas.width || 2000;
-    const mapH = ctxInteraction?.canvas?.height || offDrawingCanvas.height || 1500;
-    if (offDrawingCanvas.width !== mapW || offDrawingCanvas.height !== mapH) {
-        offDrawingCanvas.width = mapW;
-        offDrawingCanvas.height = mapH;
-    } else {
-        offDrawingCtx.clearRect(0, 0, mapW, mapH);
+    const bufW = ctxInteraction?.canvas?.width || offDrawingCanvas.width || 2000;
+    const bufH = ctxInteraction?.canvas?.height || offDrawingCanvas.height || 1500;
+    const mapW = mapWidthArg || bufW;
+    const mapH = mapHeightArg || bufH;
+    if (offDrawingCanvas.width !== bufW || offDrawingCanvas.height !== bufH) {
+        offDrawingCanvas.width = bufW;
+        offDrawingCanvas.height = bufH;
+    }
+    offDrawingCtx.save();
+    if (typeof offDrawingCtx.setTransform === 'function') {
+        offDrawingCtx.setTransform(1, 0, 0, 1, 0, 0);
+    }
+    offDrawingCtx.clearRect(0, 0, bufW, bufH);
+    offDrawingCtx.restore();
+    if (
+        ctxInteraction &&
+        typeof ctxInteraction.getTransform === 'function' &&
+        typeof offDrawingCtx.setTransform === 'function'
+    ) {
+        offDrawingCtx.setTransform(ctxInteraction.getTransform());
     }
 
+    let renderedAny = false;
     layerDrawings.forEach((d) => {
         const drawingLayer = d.layer || 'token';
         if (drawingLayer !== activeLayer && !isGmViewing) return;
@@ -473,6 +517,7 @@ export function renderDrawingsPass(
             return;
         }
 
+        renderedAny = true;
         offDrawingCtx.save();
         drawDrawingObject(
             offDrawingCtx,
@@ -487,11 +532,8 @@ export function renderDrawingsPass(
         offDrawingCtx.restore();
     });
 
-    if (
-        currentPaintStroke &&
-        currentPaintStroke.type === 'eraser' &&
-        (currentPaintStroke.layer || 'token') === targetLayer
-    ) {
+    if (hasActiveEraserStroke) {
+        renderedAny = true;
         offDrawingCtx.save();
         drawDrawingObject(
             offDrawingCtx,
@@ -506,6 +548,8 @@ export function renderDrawingsPass(
         offDrawingCtx.restore();
     }
 
+    if (!renderedAny) return;
+
     if (shouldMaskByFog) {
         offDrawingCtx.save();
         offDrawingCtx.globalCompositeOperation = 'destination-out';
@@ -516,6 +560,9 @@ export function renderDrawingsPass(
     ctxInteraction.save();
     if (userRole === 'GM' && activeLayer !== targetLayer) {
         ctxInteraction.globalAlpha = 0.45;
+    }
+    if (typeof ctxInteraction.setTransform === 'function') {
+        ctxInteraction.setTransform(1, 0, 0, 1, 0, 0);
     }
     ctxInteraction.drawImage(offDrawingCanvas, 0, 0);
     ctxInteraction.restore();
@@ -542,8 +589,8 @@ export function hexToRgb(hex) {
 export function performCanvasFloodFill(startX, startY, options = {}) {
     const canvasInteraction = options.canvasInteraction;
     if (!canvasInteraction) return;
-    const mapW = canvasInteraction.width;
-    const mapH = canvasInteraction.height;
+    const mapW = options.mapWidth || canvasInteraction.width;
+    const mapH = options.mapHeight || canvasInteraction.height;
     if (startX < 0 || startX >= mapW || startY < 0 || startY >= mapH) return;
 
     if (typeof document === 'undefined') return;
@@ -765,7 +812,6 @@ export function performCanvasFloodFill(startX, startY, options = {}) {
             y: minY,
             width: bw,
             height: bh,
-            imageData: dataUrl,
             dataUrl,
             layer: activeLayer,
             ownerUsername: options.username,

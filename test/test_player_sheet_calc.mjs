@@ -279,6 +279,48 @@ console.log('\n[TEST 4] Testing Rest & Recovery Calculations...');
     assert.strictEqual(longRestResult.restoredHitDice, 2, 'Recovered half total hit dice (2)');
     assert.strictEqual(longRestResult.updatedChar.hitDiceSpent.d8, 0, 'd8 hit die recovered');
     assert.strictEqual(longRestResult.updatedChar.hitDiceSpent.d6, 1, 'd6 hit die spent reduced from 2 to 1');
+
+    // C: Tagged Warlock [PHB] + abilityCards with dynamic usesMax ('CHA' / 'PB')
+    const dynamicChar = {
+        level: 5,
+        hpMax: 30,
+        hpCurrent: 12,
+        tempHp: 8,
+        deathSaves: { successes: 2, failures: 1 },
+        stats: { cha: 18 },
+        statMods: { cha: 0 },
+        classes: [{ name: 'Warlock [PHB]', level: 5 }],
+        spellSlots: {
+            level3: { current: 0, max: 2 }
+        },
+        abilityCards: [
+            { name: 'Bardic Inspiration', resetType: 'short', hasCounter: true, usesMax: 'CHA', usesCurrent: 1 },
+            { name: 'Fey Presence', resetType: 'long', hasCounter: true, usesMax: 'PB', usesCurrent: 0 }
+        ],
+        hitDiceSpent: {}
+    };
+    const dynShort = applyShortRest(dynamicChar);
+    assert.strictEqual(dynShort.restoredPactSlots, true, 'Tagged Warlock [PHB] restores pact slots on short rest');
+    assert.strictEqual(dynShort.updatedChar.spellSlots.level3.current, 2, 'Level 3 pact slots restored');
+    assert.strictEqual(dynShort.updatedChar.abilityCards[0].usesCurrent, 4, 'Dynamic CHA usesMax evaluated to 4');
+    assert.strictEqual(
+        dynShort.updatedChar.abilityCards[1].usesCurrent,
+        0,
+        'Long-rest abilityCard untouched on short rest'
+    );
+
+    const dynLong = applyLongRest(dynamicChar);
+    assert.strictEqual(dynLong.updatedChar.tempHp, 0, 'Long rest clears tempHp');
+    assert.deepStrictEqual(
+        dynLong.updatedChar.deathSaves,
+        { successes: 0, failures: 0 },
+        'Long rest clears deathSaves'
+    );
+    assert.strictEqual(
+        dynLong.updatedChar.abilityCards[1].usesCurrent,
+        3,
+        'Dynamic PB usesMax evaluated to 3 at level 5'
+    );
     console.log('  ✓ Short Rest and Long Rest recovery engine verified.');
 }
 

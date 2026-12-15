@@ -866,6 +866,8 @@
             const sanitizedState = this._sanitizeCampaignStateForPlayer(campState, playerName);
             sanitizedState.onlinePlayers = onlinePlayers;
             sanitizedState._syncSeq = ++this._syncSeq;
+            const langApi = global.VTT_ChatLanguages;
+            const campChars = campState?.characters || [];
             const filteredHistory = (global.VTT?.chatHistory || [])
                 .filter((m) => {
                     if (!m || m.hidden) return false;
@@ -877,7 +879,16 @@
                     }
                     return true;
                 })
-                .slice(-50);
+                .slice(-50)
+                .map((m) =>
+                    langApi?.projectChatMessageForUser
+                        ? langApi.projectChatMessageForUser(m, {
+                              role: playerRole,
+                              username: playerName,
+                              characters: campChars
+                          })
+                        : m
+                );
             const joinedPacket = JSON.stringify({
                 type: 'event',
                 event: 'joined',

@@ -53,7 +53,9 @@ const assetStorage = multer.diskStorage({
             originalName = path.basename(req.query.relativePath || req.body.relativePath);
         }
         let safeName = originalName.replace(/[\/\\?%*:|"<>]/g, '_');
-        if (!isGm) {
+        if (file.fieldname === 'thumb' && req._lastUploadedSafeName) {
+            safeName = `${req._lastUploadedSafeName}.thumb.webp`;
+        } else if (!isGm) {
             const targetDir = path.resolve(ASSETS_DIR, 'players');
             const candidate = path.resolve(targetDir, safeName);
             if (fs.existsSync(candidate)) {
@@ -61,6 +63,9 @@ const assetStorage = multer.diskStorage({
                 const base = path.basename(safeName, ext);
                 safeName = `${base}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}${ext}`;
             }
+        }
+        if (file.fieldname !== 'thumb') {
+            req._lastUploadedSafeName = safeName;
         }
         cb(null, safeName);
     }
@@ -115,42 +120,56 @@ const playerAssetUpload = multer({
     fileFilter: assetUpload.fileFilter
 });
 
-// Recursively get directory structure for assets
-function getAssetTree(dirPath, relativePath = '') {
+// Recursively get directory structure for assets (async to avoid blocking event loop)
+async function getAssetTree(dirPath, relativePath = '') {
     const result = {
         name: path.basename(dirPath) === 'assets' && relativePath === '' ? 'Root' : path.basename(dirPath),
         path: relativePath,
         type: 'folder',
         children: []
     };
-    const items = fs.readdirSync(dirPath, { withFileTypes: true });
+    const items = await fs.promises.readdir(dirPath, { withFileTypes: true });
+    const thumbNames = new Set();
     for (const item of items) {
-        if (item.name === '_urls.json') continue; // Skip metadata
+        if (item.isFile() && item.name.endsWith('.thumb.webp')) {
+            thumbNames.add(item.name);
+        }
+    }
+    for (const item of items) {
+        if (item.name === '_urls.json' || (item.isFile() && item.name.endsWith('.thumb.webp'))) continue; // Skip metadata & companion thumbnails
 
         if (item.isDirectory()) {
             result.children.push(
-                getAssetTree(path.join(dirPath, item.name), path.join(relativePath, item.name).replace(/\\/g, '/'))
+                await getAssetTree(
+                    path.join(dirPath, item.name),
+                    path.join(relativePath, item.name).replace(/\\/g, '/')
+                )
             );
         } else {
-            result.children.push({
+            const relItemPath = path.join(relativePath, item.name).replace(/\\/g, '/');
+            const entry = {
                 name: item.name,
-                path: path.join(relativePath, item.name).replace(/\\/g, '/'),
+                path: relItemPath,
                 type: 'file',
-                url: `/assets/${path.join(relativePath, item.name).replace(/\\/g, '/')}`
-            });
+                url: `/assets/${relItemPath}`
+            };
+            const thumbFileName = `${item.name}.thumb.webp`;
+            if (thumbNames.has(thumbFileName)) {
+                entry.thumbUrl = `/assets/${path.join(relativePath, thumbFileName).replace(/\\/g, '/')}`;
+            }
+            result.children.push(entry);
         }
     }
 
     // Load URLs
     const urlsFile = path.join(dirPath, '_urls.json');
-    if (fs.existsSync(urlsFile)) {
-        try {
-            const urls = JSON.parse(fs.readFileSync(urlsFile, 'utf8'));
-            for (const u of urls) {
-                result.children.push(u);
-            }
-        } catch (e) {}
-    }
+    try {
+        const raw = await fs.promises.readFile(urlsFile, 'utf8');
+        const urls = JSON.parse(raw);
+        for (const u of urls) {
+            result.children.push(u);
+        }
+    } catch (e) {}
     return result;
 }
 
@@ -167,12 +186,12 @@ onDatabaseDirectoryChanged(() => {
 });
 
 // Get asset gallery tree
-assetsRouter.get('/assets', verifyPlayerOrGmSession, (req, res) => {
+assetsRouter.get('/assets', verifyPlayerOrGmSession, async (req, res) => {
     try {
         if (!assetTreeDirty && cachedAssetTree) {
             return res.json(cachedAssetTree);
         }
-        cachedAssetTree = getAssetTree(ASSETS_DIR);
+        cachedAssetTree = await getAssetTree(ASSETS_DIR);
         assetTreeDirty = false;
         res.json(cachedAssetTree);
     } catch (err) {
@@ -218,7 +237,8 @@ assetsRouter.post('/assets/upload', verifyPlayerOrGmSession, (req, res) => {
 
         invalidateAssetTree();
 
-        const results = files.map((file) => {
+        const primaryFiles = files.filter((f) => f.fieldname !== 'thumb');
+        const results = (primaryFiles.length > 0 ? primaryFiles : files).map((file) => {
             const relPath = path.relative(ASSETS_DIR, file.path).replace(/\\/g, '/');
             return {
                 url: `/assets/${relPath}`,

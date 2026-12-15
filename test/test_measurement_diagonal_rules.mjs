@@ -140,4 +140,47 @@ const pxOnly = calcDistanceFormatted(100, grid5ft);
 assert.strictEqual(pxOnly.distance, 10);
 assert.strictEqual(calcDistanceFt(100, grid5ft), 10);
 
+// 7. Snapped 2.5 ft Half-Grid Increments
+console.log('Test: Snapped 2.5 ft half-grid increments');
+const halfStraight = calcDistanceFormatted(null, grid5ft, { start: { x: 0, y: 0 }, end: { x: 25, y: 0 } });
+assert.strictEqual(halfStraight.distance, 2.5, 'Half-cell straight should be 2.5 ft');
+assert.strictEqual(halfStraight.label, '2.5 ft');
+
+const oneAndHalfStraight = calcDistanceFormatted(null, grid5ft, { start: { x: 0, y: 0 }, end: { x: 75, y: 0 } });
+assert.strictEqual(oneAndHalfStraight.distance, 7.5, '1.5-cell straight should be 7.5 ft');
+assert.strictEqual(oneAndHalfStraight.label, '7.5 ft');
+
+const halfDiagonal = calcDistanceFormatted(null, grid5ft, { start: { x: 0, y: 0 }, end: { x: 25, y: 25 } });
+assert.strictEqual(halfDiagonal.distance, 2.5, 'Half-cell diagonal on 5ft/square should be 2.5 ft');
+
+// 8. Free Measure (Alt Key): Exact Euclidean Distance to 1 Decimal Place
+console.log('Test: Free measure exact Euclidean distance');
+const freeDiag = calcDistanceFormatted(
+    null,
+    grid5ft,
+    { start: { x: 0, y: 0 }, end: { x: 100, y: 50 } },
+    { freeMeasure: true }
+);
+// hypot(100, 50) / 50 * 5 = 11.1803... -> 11.2 ft
+assert.strictEqual(freeDiag.distance, 11.2, 'Free measure should use Euclidean distance rounded to 1 decimal');
+assert.strictEqual(freeDiag.label, '11.2 ft');
+
+const freeWhole = calcDistanceFormatted(
+    null,
+    grid5ft,
+    { start: { x: 0, y: 0 }, end: { x: 130, y: 0 } },
+    { freeMeasure: true }
+);
+assert.strictEqual(freeWhole.distance, 13, 'Free measure whole number should omit trailing .0');
+assert.strictEqual(freeWhole.label, '13 ft');
+
+const free5105 = calcDistanceFormatted(
+    null,
+    grid5105,
+    { start: { x: 0, y: 0 }, end: { x: 100, y: 100 } },
+    { freeMeasure: true }
+);
+// hypot(100, 100) / 50 * 5 = 14.142... -> 14.1 ft (ignores 5-10-5)
+assert.strictEqual(free5105.distance, 14.1, 'Free measure should use Euclidean distance even on 5-10-5 grid');
+
 console.log('All diagonal measurement tests passed successfully!');

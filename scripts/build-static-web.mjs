@@ -258,6 +258,7 @@ if (fs.existsSync(playVttCss)) {
         outfile: playVttCss,
         bundle: true,
         minify: true,
+        external: ['*.ttf', '*.woff2', '*.woff'],
         allowOverwrite: true,
         logLevel: 'silent'
     });

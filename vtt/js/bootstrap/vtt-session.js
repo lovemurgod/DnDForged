@@ -11,62 +11,74 @@ export function preloadVttModules() {
     return (async () => {
         try {
             const _v = '1.0.9'; // Versioned cache key
-            const [
-                canvasMod,
-                creatureMod,
-                spellMod,
-                playerMod,
-                chatMod,
-                dataMod,
-                handoutsMod,
-                popoutMod,
-                mobileMod,
-                themesMod,
-                dockMod,
-                weatherMod,
-                rollTablesMod,
-                presentationMod,
-                creatureSelectorMod
-            ] = await Promise.all([
+            const [canvasMod, chatMod, dataMod, mobileMod, themesMod, weatherMod, presentationMod] = await Promise.all([
                 import(`../vtt-canvas.js?v=${_v}`),
-                import(`../vtt-creature-sheet.js?v=${_v}`),
-                import(`../vtt-spell-manager.js?v=${_v}`),
-                import(`../vtt-player-sheet.js?v=${_v}`),
                 import(`../vtt-chat.js?v=${_v}`),
                 import(`../vtt-data-bridge.js?v=${_v}`),
-                import(`../vtt-handouts.js?v=${_v}`),
-                import(`../vtt-sheet-popout.js?v=${_v}`),
                 import(`../vtt-mobile-adapter.js?v=${_v}`),
                 import(`../vtt-themes.js?v=${_v}`),
-                import(`../vtt-sheet-dock.js?v=${_v}`),
                 import(`../vtt-weather.js?v=${_v}`),
-                import(`../vtt-roll-tables.js?v=${_v}`),
-                import(`../vtt-presentation.js?v=${_v}`),
-                import(`../modals/creature-selector-modal.js?v=${_v}`)
+                import(`../vtt-presentation.js?v=${_v}`)
             ]);
 
             return {
                 initVttCanvas: canvasMod.initVttCanvas,
-                initVttCreatureSheet: creatureMod.initVttCreatureSheet,
-                initVttSpellManager: spellMod.initVttSpellManager,
-                initVttPlayerSheet: playerMod.initVttPlayerSheet,
                 initVttChat: chatMod.initVttChat,
                 initVttDataBridge: dataMod.initVttDataBridge,
-                initVttHandouts: handoutsMod.initVttHandouts,
-                SheetWindowManager: popoutMod.SheetWindowManager,
                 initVttMobileAdapter: mobileMod.initVttMobileAdapter,
                 initVttThemes: themesMod.initVttThemes,
-                initVttSheetDock: dockMod.initVttSheetDock,
                 initVttWeather: weatherMod.initVttWeather,
-                initVttRollTables: rollTablesMod.initVttRollTables,
-                initVttPresentation: presentationMod.initVttPresentation,
-                openCreatureSelectorModal: creatureSelectorMod.openCreatureSelectorModal
+                initVttPresentation: presentationMod.initVttPresentation
             };
         } catch (err) {
             console.error('VTT Module Import Error:', err);
             throw err;
         }
     })();
+}
+
+let _deferredModsPromise = null;
+export function preloadDeferredVttModules() {
+    if (_deferredModsPromise) return _deferredModsPromise;
+    _deferredModsPromise = (async () => {
+        try {
+            const _v = '1.0.9';
+            const [
+                creatureMod,
+                spellMod,
+                playerMod,
+                handoutsMod,
+                popoutMod,
+                dockMod,
+                rollTablesMod,
+                creatureSelectorMod
+            ] = await Promise.all([
+                import(`../vtt-creature-sheet.js?v=${_v}`),
+                import(`../vtt-spell-manager.js?v=${_v}`),
+                import(`../vtt-player-sheet.js?v=${_v}`),
+                import(`../vtt-handouts.js?v=${_v}`),
+                import(`../vtt-sheet-popout.js?v=${_v}`),
+                import(`../vtt-sheet-dock.js?v=${_v}`),
+                import(`../vtt-roll-tables.js?v=${_v}`),
+                import(`../modals/creature-selector-modal.js?v=${_v}`)
+            ]);
+
+            return {
+                initVttCreatureSheet: creatureMod.initVttCreatureSheet,
+                initVttSpellManager: spellMod.initVttSpellManager,
+                initVttPlayerSheet: playerMod.initVttPlayerSheet,
+                initVttHandouts: handoutsMod.initVttHandouts,
+                SheetWindowManager: popoutMod.SheetWindowManager,
+                initVttSheetDock: dockMod.initVttSheetDock,
+                initVttRollTables: rollTablesMod.initVttRollTables,
+                openCreatureSelectorModal: creatureSelectorMod.openCreatureSelectorModal
+            };
+        } catch (err) {
+            console.error('VTT Deferred Module Import Error:', err);
+            throw err;
+        }
+    })();
+    return _deferredModsPromise;
 }
 
 export function updateConnectionStatus(status, text) {
@@ -232,6 +244,48 @@ export function startSocketConnection(campaignId, username, role, gmPassword = n
 
     let socket;
     const isPresentationMirror = ctx.p2pMode === 'presentation-mirror';
+    if (ctx.isP2P && typeof window.VttP2PAdapter === 'undefined') {
+        let cancelledBeforeLoad = false;
+        let deferredCleanup = null;
+        const loadScript = (src) =>
+            new Promise((resolve, reject) => {
+                const existing = document.querySelector(`script[src="${src}"]`);
+                if (existing) {
+                    resolve();
+                    return;
+                }
+                const s = document.createElement('script');
+                s.src = src;
+                s.async = false;
+                s.onload = () => resolve();
+                s.onerror = () => reject(new Error(`Failed to load ${src}`));
+                document.head.appendChild(s);
+            });
+        (async () => {
+            try {
+                await loadScript('lib/peerjs.min.js');
+                if (role === 'GM') {
+                    await loadScript('js/network/vtt-p2p-host-engine.js');
+                }
+                await loadScript('js/network/vtt-p2p-adapter.js');
+            } catch (err) {
+                console.error('Failed lazy-loading P2P scripts:', err);
+            }
+            if (!cancelledBeforeLoad) {
+                if (typeof window.VttP2PAdapter === 'undefined') {
+                    console.error('VttP2PAdapter client library not loaded!');
+                    resetBtnJoin();
+                    showLoginError('P2P Adapter library missing. Please reload.');
+                    return;
+                }
+                deferredCleanup = startSocketConnection(campaignId, username, role, gmPassword, ctx);
+            }
+        })();
+        return () => {
+            cancelledBeforeLoad = true;
+            if (typeof deferredCleanup === 'function') deferredCleanup();
+        };
+    }
     if (ctx.isP2P) {
         if (typeof window.VttP2PAdapter === 'undefined') {
             console.error('VttP2PAdapter client library not loaded!');
@@ -690,17 +744,73 @@ export function startSocketConnection(campaignId, username, role, gmPassword = n
                 }
                 if (mods.initVttCanvas) window.VTT.canvasEngine = mods.initVttCanvas(window.VTT);
                 if (mods.initVttChat) window.VTT.chatEngine = mods.initVttChat(window.VTT, chatHistory);
-                if (mods.initVttSpellManager) window.VTT.spellManager = mods.initVttSpellManager(window.VTT);
-                if (mods.initVttPlayerSheet) window.VTT.playerSheet = mods.initVttPlayerSheet(window.VTT);
-                if (mods.initVttCreatureSheet) window.VTT.creatureSheet = mods.initVttCreatureSheet(window.VTT);
-                if (mods.initVttHandouts) window.VTT.handoutsEngine = mods.initVttHandouts(window.VTT);
                 if (mods.initVttDataBridge) window.VTT.dataBridge = mods.initVttDataBridge(window.VTT);
-                if (mods.SheetWindowManager) window.VTT.sheetWindowManager = mods.SheetWindowManager;
                 if (mods.initVttMobileAdapter) window.VTT.mobileAdapter = mods.initVttMobileAdapter(window.VTT);
                 if (mods.initVttThemes) window.VTT.themesEngine = mods.initVttThemes(window.VTT);
-                if (mods.initVttSheetDock) window.VTT.sheetDock = mods.initVttSheetDock(window.VTT);
-                if (mods.initVttRollTables) window.VTT.rollTablesEngine = mods.initVttRollTables(window.VTT);
                 if (mods.initVttPresentation) window.VTT.presentationEngine = mods.initVttPresentation(window.VTT);
+
+                const initDeferredPanels = async () => {
+                    if (typeof window === 'undefined' || !window.VTT) return;
+                    try {
+                        const dMods = await preloadDeferredVttModules();
+                        if (typeof window === 'undefined' || !window.VTT) return;
+                        if (dMods.initVttSpellManager && !window.VTT.spellManager) {
+                            window.VTT.spellManager = dMods.initVttSpellManager(window.VTT);
+                        }
+                        if (dMods.initVttPlayerSheet && !window.VTT.playerSheet) {
+                            window.VTT.playerSheet = dMods.initVttPlayerSheet(window.VTT);
+                        }
+                        if (dMods.initVttCreatureSheet && !window.VTT.creatureSheet) {
+                            window.VTT.creatureSheet = dMods.initVttCreatureSheet(window.VTT);
+                        }
+                        if (dMods.initVttHandouts && !window.VTT.handoutsEngine) {
+                            window.VTT.handoutsEngine = dMods.initVttHandouts(window.VTT);
+                        }
+                        if (dMods.SheetWindowManager && !window.VTT.sheetWindowManager) {
+                            window.VTT.sheetWindowManager = dMods.SheetWindowManager;
+                        }
+                        if (dMods.initVttSheetDock && !window.VTT.sheetDock) {
+                            window.VTT.sheetDock = dMods.initVttSheetDock(window.VTT);
+                        }
+                        if (dMods.initVttRollTables && !window.VTT.rollTablesEngine) {
+                            window.VTT.rollTablesEngine = dMods.initVttRollTables(window.VTT);
+                        }
+
+                        if (window.SheetWindowManager) {
+                            window.SheetWindowManager.onDock((sheetData) => {
+                                console.log('[vtt.html] Docking sheet into main VTT:', sheetData);
+                                if (!sheetData) return;
+                                if (window.VTT.sheetDock?.openSheet) {
+                                    window.VTT.sheetDock.openSheet(sheetData);
+                                } else if (sheetData.type === 'player' && sheetData.id && window.VTT.playerSheet) {
+                                    window.VTT.playerSheet.openSheet(sheetData.id);
+                                } else if (window.VTT.creatureSheet) {
+                                    window.VTT.creatureSheet.openSheet(
+                                        sheetData.monsterData,
+                                        sheetData.tokenId,
+                                        sheetData.characterId
+                                    );
+                                }
+                            });
+                        }
+
+                        // Bestiary and Spells catalogs are now lazy-loaded on demand when their panels/pickers open.
+                    } catch (deferredErr) {
+                        console.error('Deferred VTT module boot error:', deferredErr);
+                    }
+                };
+
+                window.VTT._coreModulesInitialized = true;
+                const scheduleDeferred =
+                    typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
+                        ? (cb) => window.requestAnimationFrame(() => setTimeout(cb, 0))
+                        : (cb) => setTimeout(cb, 0);
+                window.VTT._deferredModulesPromise = new Promise((resolve) => {
+                    scheduleDeferred(async () => {
+                        await initDeferredPanels();
+                        resolve();
+                    });
+                });
 
                 // Fail-safe initial sync of weather in case map was already loaded
                 if (window.VTT.weatherEngine && window.VTT.campaignState?.maps) {
@@ -736,12 +846,6 @@ export function startSocketConnection(campaignId, username, role, gmPassword = n
                 }
 
                 console.log('Joined and VTT loaded!');
-                const currentCampId = campaignState?.id || campaignId;
-                if (window.loadBestiaryData) window.loadBestiaryData(currentCampId);
-                if (window.VTTSpellManager?.invalidateSpellCache) {
-                    window.VTTSpellManager.invalidateSpellCache();
-                    window.VTTSpellManager.loadSpells?.(currentCampId);
-                }
                 window.VTT._modulesInitialized = true;
                 window.VTT._modulesInitializationState = 'initialized';
 

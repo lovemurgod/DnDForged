@@ -349,12 +349,7 @@ export function renderPlayerTokenGallery(options = {}) {
             openTokenCropper({
                 sourceUrl: imgObj.originalUrl || imgObj.url,
                 initialFraming: imgObj.framing || {},
-                initialBorder: currentChar.tokenBorder || {
-                    shape: 'circle',
-                    style: 'solid',
-                    color: '#007bff',
-                    width: 3
-                },
+                initialBorder: readPlayerTokenBorderControls(currentChar.tokenBorder),
                 tokenName: currentChar.name || 'Hero',
                 onSave: (result) => {
                     imgObj.url = result.url;
@@ -362,6 +357,7 @@ export function renderPlayerTokenGallery(options = {}) {
                     imgObj.framing = result.framing;
                     if (result.border) {
                         currentChar.tokenBorder = result.border;
+                        syncPlayerTokenBorderControls(result.border);
                     }
                     currentChar.activeTokenIndex = idx;
                     updateTokenPortrait(result.url);
@@ -455,12 +451,7 @@ export function setupPlayerTokenEditListeners(options = {}) {
                         openTokenCropper({
                             sourceUrl: data.url,
                             tokenName: currentChar.name || 'Hero',
-                            initialBorder: currentChar.tokenBorder || {
-                                shape: 'circle',
-                                style: 'solid',
-                                color: '#007bff',
-                                width: 3
-                            },
+                            initialBorder: readPlayerTokenBorderControls(currentChar.tokenBorder),
                             onSave: (result) => {
                                 if (!currentChar.tokenImages) currentChar.tokenImages = [];
                                 currentChar.tokenImages.push({
@@ -469,7 +460,10 @@ export function setupPlayerTokenEditListeners(options = {}) {
                                     framing: result.framing,
                                     name: 'URL Media'
                                 });
-                                if (result.border) currentChar.tokenBorder = result.border;
+                                if (result.border) {
+                                    currentChar.tokenBorder = result.border;
+                                    syncPlayerTokenBorderControls(result.border);
+                                }
                                 currentChar.activeTokenIndex = currentChar.tokenImages.length - 1;
                                 updateTokenPortrait(result.url);
                                 renderPlayerTokenGallery(options);
@@ -543,12 +537,7 @@ export function setupPlayerTokenEditListeners(options = {}) {
                     openTokenCropper({
                         sourceUrl: data.url,
                         tokenName: currentChar.name || 'Hero',
-                        initialBorder: currentChar.tokenBorder || {
-                            shape: 'circle',
-                            style: 'solid',
-                            color: '#007bff',
-                            width: 3
-                        },
+                        initialBorder: readPlayerTokenBorderControls(currentChar.tokenBorder),
                         onSave: (result) => {
                             if (!currentChar.tokenImages) currentChar.tokenImages = [];
                             currentChar.tokenImages.push({
@@ -557,7 +546,10 @@ export function setupPlayerTokenEditListeners(options = {}) {
                                 framing: result.framing,
                                 name: file.name
                             });
-                            if (result.border) currentChar.tokenBorder = result.border;
+                            if (result.border) {
+                                currentChar.tokenBorder = result.border;
+                                syncPlayerTokenBorderControls(result.border);
+                            }
                             currentChar.activeTokenIndex = currentChar.tokenImages.length - 1;
                             updateTokenPortrait(result.url);
                             renderPlayerTokenGallery(options);
@@ -670,19 +662,7 @@ export function setupPlayerTokenEditListeners(options = {}) {
         currentChar.tokenSight = parseInt(document.getElementById('pc-token-edit-sight')?.value) || 60;
 
         // Border & Shape
-        const pcBorderShape = document.getElementById('pc-token-edit-border-shape')?.value || 'circle';
-        const pcBorderStyle = document.getElementById('pc-token-edit-border-style')?.value || 'solid';
-        const pcBorderFrame = document.getElementById('pc-token-edit-frame-preset')?.value || 'none';
-        const pcBorderColor = document.getElementById('pc-token-edit-border-color')?.value || '#007bff';
-        const pcBorderWidth = parseInt(document.getElementById('pc-token-edit-border-width')?.value) || 3;
-
-        currentChar.tokenBorder = {
-            shape: pcBorderShape,
-            style: pcBorderStyle,
-            framePreset: pcBorderFrame,
-            color: pcBorderColor,
-            width: pcBorderWidth
-        };
+        currentChar.tokenBorder = readPlayerTokenBorderControls(currentChar.tokenBorder);
 
         // Auras
         currentChar.tokenAuras = tempPlayerAurasList.map((a) => {
@@ -1069,7 +1049,33 @@ export function openPlayerTokenEditModal(char, options = {}) {
         else shaDet.classList.add('vtt-hidden');
     }
 
-    const pcBorder = char.tokenBorder || {};
+    syncPlayerTokenBorderControls(char.tokenBorder || {});
+
+    renderPlayerTokenGallery(options);
+
+    document.getElementById('modal-pc-token-edit')?.classList.remove('vtt-hidden');
+    document.getElementById('modal-pc-token-edit-overlay')?.classList.remove('vtt-hidden');
+}
+
+function readPlayerTokenBorderControls(fallbackBorder = {}) {
+    const fb = fallbackBorder || {};
+    const shapeEl = document.getElementById('pc-token-edit-border-shape');
+    const styleEl = document.getElementById('pc-token-edit-border-style');
+    const frameEl = document.getElementById('pc-token-edit-frame-preset');
+    const colorEl = document.getElementById('pc-token-edit-border-color');
+    const widthEl = document.getElementById('pc-token-edit-border-width');
+    const parsedWidth = widthEl ? parseInt(widthEl.value, 10) : NaN;
+    return {
+        shape: shapeEl?.value || fb.shape || 'circle',
+        style: styleEl?.value || fb.style || 'solid',
+        framePreset: frameEl?.value || fb.framePreset || 'none',
+        color: colorEl?.value || fb.color || '#007bff',
+        width: !Number.isNaN(parsedWidth) ? parsedWidth : fb.width !== undefined ? fb.width : 3
+    };
+}
+
+function syncPlayerTokenBorderControls(border = {}) {
+    const pcBorder = border || {};
     const bShapeEl = document.getElementById('pc-token-edit-border-shape');
     const bStyleEl = document.getElementById('pc-token-edit-border-style');
     const bFrameEl = document.getElementById('pc-token-edit-frame-preset');
@@ -1083,11 +1089,7 @@ export function openPlayerTokenEditModal(char, options = {}) {
     if (bFrameEl) bFrameEl.value = pcBorder.framePreset || 'none';
     if (bFrameGroup) bFrameGroup.classList.toggle('vtt-hidden', (pcBorder.style || 'solid') !== 'frame');
     if (bColorEl) bColorEl.value = pcBorder.color || '#007bff';
-    if (bWidthEl) bWidthEl.value = pcBorder.width !== undefined ? pcBorder.width : 3;
-    if (bWidthVal) bWidthVal.textContent = `${pcBorder.width !== undefined ? pcBorder.width : 3}px`;
-
-    renderPlayerTokenGallery(options);
-
-    document.getElementById('modal-pc-token-edit')?.classList.remove('vtt-hidden');
-    document.getElementById('modal-pc-token-edit-overlay')?.classList.remove('vtt-hidden');
+    const widthVal = pcBorder.width !== undefined ? pcBorder.width : 3;
+    if (bWidthEl) bWidthEl.value = widthVal;
+    if (bWidthVal) bWidthVal.textContent = `${widthVal}px`;
 }

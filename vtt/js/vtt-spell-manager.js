@@ -984,6 +984,7 @@ export function renderSpellRowHtml(sp, slKey, idx, options = {}) {
     }
 
     const cleanTitle = toSpellTitleCase(spName);
+    const safeTitle = escapeHtml(cleanTitle);
     const attrName = cleanTitle.replace(/"/g, '&quot;');
     const editBtnHtml = allowEdit
         ? `<button class="btn btn-xxs btn-secondary ${prefix}edit" data-level="${slKey}" data-idx="${idx}"><i class="fa-solid fa-pen"></i></button>`
@@ -1012,7 +1013,7 @@ export function renderSpellRowHtml(sp, slKey, idx, options = {}) {
                             <i class="fa-solid fa-comment-dots text-gradient-gold"></i>
                         </div>
                         <div class="${prefix}ping-macro" data-level="${slKey}" data-idx="${idx}" style="cursor:pointer; font-weight:600; color:var(--color-text-primary);" title="Roll Spell">
-                            <span class="${prefix}name">${cleanTitle}</span>${badges}
+                            <span class="${prefix}name">${safeTitle}</span>${badges}
                         </div>
                     </div>
                 </div>
